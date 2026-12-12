@@ -347,9 +347,9 @@ private final class TabFace: NSView {
         label.textColor = color
     }
 
-    /// Rex's fade, measured 2026-12-13: 22 pt long, sliding in from the
-    /// right edge to stop at the button.
-    private static let fadeLength: CGFloat = 22
+    /// Slides in from the right edge to end just short of the button's
+    /// middle; longer than Rex's 22 pt (owner 2026-12-13).
+    private static let fadeLength: CGFloat = 32
     private static let glide: CFTimeInterval = 0.2
 
     override func layout() {
@@ -360,7 +360,7 @@ private final class TabFace: NSView {
             width: Self.badgeSize.width, height: Self.badgeSize.height
         )
         label.frame = NSRect(
-            x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2,
+            x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2 + 1,
             width: textWidth, height: height
         )
         more.frame = NSRect(x: bounds.width - 24, y: (bounds.height - 20) / 2, width: 20, height: 20)
@@ -371,7 +371,7 @@ private final class TabFace: NSView {
     /// the end, so it can slide in and out instead of jumping.
     private func slideFade() {
         let wide = textWidth + Self.fadeLength
-        let end = isHovered ? max(0, more.frame.minX - label.frame.minX + 2) : wide
+        let end = isHovered ? max(0, more.frame.minX - label.frame.minX) : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
