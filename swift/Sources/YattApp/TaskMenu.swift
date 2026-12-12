@@ -113,6 +113,25 @@ enum TaskMenu {
         return items
     }
 
+    /// «Переместить в спейс»: each other space, at its column of the same
+    /// name, else its first. Only in the context menu, built anew every time.
+    static func makeSpaceItem(store: BoardStore, from column: ColumnId, target: AnyObject?) -> NSMenuItem? {
+        let others = store.spaces.filter { $0.id != store.currentSpace }
+        guard !others.isEmpty else { return nil }
+        let submenu = NSMenu()
+        for space in others {
+            let entry = NSMenuItem(
+                title: space.name, action: #selector(ColumnTextView.menuMoveTo(_:)), keyEquivalent: ""
+            )
+            entry.representedObject = store.destination(in: space.id, from: column)
+            entry.target = target
+            submenu.addItem(entry)
+        }
+        let item = NSMenuItem(title: "Переместить в спейс", action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
     /// The settings checkbox for the target that owns `toggleAutoMoveDone`
     /// (the app delegate in the main menu, the same delegate from the context
     /// menu). Validation keeps the checkmark in sync with the setting.

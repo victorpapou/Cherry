@@ -74,6 +74,26 @@ final class SpaceTabs: NSView {
         place(animated: moved)
     }
 
+    /// Another space's tab under the point, with its frame in the window.
+    func tab(at point: NSPoint) -> (id: String, frame: NSRect)? {
+        let local = convert(point, from: nil)
+        guard let tab = tabs.first(where: { $0.id != current && $0.button.frame.contains(local) })
+        else { return nil }
+        return (tab.id, convert(tab.button.frame, to: nil))
+    }
+
+    /// Marks the tab a dragged task would be dropped on.
+    func highlight(_ id: String?) {
+        for tab in tabs {
+            tab.button.wantsLayer = true
+            tab.button.layer?.cornerRadius = 8
+            tab.button.layer?.borderWidth = tab.id == id ? 2 : 0
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                tab.button.layer?.borderColor = NSColor.controlAccentColor.cgColor
+            }
+        }
+    }
+
     override func layout() {
         super.layout()
         var x: CGFloat = 0

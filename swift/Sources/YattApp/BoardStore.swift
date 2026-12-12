@@ -92,6 +92,13 @@ final class BoardStore {
         return (columns.dropFirst().first ?? columns.first)?.id ?? chosen
     }
 
+    /// Where a task of `column` lands in another space.
+    func destination(in space: String, from column: ColumnId) -> ColumnId? {
+        let name = columns.first { $0.id == column }?.name
+        let there = spaces.first { $0.id == space }?.columns ?? []
+        return (there.first { $0.name == name } ?? there.first)?.id
+    }
+
     /// Opens the space whose timer runs, so that a command acts on it.
     func showRunningSpace() {
         if let id = core.runningSpace() { selectSpace(id) }

@@ -1710,6 +1710,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         for item in TaskMenu.makeTaskItems(target: self) {
             menu.addItem(item)
         }
+        if let item = TaskMenu.makeSpaceItem(store: store, from: column, target: self) {
+            menu.insertItem(item, at: menu.items.count - 2)
+        }
         return menu
     }
 

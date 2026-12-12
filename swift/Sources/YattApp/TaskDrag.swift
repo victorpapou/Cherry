@@ -56,6 +56,10 @@ final class TaskDrag {
     private var target: (lane: Int, index: Int)?
     private var origin: (lane: Int, index: Int) = (0, 0)
     private var rowId = ""
+    /// The space tabs: a task dropped on one moves to that space.
+    var tabs: SpaceTabs?
+    private var tab: (id: String, frame: NSRect)?
+    private var source: ColumnId = .backlog
 
     init(store: BoardStore, editors: [(ColumnId, ColumnTextView)]) {
         self.store = store
@@ -65,6 +69,7 @@ final class TaskDrag {
     func run(taskId: String, from column: ColumnId, event: NSEvent) {
         guard let window = editors.first?.1.window, let root = window.contentView else { return }
         window.makeFirstResponder(nil)
+        source = column
         guard lift(taskId: taskId, from: column, event: event, root: root) else {
             tearDown()
             return
@@ -90,7 +95,10 @@ final class TaskDrag {
         }
         NSEvent.stopPeriodicEvents()
         NSCursor.pop()
-        if cancelled { target = nil }
+        if cancelled {
+            target = nil
+            tab = nil
+        }
         drop(root: root)
     }
 
@@ -265,10 +273,12 @@ final class TaskDrag {
         ))
 
         var next: (lane: Int, index: Int)?
+        tab = tabs?.tab(at: mouse)
+        tabs?.highlight(tab?.id)
         for (index, lane) in lanes.enumerated() {
             guard let scroll = lane.editor.enclosingScrollView else { continue }
             let x = scroll.convert(mouse, from: nil).x
-            guard x >= 0, x < scroll.bounds.width else { continue }
+            guard tab == nil, x >= 0, x < scroll.bounds.width else { continue }
             // The card's first line decides, against the closed-up column, so
             // the answer does not move when the gap does.
             let y = lane.stage.convert(mouse, from: nil).y - grab.y + min(height, 40) / 2
@@ -305,6 +315,11 @@ final class TaskDrag {
 
     /// The card settles into the gap, then the task is really moved.
     private func drop(root: NSView) {
+        tabs?.highlight(nil)
+        if let tab, let destination = store.destination(in: tab.id, from: source) {
+            drop(into: destination, at: root.convert(tab.frame, from: nil), root: root)
+            return
+        }
         let place = target ?? origin
         if target == nil {
             target = origin
@@ -337,6 +352,22 @@ final class TaskDrag {
                 }
             }
             // After the columns have redrawn.
+            DispatchQueue.main.async { self.tearDown() }
+        }
+    }
+
+    /// The card goes into the tab, then the task is moved.
+    private func drop(into column: ColumnId, at frame: NSRect, root: NSView) {
+        Glide.alpha(card, to: 0, law: Tuning.search)
+        Glide.origin(card, to: NSPoint(
+            x: frame.midX - card.frame.width / 2, y: frame.midY - card.frame.height / 2
+        ), spring: Tuning.slight) {
+            do {
+                try self.store.dispatch([.move(ids: [self.rowId], to: column, after: nil)])
+            } catch {
+                NSSound.beep()
+                self.store.reloadAll()
+            }
             DispatchQueue.main.async { self.tearDown() }
         }
     }

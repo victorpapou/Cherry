@@ -202,6 +202,7 @@ final class BoardView: NSView {
         self.store = store
         self.columnsContainer = ColumnsContainerView(store: store)
         super.init(frame: .zero)
+        columnsContainer.tabs = spaceTabs
         wantsLayer = true
         applyTheme()
         // Layer fills and cgColor-based decorations do not re-resolve dynamic
@@ -400,6 +401,7 @@ final class BoardView: NSView {
             flushPendingEdits()
             columnsContainer = ColumnsContainerView(store: store)
             columnsContainer.onTaskTap = onTaskTap
+            columnsContainer.tabs = spaceTabs
             columnsScroll.documentView = columnsContainer
             needsLayout = true
             if switched { onSpaceSwitch?() }
@@ -527,6 +529,7 @@ private final class ColumnsContainerView: NSView {
     let spaceId: String
     let columns: [ColumnInfo]
     private let columnMenu: ColumnMenu
+    var tabs: SpaceTabs?
     private let addColumn = NSButton()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
@@ -595,6 +598,7 @@ private final class ColumnsContainerView: NSView {
         flushPendingEdits()
         let drag = TaskDrag(store: store, editors: columnViews.map { ($0.column, $0.editor) })
         self.drag = drag
+        drag.tabs = tabs
         drag.run(taskId: taskId, from: column, event: event)
     }
 
