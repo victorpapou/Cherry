@@ -352,6 +352,11 @@ void uniffi_yatt_ffi_fn_method_core_rename_space(uint64_t ptr, RustBuffer space,
 RustBuffer uniffi_yatt_ffi_fn_method_core_running_space(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_COLUMN_TIMER
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_COLUMN_TIMER
+void uniffi_yatt_ffi_fn_method_core_set_column_timer(uint64_t ptr, RustBuffer column, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_DONE_COLUMN
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_DONE_COLUMN
 void uniffi_yatt_ffi_fn_method_core_set_done_column(uint64_t ptr, RustBuffer column, RustCallStatus *_Nonnull out_status
@@ -778,6 +783,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_rename_space(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_RUNNING_SPACE
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_RUNNING_SPACE
 uint16_t uniffi_yatt_ffi_checksum_method_core_running_space(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SET_COLUMN_TIMER
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SET_COLUMN_TIMER
+uint16_t uniffi_yatt_ffi_checksum_method_core_set_column_timer(void
     
 );
 #endif

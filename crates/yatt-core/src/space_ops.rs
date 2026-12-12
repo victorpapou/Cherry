@@ -12,6 +12,7 @@ impl Board {
             name: name.into(),
             icon: icon.into(),
             done,
+            timer: None,
         };
         let mut spaces = self.spaces.clone();
         spaces.spaces.push(Space {
@@ -22,6 +23,7 @@ impl Board {
                 column("В работе", "hammer", false),
                 column("Готово", "checkmark.circle", true),
             ],
+            tracked: None,
         });
         self.apply_spaces(spaces)?;
         Ok(id)
@@ -72,6 +74,7 @@ impl Board {
             name: name.into(),
             icon: icon.into(),
             done: false,
+            timer: None,
         });
         self.apply_spaces(spaces)?;
         Ok(ColumnId::new(&id))
@@ -111,7 +114,7 @@ impl Board {
     pub fn delete_column(&mut self, column: ColumnId, move_to: Option<ColumnId>) -> Result<(), CoreError> {
         let mut spaces = self.spaces.clone();
         let (space, at) = position(&spaces, column)?;
-        if spaces.spaces[space].columns.len() == 1 || self.settings.working_column == column {
+        if spaces.spaces[space].columns.len() == 1 {
             return Err(CoreError::InvalidCommand);
         }
         let ids: Vec<String> = self
@@ -124,8 +127,26 @@ impl Board {
             let to = move_to.filter(|to| *to != column).ok_or(CoreError::InvalidCommand)?;
             self.dispatch(Command::Move { ids, to, after: None })?;
         }
+        // The counted column going away stops the timer.
+        self.pause_if_tracked(column)?;
         spaces.spaces[space].columns.remove(at);
-        self.apply_spaces(spaces)
+        self.apply_spaces(spaces)?;
+        self.sync_active()
+    }
+
+    /// Whether the column shows the timer. Turning off the counted one
+    /// stops it.
+    pub fn set_column_timer(&mut self, column: ColumnId, on: bool) -> Result<(), CoreError> {
+        position(&self.spaces, column)?;
+        if !on {
+            self.pause_if_tracked(column)?;
+        }
+        let mut spaces = self.spaces.clone();
+        self.choose_timer_columns(&mut spaces);
+        let (space, at) = position(&spaces, column)?;
+        spaces.spaces[space].columns[at].timer = Some(on);
+        self.apply_spaces(spaces)?;
+        self.sync_active()
     }
 
     /// Saves the list, then rebuilds the documents to match it, keeping the

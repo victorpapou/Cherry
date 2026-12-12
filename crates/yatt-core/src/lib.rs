@@ -903,6 +903,20 @@ impl Board {
                 }
             }
             Command::SetWorkingColumn { column } => {
+                // The column's space counts it from now on.
+                let mut spaces = self.spaces.clone();
+                self.choose_timer_columns(&mut spaces);
+                for space in &mut spaces.spaces {
+                    if let Some(meta) = space.columns.iter_mut().find(|c| c.id == column.file_name()) {
+                        meta.timer = Some(true);
+                        space.tracked = Some(meta.id.clone());
+                    }
+                }
+                if spaces != self.spaces {
+                    spaces::save(&self.root, &spaces)
+                        .map_err(|error| CoreError::Storage(error.to_string()))?;
+                    self.spaces = spaces;
+                }
                 if self.settings.working_column != *column {
                     self.settings.working_column = *column;
                     self.save_settings()?;

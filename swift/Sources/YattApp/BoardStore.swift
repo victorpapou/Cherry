@@ -85,12 +85,21 @@ final class BoardStore {
 
     /// The column the running timer counts, by the rule of the core.
     var trackedColumn: ColumnId {
-        let id = core.runningSpace() ?? currentSpace
-        let columns = spaces.first { $0.id == id }?.columns ?? []
-        let chosen = settings.workingColumn
-        if columns.contains(where: { $0.id == chosen }) { return chosen }
-        return (columns.dropFirst().first ?? columns.first)?.id ?? chosen
+        let shown = core.runningSpace() ?? currentSpace
+        return spaces.first { $0.id == shown }?.tracked ?? settings.workingColumn
     }
+
+    /// The timer counts this column from now on.
+    func trackColumn(_ id: ColumnId) {
+        _ = try? dispatch([.setWorkingColumn(column: id)])
+        spaces = core.spaces()
+    }
+
+    func setColumnTimer(_ id: ColumnId, on: Bool) throws {
+        try core.setColumnTimer(column: id, on: on)
+        columnsChanged()
+    }
+
 
     /// Where a task of `column` lands in another space.
     func destination(in space: String, from column: ColumnId) -> ColumnId? {

@@ -108,14 +108,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The header buttons (owner phase 4c): ▶ starts the stopwatch or
         // pauses/resumes; 🍅 starts or pauses the pomodoro; the chevron
         // opens the durations menu.
-        scene.board.onPlay = { [weak self] in
-            self?.dispatchTimer(playButtonCommand(self?.engine?.lastState))
+        scene.board.onPlay = { [weak self] column in
+            self?.timerButton(in: column) { playButtonCommand($0) }
         }
         // Phase 4d (owner 2026-12-12): while the pomodoro runs, its own
         // button cancels it (stop → Idle, outcome Abandoned) instead of
         // pausing — the pause of the running phase belongs to ▶.
-        scene.board.onPomodoro = { [weak self] in
-            self?.dispatchTimer(pomodoroButtonCommand(self?.engine?.lastState))
+        scene.board.onPomodoro = { [weak self] column in
+            self?.timerButton(in: column) { pomodoroButtonCommand($0) }
         }
         scene.board.onPomodoroMenu = { [weak self] in self?.showDurationsPopover() }
         // The search is the filter (v1 SetFilter): every keystroke narrows
@@ -141,6 +141,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// A column's capsule: in another column than the counted one, the timer
+    /// moves there first; a running one just goes on.
+    private func timerButton(in column: ColumnId, command: (TimerState?) -> Command) {
+        guard let store else { return }
+        let tracked = store.spaces.first { $0.id == store.currentSpace }?.tracked
+        if column != tracked {
+            scene?.board.flushPendingEdits()
+            let running = engine?.lastState?.isRunning == true
+            store.trackColumn(column)
+            scene?.board.refreshTimerBars()
+            if running { return }
+        }
+        dispatchTimer(command(engine?.lastState))
+    }
+
     /// The status item's commands act on the timer it shows.
     private func dispatchRunningTimer(_ command: Command) {
         scene?.board.flushPendingEdits()
@@ -153,11 +168,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// (owner phase 4c: at the first timer run).
     private func timerStateChanged(_ state: TimerState) {
         scene?.board.updateTimerState(state)
+        showRunningSpaceTime()
         if state.isRunning {
             notifications.requestAuthorizationIfNeeded()
         }
         let loaded = core?.loadedTimerState() ?? state
         statusBar?.update(state: loaded, tasks: statusTasks(state: loaded))
+    }
+
+    /// The time on the tab of another space whose timer runs.
+    private func showRunningSpaceTime() {
+        guard let store, let core, let running = core.runningSpace(), running != store.currentSpace else {
+            scene?.board.spaceTabs.note(nil, on: nil)
+            return
+        }
+        scene?.board.spaceTabs.note(TimerLook(core.loadedTimerState()).label, on: running)
     }
 
     /// The status menu's task rows: the tracked tasks of the working column
@@ -237,7 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             durationsPopover = (menu, picker)
         }
-        durationsPopover?.menu.toggle(anchor: scene.board.pomodoroAnchorView)
+        durationsPopover?.menu.toggle(anchor: scene.board.pomodoroAnchorView ?? scene.board)
     }
 
     @objc func showSettingsAction(_ sender: Any?) {

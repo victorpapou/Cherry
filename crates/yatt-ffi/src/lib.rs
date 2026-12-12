@@ -37,6 +37,8 @@ pub struct ColumnInfo {
     pub icon: String,
     /// Ticked tasks go here.
     pub done: bool,
+    /// Has the timer's button.
+    pub timer: bool,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -44,6 +46,8 @@ pub struct SpaceInfo {
     pub id: String,
     pub name: String,
     pub columns: Vec<ColumnInfo>,
+    /// The column the space's timer counts.
+    pub tracked: Option<ColumnId>,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -346,15 +350,18 @@ impl Core {
                     columns: space
                         .columns
                         .iter()
-                        .map(|column| ColumnInfo {
+                        .enumerate()
+                        .map(|(at, column)| ColumnInfo {
                             id: ColumnId {
                                 value: column.id.clone(),
                             },
                             name: column.name.clone(),
                             icon: column.icon.clone(),
                             done: column.done,
+                            timer: board.column_times(space, at),
                         })
                         .collect(),
+                    tracked: board.tracked_column_of(&space.id).map(column_id),
                 })
                 .collect()
         })
@@ -387,6 +394,10 @@ impl Core {
 
     pub fn set_done_column(&self, column: ColumnId) -> Result<(), CoreError> {
         with_board(|board| board.set_done_column(to_core_column(column)).map_err(map_error))?
+    }
+
+    pub fn set_column_timer(&self, column: ColumnId, on: bool) -> Result<(), CoreError> {
+        with_board(|board| board.set_column_timer(to_core_column(column), on).map_err(map_error))?
     }
 
     pub fn delete_column(&self, column: ColumnId, move_to: Option<ColumnId>) -> Result<(), CoreError> {

@@ -49,7 +49,19 @@ final class SpaceTabs: NSView {
         return NSSize(width: width + Self.height, height: Self.height)
     }
 
+    private var shown: [SpaceInfo] = []
+    private var note: (text: String, space: String)?
+
+    /// The running time beside another space's name.
+    func note(_ text: String?, on space: String?) {
+        let new = text.flatMap { text in space.map { (text: text, space: $0) } }
+        guard new?.text != note?.text || new?.space != note?.space else { return }
+        note = new
+        show(shown, current: current)
+    }
+
     func show(_ spaces: [SpaceInfo], current: String) {
+        shown = spaces
         let moved = current != self.current && !self.current.isEmpty
         self.current = current
         tabs.forEach { $0.button.removeFromSuperview() }
@@ -67,11 +79,13 @@ final class SpaceTabs: NSView {
             if index < 9 { button.toolTip = "⌘\(index + 1)" }
             button.menu = menu
             button.isCurrent = space.id == current
-            let face = TabFace(space.name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
+            let name = note?.space == space.id && space.id != current
+                ? "\(space.name) · \(note?.text ?? "")" : space.name
+            let face = TabFace(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
             face.onMore = { [weak self] view in self?.popUp(index, from: view) }
             button.addSubview(face)
             strip.addSubview(button)
-            let twin = TabFace(space.name, Palette.textPrimary)
+            let twin = TabFace(name, Palette.textPrimary)
             twin.onMore = face.onMore
             inside.append(twin)
             if space.id == current { plate.menu = menu }

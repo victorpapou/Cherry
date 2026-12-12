@@ -661,6 +661,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
      */
     func runningSpace()  -> String?
     
+    func setColumnTimer(column: ColumnId, on: Bool) throws 
+    
     func setDoneColumn(column: ColumnId) throws 
     
     func settings()  -> Settings
@@ -920,6 +922,16 @@ open func runningSpace() -> String?  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+open func setColumnTimer(column: ColumnId, on: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_set_column_timer(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeColumnId_lower(column),
+        FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
 }
     
 open func setDoneColumn(column: ColumnId)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1414,6 +1426,10 @@ public struct ColumnInfo: Equatable, Hashable {
      * Ticked tasks go here.
      */
     public var done: Bool
+    /**
+     * Has the timer's button.
+     */
+    public var timer: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1423,11 +1439,15 @@ public struct ColumnInfo: Equatable, Hashable {
          */icon: String, 
         /**
          * Ticked tasks go here.
-         */done: Bool) {
+         */done: Bool, 
+        /**
+         * Has the timer's button.
+         */timer: Bool) {
         self.id = id
         self.name = name
         self.icon = icon
         self.done = done
+        self.timer = timer
     }
 
     
@@ -1449,7 +1469,8 @@ public struct FfiConverterTypeColumnInfo: FfiConverterRustBuffer {
                 id: FfiConverterTypeColumnId.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 icon: FfiConverterString.read(from: &buf), 
-                done: FfiConverterBool.read(from: &buf)
+                done: FfiConverterBool.read(from: &buf), 
+                timer: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -1458,6 +1479,7 @@ public struct FfiConverterTypeColumnInfo: FfiConverterRustBuffer {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterString.write(value.icon, into: &buf)
         FfiConverterBool.write(value.done, into: &buf)
+        FfiConverterBool.write(value.timer, into: &buf)
     }
 }
 
@@ -1669,13 +1691,21 @@ public struct SpaceInfo: Equatable, Hashable {
     public var id: String
     public var name: String
     public var columns: [ColumnInfo]
+    /**
+     * The column the space's timer counts.
+     */
+    public var tracked: ColumnId?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, columns: [ColumnInfo]) {
+    public init(id: String, name: String, columns: [ColumnInfo], 
+        /**
+         * The column the space's timer counts.
+         */tracked: ColumnId?) {
         self.id = id
         self.name = name
         self.columns = columns
+        self.tracked = tracked
     }
 
     
@@ -1696,7 +1726,8 @@ public struct FfiConverterTypeSpaceInfo: FfiConverterRustBuffer {
             try SpaceInfo(
                 id: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
-                columns: FfiConverterSequenceTypeColumnInfo.read(from: &buf)
+                columns: FfiConverterSequenceTypeColumnInfo.read(from: &buf), 
+                tracked: FfiConverterOptionTypeColumnId.read(from: &buf)
         )
     }
 
@@ -1704,6 +1735,7 @@ public struct FfiConverterTypeSpaceInfo: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterSequenceTypeColumnInfo.write(value.columns, into: &buf)
+        FfiConverterOptionTypeColumnId.write(value.tracked, into: &buf)
     }
 }
 
@@ -2912,6 +2944,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_running_space() != 48637) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_set_column_timer() != 17596) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_set_done_column() != 26131) {

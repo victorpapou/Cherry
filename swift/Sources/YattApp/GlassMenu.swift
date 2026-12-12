@@ -213,17 +213,21 @@ final class GlassMenu {
         guard let win = anchor.window else { return }
         let r = win.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         anchorRect = r
+        // Near the bottom of the screen or window it opens upwards.
+        let up = r.minY - GlassMenu.gap - holder.frame.height < win.frame.minY
         // Placed only when it is not on screen (mid-way out it stays put).
         if !panel.isVisible {
             let size = panel.frame.size
             let x = r.origin.x + r.size.width / 2.0 - size.width / 2.0
             panel.setFrameOrigin(
-                NSPoint(x: x, y: r.origin.y - GlassMenu.gap - size.height + GlassMenu.margin)
+                NSPoint(x: x, y: up
+                    ? r.maxY + GlassMenu.gap - GlassMenu.margin
+                    : r.origin.y - GlassMenu.gap - size.height + GlassMenu.margin)
             )
         }
         // It zooms to the edge it is aligned with: centred under the trigger,
         // growing out of its middle-top (v1: pivot = holder's top centre).
-        pivot = NSPoint(x: holder.bounds.width / 2.0, y: holder.isFlipped ? 0 : holder.bounds.height)
+        pivot = NSPoint(x: holder.bounds.width / 2.0, y: holder.isFlipped != up ? 0 : holder.bounds.height)
         openFlag.value = true
         if panel.parent == nil {
             win.addChildWindow(panel, ordered: .above)

@@ -20,6 +20,10 @@ pub struct ColumnMeta {
     /// Ticked tasks go here.
     #[serde(default)]
     pub done: bool,
+    /// «Считать здесь время». `None` until the user chooses: then only the
+    /// column the timer counted before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timer: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +31,9 @@ pub struct Space {
     pub id: String,
     pub name: String,
     pub columns: Vec<ColumnMeta>,
+    /// The column the space's timer was last started in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracked: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +49,7 @@ impl Spaces {
             name: name.into(),
             icon: icon.into(),
             done,
+            timer: None,
         };
         Self {
             spaces: vec![Space {
@@ -53,6 +61,7 @@ impl Spaces {
                     column("review", "На ревью", "eyes", false),
                     column("done", "Готово", "checkmark.circle", true),
                 ],
+                tracked: None,
             }],
         }
     }

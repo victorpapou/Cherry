@@ -32,6 +32,14 @@ final class ColumnView: NSView {
         set { header.menu = newValue }
     }
     private let scrollView = ColumnScrollView()
+    /// The timer's capsule, if the column has one.
+    var timerBar: ColumnTimerBar? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            timerBar.map { addSubview($0) }
+            needsLayout = true
+        }
+    }
     let editor: ColumnTextView
     /// The icon's 16 × 16 container, the same box as the checkbox. The native
     /// SF Symbol inside is centred on the container and may overflow it —
@@ -153,8 +161,19 @@ final class ColumnView: NSView {
             height: Typography.columnTitleLineHeight
         )
 
+        if let timerBar {
+            let width = min(timerBar.fittingWidth, bounds.width - 16)
+            timerBar.frame = NSRect(
+                x: (bounds.width - width) / 2, y: bounds.height - ColumnTimerBar.height - 14,
+                width: width, height: ColumnTimerBar.height
+            )
+        }
+        // The last rows scroll up from under the capsule.
+        let under: CGFloat = timerBar == nil ? 0 : ColumnTimerBar.height + 20
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: under, right: 0)
         let viewport = scrollView.contentView.bounds.size
-        editor.updateSize(width: viewport.width, viewportHeight: viewport.height)
+        editor.updateSize(width: viewport.width, viewportHeight: viewport.height - under)
     }
 }
 

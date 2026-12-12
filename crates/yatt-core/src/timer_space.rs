@@ -63,15 +63,56 @@ impl Board {
         self.sync_active()
     }
 
-    /// The column a space's timer counts: the chosen one if it is there,
-    /// else the second («В работе» in a new space).
+    /// Whether the column has the timer: as chosen, or, before any choice,
+    /// only the working column (the second one if it is not in the space).
+    pub fn column_times(&self, space: &spaces::Space, at: usize) -> bool {
+        space.columns[at].timer.unwrap_or_else(|| {
+            let working = self.settings.working_column.file_name();
+            let default = space.columns.iter().position(|c| c.id == working);
+            at == default.unwrap_or(1.min(space.columns.len() - 1))
+        })
+    }
+
+    /// The column a space's timer counts: the one it was started in, else
+    /// the working one, else the first with a timer.
+    pub fn tracked_column_of(&self, space: &str) -> Option<ColumnId> {
+        let space = self.spaces.spaces.iter().find(|s| s.id == space)?;
+        let timed: Vec<&str> = (0..space.columns.len())
+            .filter(|at| self.column_times(space, *at))
+            .map(|at| space.columns[at].id.as_str())
+            .collect();
+        let working = self.settings.working_column.file_name();
+        space
+            .tracked
+            .as_deref()
+            .filter(|id| timed.contains(id))
+            .or_else(|| timed.iter().copied().find(|id| *id == working))
+            .or_else(|| timed.first().copied())
+            .map(ColumnId::new)
+    }
+
     pub(crate) fn tracked_column(&self) -> Option<ColumnId> {
-        let columns = &self.spaces.spaces.iter().find(|s| s.id == self.timer_space)?.columns;
-        let chosen = self.settings.working_column;
-        if columns.iter().any(|c| c.id == chosen.file_name()) {
-            return Some(chosen);
+        self.tracked_column_of(&self.timer_space)
+    }
+
+    /// Writes every default down, so a later change of the working column
+    /// moves no button.
+    pub(crate) fn choose_timer_columns(&self, spaces: &mut spaces::Spaces) {
+        for space in &mut spaces.spaces {
+            for at in 0..space.columns.len() {
+                space.columns[at].timer = Some(self.column_times(space, at));
+            }
         }
-        columns.get(1).or(columns.first()).map(|c| ColumnId::new(&c.id))
+    }
+
+    /// Pauses the running timer if `column` is what it counts.
+    pub(crate) fn pause_if_tracked(&mut self, column: ColumnId) -> Result<(), CoreError> {
+        if self.timer.is_running() && self.tracked_column() == Some(column) {
+            let now = self.now();
+            let fx = self.timer.pause(now);
+            self.apply_timer_fx(fx, None)?;
+        }
+        Ok(())
     }
 
     /// The open space's timer: the live one, or its saved, paused state.
@@ -92,6 +133,25 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_with_a_timer_are_chosen_and_the_started_one_is_counted() {
+        let dir = std::env::temp_dir().join(format!("yatt-core-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        let (main, backlog, work) = ("main", ColumnId::Backlog, ColumnId::InProgress);
+        assert_eq!(board.tracked_column_of(main), Some(work));
+
+        board.set_column_timer(backlog, true).unwrap();
+        assert_eq!(board.tracked_column_of(main), Some(work));
+        board.dispatch(Command::SetWorkingColumn { column: backlog }).unwrap();
+        assert_eq!(board.tracked_column_of(main), Some(backlog));
+
+        board.dispatch(Command::TimerStartPause).unwrap();
+        board.set_column_timer(backlog, false).unwrap();
+        assert_eq!(board.running_space(), None);
+        assert_eq!(board.tracked_column_of(main), Some(work));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_space_has_a_timer_of_its_own_and_one_runs_at_a_time() {

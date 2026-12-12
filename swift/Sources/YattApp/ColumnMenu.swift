@@ -43,6 +43,11 @@ final class ColumnMenu: NSObject {
         }
         done.state = column.done ? .on : .off
         menu.addItem(done)
+        let timer = item("Считать здесь время") { [weak self] _ in
+            self?.perform { try self?.store.setColumnTimer(column.id, on: !column.timer) }
+        }
+        timer.state = column.timer ? .on : .off
+        menu.addItem(timer)
         menu.addItem(.separator())
         let left = item("Сдвинуть влево") { [weak self] _ in
             self?.perform { try self?.store.moveColumn(column.id, to: index - 1) }
@@ -69,6 +74,7 @@ final class ColumnMenu: NSObject {
     private func delete(_ column: ColumnInfo, in window: NSWindow) {
         let others = store.columns.filter { $0.id != column.id }
         let empty = store.snapshot(column.id).isEmpty
+        let counted = store.spaces.first { $0.id == store.currentSpace }?.tracked == column.id
         let alert = NSAlert()
         alert.messageText = "Удалить колонку «\(column.name)»?"
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
@@ -76,6 +82,10 @@ final class ColumnMenu: NSObject {
             alert.informativeText = "Задачи из неё переедут в колонку:"
             popup.addItems(withTitles: others.map(\.name))
             alert.accessoryView = popup
+        }
+        if counted, column.timer {
+            alert.informativeText = "Идущий здесь таймер остановится, время останется в записи. "
+                + alert.informativeText
         }
         alert.addButton(withTitle: "Удалить")
         alert.addButton(withTitle: "Отмена")

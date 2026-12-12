@@ -23,53 +23,10 @@ final class BoardView: NSView {
     /// Another space is open; the host closes what belonged to the last one.
     var onSpaceSwitch: (() -> Void)?
 
-    private let appTitle = designLabel(
-        Strings.appTitle,
-        size: Typography.appTitleSize,
-        lineHeight: Typography.appTitleLineHeight,
-        weight: Typography.appTitleWeight,
-        color: Palette.textTitle
-    )
-    private let playButton = GlassButton(
-        frame: .zero,
-        glyphs: [
-            .init(
-                content: .symbol(SymbolName.playFill),
-                size: Typography.toolbarPlayIconSize,
-                color: Palette.headerGlyph,
-                frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
-            ),
-        ],
-        style: .glass
-    )
-    private let pomodoroButton = GlassButton(
-        frame: .zero,
-        glyphs: [
-            .init(
-                content: .text(SymbolName.tomato),
-                size: Typography.pomodoroSize,
-                color: Palette.textPrimary,
-                frame: CGRect(x: 10, y: 5.5, width: 20, height: 25)
-            ),
-            .init(
-                content: .symbol(SymbolName.chevronDown),
-                size: Typography.chevronSize,
-                color: Palette.headerGlyphMuted,
-                frame: CGRect(x: 36, y: 13, width: 12, height: 10),
-                weight: .semibold
-            ),
-        ],
-        style: .glass
-    )
     /// The v1 search glass: the folded button that stretches into the field
     /// (its `onText` narrows the board — the search is the filter, as in v1).
     /// Hosted by the window's native toolbar (`yatt.search` item).
     let searchGlass = SearchGlass()
-
-    /// The header's own controls (title, play, 🍅) — the row under the
-    /// toolbar, in the board (mock: the header comes after the titlebar
-    /// strip; owner 2026-12-12).
-    private let headerRow = NSStackView()
 
     /// The native help button (owner request 2026-12-12): a plain, borderless
     /// round «?» — no bezel, no glass (owner feedback on the first try).
@@ -83,83 +40,35 @@ final class BoardView: NSView {
     /// The native «?» button at the bottom-right corner (owner request
     /// 2026-12-12): the host opens the help sheet.
     var onHelp: (() -> Void)?
-    var onPlay: (() -> Void)?
-    var onPomodoro: (() -> Void)?
+    var onPlay: ((ColumnId) -> Void)?
+    var onPomodoro: ((ColumnId) -> Void)?
     /// Tap on the pill's chevron — the durations popover (phase 4c/4d).
     var onPomodoroMenu: (() -> Void)?
 
-    /// The pill the durations menu anchors to.
-    var pomodoroAnchorView: NSView { pomodoroButton }
+    /// The chevron the durations menu anchors to.
+    private(set) weak var pomodoroAnchorView: NSView?
+    private var timerState: TimerState?
 
-    /// Phase 4c: ▶/⏸ by the timer state — system SF Symbols and system
-    /// colors until the owner draws the states (DESIGN-TODO: the «идёт» and
-    /// «пауза» states are not in the mock yet).
     func updateTimerState(_ state: TimerState) {
-        let running = state.isRunning
-        let symbol = running ? SymbolName.pauseFill : SymbolName.playFill
-        if currentPlaySymbol != symbol {
-            currentPlaySymbol = symbol
-            playButton.setGlyphs([
-                .init(
-                    content: .symbol(symbol),
-                    size: Typography.toolbarPlayIconSize,
-                    color: Palette.headerGlyph,
-                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
-                ),
-            ])
-        }
-        // v1 tooltips: «Пауза» while running, «Секундомер» at idle
-        // (the play button starts a stopwatch), «Продолжить» when paused.
-        playButton.toolTip = running
-            ? "Пауза"
-            : (state.phase == .idle ? "Секундомер" : "Продолжить")
-
-        // Phase 4d (owner 2026-12-12): while the pomodoro runs, its own
-        // button is the cancel (stop), not the pause — the pause of the
-        // running phase belongs to the ▶ button. The tomato keeps the
-        // glyph frame and the tap region of the first glyph.
-        if running && state.mode == .pomodoro {
-            pomodoroButton.toolTip = "Стоп"
-            pomodoroButton.setGlyphs([
-                .init(
-                    content: .symbol(SymbolName.stopFill),
-                    size: Typography.toolbarPlayIconSize,
-                    color: Palette.headerGlyph,
-                    frame: CGRect(x: 10, y: 5.5, width: 20, height: 25)
-                ),
-                pomodoroChevronGlyph,
-            ])
-        } else {
-            pomodoroButton.toolTip = running ? "Пауза" : "Помидор"
-            pomodoroButton.setGlyphs([pomodoroTomatoGlyph, pomodoroChevronGlyph])
-        }
+        timerState = state
+        refreshTimerBars()
     }
 
-    /// The two glyph sets of the 🍅 pill (with and without the running
-    /// stop state) so `setGlyphs` can diff them.
-    private var pomodoroTomatoGlyph: GlassButton.Glyph {
-        .init(
-            content: .text(SymbolName.tomato),
-            size: Typography.pomodoroSize,
-            color: Palette.textPrimary,
-            frame: CGRect(x: 10, y: 5.5, width: 20, height: 25)
+    /// Each column's capsule by the state and the column counted.
+    func refreshTimerBars() {
+        columnsContainer.showTimer(
+            timerState, tracked: store.spaces.first { $0.id == store.currentSpace }?.tracked
         )
     }
 
-    private var pomodoroChevronGlyph: GlassButton.Glyph {
-        .init(
-            content: .symbol(SymbolName.chevronDown),
-            size: Typography.chevronSize,
-            color: Palette.headerGlyphMuted,
-            frame: CGRect(x: 36, y: 13, width: 12, height: 10),
-            weight: .semibold
-        )
-    }
-
-    private var currentPlaySymbol: String = SymbolName.playFill
-
-    override init(frame frameRect: NSRect) {
-        fatalError("use init(store:)")
+    private func wireTimerBars() {
+        columnsContainer.onPlay = { [weak self] in self?.onPlay?($0) }
+        columnsContainer.onPomodoro = { [weak self] in self?.onPomodoro?($0) }
+        columnsContainer.onMenu = { [weak self] anchor in
+            self?.pomodoroAnchorView = anchor
+            self?.onPomodoroMenu?()
+        }
+        refreshTimerBars()
     }
 
     /// Layer fills and cgColor snapshots do not follow appearance changes.
@@ -223,7 +132,7 @@ final class BoardView: NSView {
         )
 
         configureToolbarViews()
-        configureHeaderRow()
+        configureSpaceTabs()
         configureColumns()
         configureHelpButton()
 
@@ -234,19 +143,7 @@ final class BoardView: NSView {
 
         // Every keystroke of the search field narrows the board.
         searchGlass.onText = { [weak self] in self?.onSearchText?($0) }
-        playButton.setAction { [weak self] in self?.onPlay?() }
-        pomodoroButton.setAction { [weak self] in self?.onPomodoro?() }
-        // The 🍅 pill has two tap targets (owner phase 4c): the tomato
-        // starts or pauses, the chevron opens the durations popover. A click
-        // on the padding runs the whole-button action (start or pause).
-        pomodoroButton.onGlyphTap = { [weak self] index in
-            guard let self else { return }
-            if index == 1 {
-                self.onPomodoroMenu?()
-            } else {
-                self.onPomodoro?()
-            }
-        }
+        wireTimerBars()
     }
 
     @available(*, unavailable)
@@ -344,50 +241,6 @@ final class BoardView: NSView {
         searchGlass.host.heightAnchor.constraint(equalToConstant: SearchGlass.height).isActive = true
     }
 
-    private func configureHeaderRow() {
-        configureSpaceTabs()
-
-        appTitle.translatesAutoresizingMaskIntoConstraints = false
-        appTitle.maximumNumberOfLines = 1
-        appTitle.lineBreakMode = .byClipping
-        // The header must not run under the inspector when the main area gets
-        // narrow: the title truncates, the buttons keep their size.
-        appTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        playButton.translatesAutoresizingMaskIntoConstraints = false
-        playButton.widthAnchor.constraint(equalToConstant: Layout.playWidth).isActive = true
-        playButton.heightAnchor.constraint(equalToConstant: Layout.headerButtonHeight).isActive = true
-
-        pomodoroButton.translatesAutoresizingMaskIntoConstraints = false
-        pomodoroButton.widthAnchor.constraint(equalToConstant: Layout.pomodoroWidth).isActive = true
-        pomodoroButton.heightAnchor.constraint(equalToConstant: Layout.headerButtonHeight).isActive = true
-
-        headerRow.orientation = .horizontal
-        headerRow.alignment = .centerY
-        headerRow.spacing = Layout.buttonGap
-        headerRow.addArrangedSubview(appTitle)
-        headerRow.addArrangedSubview(playButton)
-        headerRow.addArrangedSubview(pomodoroButton)
-        headerRow.setCustomSpacing(Layout.titleGap, after: appTitle)
-        headerRow.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(headerRow)
-
-        NSLayoutConstraint.activate([
-            headerRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.titleLeft),
-            // The header comes after the toolbar (owner 2026-12-12: «он в
-            // макете идет ПОСЛЕ тулбара»): the bar's safe area, then the row.
-            // DESIGN-TODO: fullscreen has no toolbar, so the safe area top is
-            // 0 and the header sits at the screen edge; the mock has no
-            // fullscreen state to copy.
-            headerRow.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
-            headerRow.heightAnchor.constraint(equalToConstant: Layout.headerHeight),
-            headerRow.trailingAnchor.constraint(
-                lessThanOrEqualTo: safeAreaLayoutGuide.trailingAnchor,
-                constant: -Layout.titleLeft
-            ),
-        ])
-    }
-
     // MARK: - Spaces
 
     private func configureSpaceTabs() {
@@ -418,10 +271,12 @@ final class BoardView: NSView {
             columnsContainer.onTaskTap = onTaskTap
             columnsContainer.tabs = spaceTabs
             columnsScroll.documentView = columnsContainer
+            wireTimerBars()
             needsLayout = true
             if switched { onSpaceSwitch?() }
         }
         spaceTabs.show(store.spaces, current: store.currentSpace)
+        refreshTimerBars()
     }
 
     private func askName(_ title: String, _ value: String, _ done: @escaping (String) throws -> Void) {
@@ -470,7 +325,7 @@ final class BoardView: NSView {
 
         NSLayoutConstraint.activate([
             columnsScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            columnsScroll.topAnchor.constraint(equalTo: headerRow.bottomAnchor),
+            columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Stop at the inspector: the pane floats over the background,
             // the interactive columns keep the safe (main) area.
@@ -545,6 +400,17 @@ private final class ColumnsContainerView: NSView {
     let columns: [ColumnInfo]
     private let columnMenu: ColumnMenu
     var tabs: SpaceTabs?
+    var onPlay: ((ColumnId) -> Void)?
+    var onPomodoro: ((ColumnId) -> Void)?
+    var onMenu: ((NSView) -> Void)?
+
+    func showTimer(_ state: TimerState?, tracked: ColumnId?) {
+        for view in columnViews {
+            view.timerBar?.show(state, active: view.column == tracked)
+            view.needsLayout = true
+        }
+    }
+
     private let addColumn = NSButton()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
@@ -583,6 +449,12 @@ private final class ColumnsContainerView: NSView {
         columnMenu.willChange = { [weak self] in self?.flushPendingEdits() }
         for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
             columnViews[index].headerMenu = columnMenu.menu(for: column, at: index, of: columns.count)
+            guard column.timer else { continue }
+            let bar = ColumnTimerBar()
+            bar.onPlay = { [weak self] in self?.onPlay?(column.id) }
+            bar.onPomodoro = { [weak self] in self?.onPomodoro?(column.id) }
+            bar.onMenu = { [weak self] in self?.onMenu?($0) }
+            columnViews[index].timerBar = bar
         }
         addColumn.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новая колонка")
         addColumn.isBordered = false
