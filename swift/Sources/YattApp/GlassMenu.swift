@@ -268,7 +268,10 @@ final class GlassMenu {
             let note = MainThreadBox(value: note)
             MainActor.assumeIsolated {
                 guard let self, self.open, let window = note.value.object as? NSWindow,
-                        window !== self.panel else { return }
+                        window !== self.panel,
+                        // A click in the host is the monitor's to judge: closing
+                        // here would let the chevron open it again at once.
+                        window !== self.panel.parent else { return }
                 self.close()
             }
         })

@@ -94,10 +94,18 @@ private final class CapsuleButton: NSButton {
 
     convenience init() {
         self.init(title: "", target: nil, action: nil)
-        isBordered = false
+        // The system's own button that shows its bezel under the mouse.
+        bezelStyle = .accessoryBarAction
+        showsBorderOnlyWhileMouseInside = true
+        controlSize = .large
+        if #available(macOS 26.0, *) { borderShape = .capsule }
         imageHugsTitle = true
         contentTintColor = Palette.textPrimary
     }
+
+    /// A click on a window that is not key counts too (the durations menu
+    /// holds the keyboard while it is open).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func set(symbol: String?, title: String?, tip: String, size: CGFloat = 12) {
         image = symbol.flatMap {
@@ -135,6 +143,9 @@ private final class Capsule: NSView {
 
     var items: [CapsuleButton] = [] {
         didSet {
+            // The clock shows every second: a button put back under the
+            // mouse would lose its click.
+            guard items != oldValue else { return }
             oldValue.filter { $0.superview === content }.forEach { $0.removeFromSuperview() }
             items.forEach { content.addSubview($0) }
             content.addSubview(rule)
@@ -151,6 +162,7 @@ private final class Capsule: NSView {
             let glass = NSGlassEffectView()
             glass.cornerRadius = TimerBar.height / 2
             glass.contentView = content
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             surface = glass
         } else {
             let effect = NSVisualEffectView()
