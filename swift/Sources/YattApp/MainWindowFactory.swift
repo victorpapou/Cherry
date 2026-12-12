@@ -288,7 +288,6 @@ final class MainWindowFactory {
         if #available(macOS 26.1, *) {
             let accessory = NSSplitViewItemAccessoryViewController()
             accessory.view = NSView()
-            accessory.view.heightAnchor.constraint(equalToConstant: 24).isActive = true
             accessory.preferredScrollEdgeEffectStyle = .soft
             inspectorItem.addTopAlignedAccessoryViewController(accessory)
         }
