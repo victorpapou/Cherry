@@ -322,7 +322,7 @@ final class BoardView: NSView {
 
     private func configureColumns() {
         columnsScroll.hasVerticalScroller = false
-        columnsScroll.hasHorizontalScroller = true
+        columnsScroll.hasHorizontalScroller = false
         columnsScroll.autohidesScrollers = true
         // Horizontal overshoot (owner feedback 2026-12-12: «должен быть
         // овершут, сейчас плотно замыкается»): the board may overflow under
@@ -574,7 +574,7 @@ private final class ColumnsContainerView: NSView {
                 x: x,
                 y: Layout.columnHeaderHeight,
                 width: hairline,
-                height: bounds.height - Layout.columnHeaderHeight - Layout.columnFooterHeight
+                height: bounds.height - Layout.columnHeaderHeight
             ).fill()
         }
     }
