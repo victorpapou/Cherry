@@ -590,23 +590,30 @@ private final class TabFace: NSView {
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
     private static let radius: CGFloat = 5.5
-    /// Thrown up to land on a bouncy spring, a glint crossing it in flight.
+    /// Swells a touch and settles on the slight spring, a faint glint
+    /// crossing it meanwhile.
     func toss() {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         wantsLayer = true
         guard let layer else { return }
-        // The module's spring, kicked upwards and written down frame by frame.
-        var state = MotionState(x: 0, v: 230)
-        var heights: [Double] = []
-        for _ in 0..<48 {
-            heights.append(state.x)
-            Tuning.bouncy.step(&state, target: 0, dt: 1.0 / 60.0)
+        // The module's spring, kicked and written down frame by frame.
+        var state = MotionState(x: 0, v: 6)
+        // Scale about the middle, wherever AppKit keeps the anchor.
+        let dx = bounds.width * (0.5 - layer.anchorPoint.x)
+        let dy = bounds.height * (0.5 - layer.anchorPoint.y)
+        var frames: [NSValue] = []
+        for _ in 0..<30 {
+            let scale = 1 + state.x
+            var shape = CATransform3DMakeTranslation(dx, dy, 0)
+            shape = CATransform3DScale(shape, scale, scale, 1)
+            frames.append(NSValue(caTransform3D: CATransform3DTranslate(shape, -dx, -dy, 0)))
+            Tuning.slight.step(&state, target: 0, dt: 1.0 / 60.0)
         }
-        heights.append(0)
-        let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
-        hop.values = heights
-        hop.duration = Double(heights.count - 1) / 60.0
-        layer.add(hop, forKey: "toss")
+        frames.append(NSValue(caTransform3D: CATransform3DIdentity))
+        let swell = CAKeyframeAnimation(keyPath: "transform")
+        swell.values = frames
+        swell.duration = Double(frames.count - 1) / 60.0
+        layer.add(swell, forKey: "toss")
 
         let clip = CALayer()
         clip.frame = layer.bounds.insetBy(dx: 0.5, dy: 0.5)
@@ -616,7 +623,7 @@ private final class BadgeView: NSView {
         let glint = CAGradientLayer()
         glint.startPoint = CGPoint(x: 0, y: 0.35)
         glint.endPoint = CGPoint(x: 1, y: 0.65)
-        glint.colors = [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.5), CGColor(gray: 1, alpha: 0)]
+        glint.colors = [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.18), CGColor(gray: 1, alpha: 0)]
         glint.frame = CGRect(x: -clip.bounds.width, y: 0, width: clip.bounds.width, height: clip.bounds.height)
         clip.addSublayer(glint)
         layer.addSublayer(clip)
@@ -625,7 +632,7 @@ private final class BadgeView: NSView {
         let cross = CABasicAnimation(keyPath: "position.x")
         cross.fromValue = -clip.bounds.width / 2
         cross.toValue = clip.bounds.width * 1.5
-        cross.duration = 0.45
+        cross.duration = 0.55
         cross.beginTime = CACurrentMediaTime() + 0.05
         cross.fillMode = .backwards
         cross.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
