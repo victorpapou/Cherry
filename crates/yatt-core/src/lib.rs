@@ -25,6 +25,7 @@ use serde_json::Value;
 
 mod blocks;
 mod pages;
+mod space_ops;
 mod spaces;
 pub use spaces::{ColumnMeta, Space};
 mod timer;

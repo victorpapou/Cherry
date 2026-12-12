@@ -58,6 +58,14 @@ impl Spaces {
     }
 }
 
+/// Writes `spaces.json` (temp + rename).
+pub(crate) fn save(data_dir: &Path, spaces: &Spaces) -> io::Result<()> {
+    let file = data_dir.join("spaces.json");
+    let tmp = file.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(spaces).map_err(io::Error::other)?)?;
+    fs::rename(&tmp, &file)
+}
+
 pub(crate) fn columns_dir(data_dir: &Path, space: &str) -> PathBuf {
     data_dir.join("spaces").join(space).join("columns")
 }
@@ -90,9 +98,7 @@ pub(crate) fn open(data_dir: &Path) -> io::Result<Spaces> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let spaces = Spaces::initial();
             fs::create_dir_all(data_dir)?;
-            let tmp = file.with_extension("json.tmp");
-            fs::write(&tmp, serde_json::to_vec_pretty(&spaces).map_err(io::Error::other)?)?;
-            fs::rename(&tmp, &file)?;
+            save(data_dir, &spaces)?;
             Ok(spaces)
         }
         Err(error) => Err(error),

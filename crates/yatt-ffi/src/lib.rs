@@ -380,6 +380,38 @@ impl Core {
         .unwrap_or_default()
     }
 
+    pub fn create_space(&self, name: String) -> Result<String, CoreError> {
+        with_board(|board| board.create_space(&name).map_err(map_error))?
+    }
+
+    pub fn rename_space(&self, space: String, name: String) -> Result<(), CoreError> {
+        with_board(|board| board.rename_space(&space, &name).map_err(map_error))?
+    }
+
+    pub fn delete_space(&self, space: String) -> Result<(), CoreError> {
+        with_board(|board| board.delete_space(&space).map_err(map_error))?
+    }
+
+    pub fn add_column(&self, space: String, name: String, icon: String) -> Result<ColumnId, CoreError> {
+        with_board(|board| board.add_column(&space, &name, &icon).map(column_id).map_err(map_error))?
+    }
+
+    pub fn update_column(&self, column: ColumnId, name: String, icon: String) -> Result<(), CoreError> {
+        with_board(|board| board.update_column(to_core_column(column), &name, &icon).map_err(map_error))?
+    }
+
+    pub fn move_column(&self, column: ColumnId, index: u32) -> Result<(), CoreError> {
+        with_board(|board| board.move_column(to_core_column(column), index as usize).map_err(map_error))?
+    }
+
+    pub fn set_done_column(&self, column: ColumnId) -> Result<(), CoreError> {
+        with_board(|board| board.set_done_column(to_core_column(column)).map_err(map_error))?
+    }
+
+    pub fn delete_column(&self, column: ColumnId, move_to: Option<ColumnId>) -> Result<(), CoreError> {
+        with_board(|board| board.delete_column(to_core_column(column), move_to.map(to_core_column)).map_err(map_error))?
+    }
+
     pub fn snapshot(&self, column: ColumnId) -> Vec<TaskRow> {
         with_board(|board| {
             board
