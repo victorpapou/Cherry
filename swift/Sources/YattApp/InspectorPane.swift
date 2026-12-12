@@ -46,9 +46,8 @@ final class InspectorViewController: NSViewController {
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            // The toolbar's glass covers the strip above; the page starts at
-            // the safe area, the pane's material runs under the bar.
-            content.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            // The page runs under the toolbar; the system insets it.
+            content.topAnchor.constraint(equalTo: root.topAnchor),
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
     }

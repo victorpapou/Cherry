@@ -173,6 +173,22 @@ final class MainWindowFactory {
         )
     }
 
+    /// The system's soft scroll edges, with their progressive blur, at the
+    /// top and bottom of a split item: what scrolls under them melts away.
+    private static func softenEdges(of item: NSSplitViewItem) {
+        guard #available(macOS 26.1, *) else { return }
+        for top in [true, false] {
+            let accessory = NSSplitViewItemAccessoryViewController()
+            accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: 1))
+            accessory.preferredScrollEdgeEffectStyle = .soft
+            if top {
+                item.addTopAlignedAccessoryViewController(accessory)
+            } else {
+                item.addBottomAlignedAccessoryViewController(accessory)
+            }
+        }
+    }
+
     static func make(
         store: BoardStore,
         paneWidth requestedWidth: CGFloat? = nil,
@@ -282,6 +298,7 @@ final class MainWindowFactory {
 
         split.addSplitViewItem(mainItem)
         split.addSplitViewItem(inspectorItem)
+        softenEdges(of: inspectorItem)
 
         // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
         // The system's unified bar carries the search glass at the trailing

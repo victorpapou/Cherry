@@ -169,10 +169,7 @@ final class TaskDrag {
         card = DragStage(frame: frame.insetBy(dx: inset.width, dy: inset.height))
         card.wantsLayer = true
         card.layer?.masksToBounds = false
-        let shape = CGPath(
-            roundedRect: card.bounds, cornerWidth: Layout.cardRadius, cornerHeight: Layout.cardRadius,
-            transform: nil
-        )
+        let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
         let face = DragStage(frame: card.bounds)
         face.wantsLayer = true
         face.layer?.cornerRadius = Layout.cardRadius

@@ -9,7 +9,7 @@ import YattUI
 /// same in both places.
 final class DetailPaneView: NSView {
     private let contentStack = NSStackView()
-    let scrollView = SoftScrollView()
+    let scrollView = NSScrollView()
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
@@ -32,7 +32,7 @@ final class DetailPaneView: NSView {
 
     private func scrollToTop() {
         layoutSubtreeIfNeeded()
-        scrollView.contentView.scroll(to: .zero)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
@@ -47,13 +47,9 @@ final class DetailPaneView: NSView {
         // The content scrolls: a tall image must never stretch the pane's
         // required height and, through it, the window.
         scrollView.drawsBackground = false
-        // Soft edges: under the titlebar's buttons and at the pane's foot.
-        scrollView.fadeTop = Layout.titlebarItemTop + Layout.titlebarItemSize
-        scrollView.fadeBottom = 48
-        // No automatic safe-area inset: the pane starts below the titlebar
-        // buttons already, an extra inset scrolled the title out of view.
-        scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsetsZero
+        // The page runs under the toolbar, inset by the system, so that the
+        // system's soft scroll edge can blur it there.
+        scrollView.automaticallyAdjustsContentInsets = true
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -97,7 +93,7 @@ final class DetailPaneView: NSView {
             ),
             fill,
             contentStack.bottomAnchor.constraint(
-                equalTo: document.bottomAnchor, constant: -max(Layout.paneContentTop, 48)
+                equalTo: document.bottomAnchor, constant: -Layout.paneContentTop
             ),
         ])
     }

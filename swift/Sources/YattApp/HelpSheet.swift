@@ -20,7 +20,7 @@ private final class StripedRow: NSTableRowView {
     override func drawBackground(in dirtyRect: NSRect) {
         guard striped else { return }
         NSColor.alternatingContentBackgroundColors.last?.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 0), xRadius: 8, yRadius: 8).fill()
+        TaskImages.continuous(bounds.insetBy(dx: 8, dy: 0), 8).fill()
     }
 }
 
@@ -478,6 +478,7 @@ final class ShortcutCellView: NSTableCellView {
         plate.layer?.borderColor = NSColor.separatorColor.cgColor
         plate.layer?.borderWidth = 1
         plate.layer?.cornerRadius = Metrics.plateRadius
+        plate.layer?.cornerCurve = .continuous
         plate.layer?.masksToBounds = true
         plate.translatesAutoresizingMaskIntoConstraints = false
 

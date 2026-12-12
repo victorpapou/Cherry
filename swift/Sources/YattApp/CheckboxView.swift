@@ -22,6 +22,7 @@ final class CheckboxView: NSView {
         // Continuous corners via the layer (tokens: radius 4).
         layer?.cornerRadius = Layout.checkboxRadius
         layer?.cornerCurve = .continuous
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         applyTheme()
         // The fill lives on a CALayer (static cgColor): re-resolve it when
@@ -109,11 +110,7 @@ final class CheckboxView: NSView {
         // края, штрих 1.5 закрывает полосу 0…1.5 от края.
         let inset = Layout.checkboxBorderWidth / 2
         let rect = bounds.insetBy(dx: inset, dy: inset)
-        let path = NSBezierPath(
-            roundedRect: rect,
-            xRadius: Layout.checkboxRadius,
-            yRadius: Layout.checkboxRadius
-        )
+        let path = TaskImages.continuous(rect, Layout.checkboxRadius)
 
         switch state {
         case .placeholder:
