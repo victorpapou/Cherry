@@ -128,6 +128,7 @@ final class SpaceTabs: NSView {
         for tab in tabs {
             tab.button.wantsLayer = true
             tab.button.layer?.cornerRadius = Self.height / 2
+            tab.button.layer?.cornerCurve = .continuous
             tab.button.layer?.borderWidth = tab.id == id ? 2 : 0
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 tab.button.layer?.borderColor = NSColor.controlAccentColor.cgColor
@@ -350,7 +351,7 @@ private final class TabFace: NSView {
 
     private var textWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
     /// Short names don't make stubs.
-    private static let minWidth: CGFloat = 112
+    private static let minWidth: CGFloat = 120
 
     var width: CGFloat {
         max(Self.minWidth, Self.leading + Self.badgeSize.width + Self.spacing + textWidth + Self.trailing)
@@ -408,7 +409,10 @@ private final class TabFace: NSView {
             x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2 + 1,
             width: textWidth, height: height
         )
-        more.frame = NSRect(x: bounds.width - 24, y: (bounds.height - 20) / 2, width: 20, height: 20)
+        // Concentric with the tab's round end.
+        let side: CGFloat = 22
+        let inset = (bounds.height - side) / 2
+        more.frame = NSRect(x: bounds.width - inset - side, y: inset, width: side, height: side)
         slideFade()
     }
 
@@ -416,7 +420,9 @@ private final class TabFace: NSView {
     /// the end, so it can slide in and out instead of jumping.
     private func slideFade() {
         let wide = textWidth + Self.fadeLength
-        let end = isHovered ? max(0, more.frame.minX - label.frame.minX) : wide
+        // A name that stops short of the button is left alone.
+        let room = max(0, more.frame.minX - label.frame.minX)
+        let end = isHovered && textWidth > room + 2 ? room : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
@@ -558,7 +564,7 @@ private final class HoverFill: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let radius = radius ?? bounds.height / 2
         NSColor.labelColor.withAlphaComponent(strength).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        NSBezierPath.smooth(bounds, radius: radius).fill()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -750,6 +756,7 @@ private final class TabPlate: NSView {
             glass.cornerRadius = bounds.height / 2
         } else {
             surface.layer?.cornerRadius = bounds.height / 2
+            surface.layer?.cornerCurve = .continuous
         }
         pin()
     }

@@ -50,9 +50,7 @@ final class GlassMenu {
         }
 
         override func draw(_ dirtyRect: NSRect) {
-            NSBezierPath(
-                roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius
-            ).setClip()
+            NSBezierPath.smooth(bounds, radius: cornerRadius).setClip()
             fill.setFill()
             bounds.fill()
         }

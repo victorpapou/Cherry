@@ -271,14 +271,7 @@ private final class FillView: NSView {
         let outer = bounds.height / 2
         let left = inner == .left ? 2 : outer
         let right = inner == .right ? 2 : outer
-        let (w, h) = (bounds.width, bounds.height)
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: left, y: 0))
-        path.appendArc(from: NSPoint(x: w, y: 0), to: NSPoint(x: w, y: h), radius: right)
-        path.appendArc(from: NSPoint(x: w, y: h), to: NSPoint(x: 0, y: h), radius: right)
-        path.appendArc(from: NSPoint(x: 0, y: h), to: NSPoint(x: 0, y: 0), radius: left)
-        path.appendArc(from: NSPoint(x: 0, y: 0), to: NSPoint(x: w, y: 0), radius: left)
-        path.close()
+        let path = NSBezierPath.smooth(bounds, left: left, right: right)
         NSColor.labelColor.setFill()
         path.fill()
     }
@@ -342,6 +335,7 @@ private final class Capsule: NSView {
             effect.material = .popover
             effect.wantsLayer = true
             effect.layer?.cornerRadius = TimerBar.height / 2
+            effect.layer?.cornerCurve = .continuous
             surface = effect
         }
         super.init(frame: frame)
