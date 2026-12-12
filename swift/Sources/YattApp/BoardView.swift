@@ -569,13 +569,6 @@ private final class ColumnsContainerView: NSView {
             width: bounds.width,
             height: Layout.divider
         ).fill()
-        // And its twin above the footer.
-        if columns.contains(where: \.timer) {
-            NSRect(
-                x: 0, y: bounds.height - Layout.columnFooterHeight,
-                width: bounds.width, height: Layout.divider
-            ).fill()
-        }
 
         // Column dividers: 0.67 px between the columns only — no rule at the
         // board's outer edges (owner feedback 2026-12-12; the mock's tokens §4
@@ -589,7 +582,6 @@ private final class ColumnsContainerView: NSView {
                 y: Layout.columnHeaderHeight,
                 width: hairline,
                 height: bounds.height - Layout.columnHeaderHeight
-                    - (columns.contains(where: \.timer) ? Layout.columnFooterHeight : 0)
             ).fill()
         }
     }
