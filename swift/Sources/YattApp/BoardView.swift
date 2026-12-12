@@ -274,6 +274,11 @@ final class BoardView: NSView {
             askName("Название спейса", space.name) { try self.store.renameSpace(id, name: $0) }
         }
         spaceTabs.onDelete = { [weak self] id in self?.deleteSpace(id) }
+        spaceTabs.onColor = { [weak self] id, color in
+            try? self?.store.setSpaceColor(id, color)
+            guard let self else { return }
+            spaceTabs.show(store.spaces, current: store.currentSpace)
+        }
         spaceTabs.show(store.spaces, current: store.currentSpace)
         store.onSpaceChange = { [weak self] in self?.rebuildColumns() }
     }

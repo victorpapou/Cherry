@@ -34,6 +34,13 @@ pub struct Space {
     /// The column the space's timer was last started in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracked: Option<String>,
+    /// The tab plate's colour: 0 is grey, 1… the app's palette.
+    #[serde(default, skip_serializing_if = "is_grey")]
+    pub color: u8,
+}
+
+fn is_grey(color: &u8) -> bool {
+    *color == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +69,7 @@ impl Spaces {
                     column("done", "Готово", "checkmark.circle", true),
                 ],
                 tracked: None,
+                color: 0,
             }],
         }
     }

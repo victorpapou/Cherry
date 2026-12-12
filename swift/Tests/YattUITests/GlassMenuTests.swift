@@ -24,3 +24,13 @@ final class GlassMenuTests: XCTestCase {
         window.close()
     }
 }
+
+@MainActor
+final class SpacePaletteTests: XCTestCase {
+    func test_greyByDefaultAndFiveColors() {
+        XCTAssertNil(SpacePalette.color(0))
+        XCTAssertEqual(SpacePalette.count, 6)
+        XCTAssertNotNil(SpacePalette.color(5))
+        XCTAssertNil(SpacePalette.color(6))
+    }
+}

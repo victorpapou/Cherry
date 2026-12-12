@@ -11,6 +11,7 @@ final class SpaceTabs: NSView {
     var onAdd: (() -> Void)?
     var onRename: ((String) -> Void)?
     var onDelete: ((String) -> Void)?
+    var onColor: ((String, UInt8) -> Void)?
 
     private let plate = TabPlate()
     /// The names beside the glass; the ones under it are drawn by the glass,
@@ -82,6 +83,8 @@ final class SpaceTabs: NSView {
             tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
             tab.twin.show(name, Palette.textPrimary)
             tab.button.setAccessibilityLabel(space.name)
+            tab.face.tintPlate(space.color)
+            tab.twin.tintPlate(space.color)
             tab.button.isCurrent = space.id == current
         }
         paint()
@@ -305,7 +308,10 @@ final class SpaceTabs: NSView {
                 [weak self] in self?.onDelete?(id)
             })
         }
-        let content = TabMenu(rows) { [weak self] in self?.dropdown?.close() }
+        let color = shown.first { $0.id == id }?.color ?? 0
+        let content = TabMenu(rows, color: color, pick: { [weak self] in self?.onColor?(id, $0) }) {
+            [weak self] in self?.dropdown?.close()
+        }
         let opened = GlassMenu(content: content, width: content.frame.width, height: content.frame.height)
         dropdown = opened
         opened.toggle(anchor: tab.button)
@@ -373,6 +379,8 @@ private final class TabFace: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     private var rest = Palette.textPrimary
+
+    func tintPlate(_ color: UInt8) { badge.tint = SpacePalette.color(color) }
 
     func show(_ name: String, _ color: NSColor) {
         label.stringValue = name
@@ -454,6 +462,10 @@ private final class TabFace: NSView {
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
     private static let radius: CGFloat = 5.5
+    /// The space's colour; none is the grey measured off Rex.
+    var tint: NSColor? {
+        didSet { needsDisplay = true }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -477,15 +489,18 @@ private final class BadgeView: NSView {
         context.addPath(round(0.5))
         context.clip()
         // 2. The face: 44, 46, 50.
-        context.setFillColor(dark ? rgb(44, 46, 50) : rgb(232, 233, 236))
+        let shade = tint?.blended(withFraction: dark ? 0.3 : 0.05, of: .black)
+        context.setFillColor(shade?.cgColor ?? (dark ? rgb(44, 46, 50) : rgb(232, 233, 236)))
         context.fill(bounds)
         // 3. The glow: ~100 under the top edge, gone exactly at the middle (owner 2026-12-13).
         context.saveGState()
         context.translateBy(x: bounds.midX, y: top)
         context.scaleBy(x: 2, y: 1)
         let light = dark ? (100.0, 102.0, 106.0) : (255.0, 255.0, 255.0)
+        let lit = tint?.blended(withFraction: 0.3, of: .white)?.cgColor
         let glow = CGGradient(colorsSpace: space,
-                              colors: [rgb(light.0, light.1, light.2), rgb(light.0, light.1, light.2, 0)] as CFArray,
+                              colors: [lit ?? rgb(light.0, light.1, light.2),
+                                       lit?.copy(alpha: 0) ?? rgb(light.0, light.1, light.2, 0)] as CFArray,
                               locations: [0, 1])!
         context.drawRadialGradient(glow, startCenter: .zero, startRadius: 0, endCenter: .zero,
                                    endRadius: bounds.height / 2, options: [])
@@ -583,10 +598,11 @@ private final class TabMenu: NSView {
     private static let inset: CGFloat = 6
     private static let row: CGFloat = 30
     private let shut: () -> Void
+    private var swatches: [Swatch] = []
 
-    init(_ rows: [Row], shut: @escaping () -> Void) {
+    init(_ rows: [Row], color: UInt8, pick: @escaping (UInt8) -> Void, shut: @escaping () -> Void) {
         self.shut = shut
-        let size = NSSize(width: 184, height: CGFloat(rows.count) * Self.row + 2 * Self.inset)
+        let size = NSSize(width: 184, height: CGFloat(rows.count + 1) * Self.row + 2 * Self.inset)
         super.init(frame: NSRect(origin: .zero, size: size))
         for (index, row) in rows.enumerated() {
             let view = TabMenuRow(row) { [weak self] in
@@ -594,10 +610,26 @@ private final class TabMenu: NSView {
                 row.action()
             }
             view.frame = NSRect(
-                x: Self.inset, y: Self.inset + CGFloat(index) * Self.row,
+                x: Self.inset, y: Self.inset + CGFloat(index + 1) * Self.row,
                 width: size.width - 2 * Self.inset, height: Self.row
             )
             addSubview(view)
+        }
+        // The palette stands over the rows, and stays open while one tries.
+        let count = UInt8(SpacePalette.count)
+        let step = (size.width - 2 * Self.inset - 8) / CGFloat(count)
+        for number in 0..<count {
+            let swatch = Swatch(number) { [weak self] in
+                self?.swatches.forEach { $0.chosen = $0.number == number }
+                pick(number)
+            }
+            swatch.frame = NSRect(
+                x: Self.inset + 4 + CGFloat(number) * step, y: Self.inset + (Self.row - step) / 2,
+                width: step, height: step
+            )
+            swatch.chosen = number == color
+            swatches.append(swatch)
+            addSubview(swatch)
         }
     }
 
@@ -605,6 +637,60 @@ private final class TabMenu: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+}
+
+/// The plate's colours: grey first, then five.
+enum SpacePalette {
+    private static let colors: [NSColor] = [
+        .systemBlue, .systemGreen, .systemOrange, .systemRed, .systemPurple,
+    ]
+    static var count: Int { colors.count + 1 }
+    static func color(_ number: UInt8) -> NSColor? {
+        number == 0 || Int(number) > colors.count ? nil : colors[Int(number) - 1]
+    }
+    static let names = ["Серый", "Синий", "Зелёный", "Оранжевый", "Красный", "Фиолетовый"]
+}
+
+private final class Swatch: NSView {
+    let number: UInt8
+    var chosen = false {
+        didSet { needsDisplay = true }
+    }
+    private let action: () -> Void
+
+    init(_ number: UInt8, action: @escaping () -> Void) {
+        self.number = number
+        self.action = action
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(SpacePalette.names[Int(number)])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dot = bounds.insetBy(dx: (bounds.width - 16) / 2, dy: (bounds.height - 16) / 2)
+        (SpacePalette.color(number) ?? .systemGray).setFill()
+        NSBezierPath(ovalIn: dot).fill()
+        guard chosen else { return }
+        let ring = NSBezierPath(ovalIn: dot.insetBy(dx: -3, dy: -3))
+        ring.lineWidth = 1.5
+        Palette.textPrimary.setStroke()
+        ring.stroke()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        action()
+        return true
+    }
 }
 
 private final class TabMenuRow: NSView {

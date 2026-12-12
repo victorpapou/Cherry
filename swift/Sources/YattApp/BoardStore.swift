@@ -123,6 +123,12 @@ final class BoardStore {
         onSpaceChange?()
     }
 
+    func setSpaceColor(_ id: String, _ color: UInt8) throws {
+        try core.setSpaceColor(space: id, color: color)
+        spaces = core.spaces()
+        onSpaceChange?()
+    }
+
     func deleteSpace(_ id: String) throws {
         try core.deleteSpace(space: id)
         openSpace(currentSpace)

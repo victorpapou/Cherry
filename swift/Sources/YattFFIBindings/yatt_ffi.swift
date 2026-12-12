@@ -493,6 +493,22 @@ private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
+    typealias FfiType = UInt8
+    typealias SwiftType = UInt8
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
     typealias FfiType = UInt32
     typealias SwiftType = UInt32
@@ -664,6 +680,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
     func setColumnTimer(column: ColumnId, on: Bool) throws 
     
     func setDoneColumn(column: ColumnId) throws 
+    
+    func setSpaceColor(space: String, color: UInt8) throws 
     
     func settings()  -> Settings
     
@@ -939,6 +957,16 @@ open func setDoneColumn(column: ColumnId)throws   {try rustCallWithError(FfiConv
     uniffi_yatt_ffi_fn_method_core_set_done_column(
             self.uniffiCloneHandle(),
         FfiConverterTypeColumnId_lower(column),uniffiCallStatus
+    )
+}
+}
+    
+open func setSpaceColor(space: String, color: UInt8)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_set_space_color(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(space),
+        FfiConverterUInt8.lower(color),uniffiCallStatus
     )
 }
 }
@@ -1695,17 +1723,25 @@ public struct SpaceInfo: Equatable, Hashable {
      * The column the space's timer counts.
      */
     public var tracked: ColumnId?
+    /**
+     * The tab plate's colour: 0 is grey.
+     */
+    public var color: UInt8
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(id: String, name: String, columns: [ColumnInfo], 
         /**
          * The column the space's timer counts.
-         */tracked: ColumnId?) {
+         */tracked: ColumnId?, 
+        /**
+         * The tab plate's colour: 0 is grey.
+         */color: UInt8) {
         self.id = id
         self.name = name
         self.columns = columns
         self.tracked = tracked
+        self.color = color
     }
 
     
@@ -1727,7 +1763,8 @@ public struct FfiConverterTypeSpaceInfo: FfiConverterRustBuffer {
                 id: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 columns: FfiConverterSequenceTypeColumnInfo.read(from: &buf), 
-                tracked: FfiConverterOptionTypeColumnId.read(from: &buf)
+                tracked: FfiConverterOptionTypeColumnId.read(from: &buf), 
+                color: FfiConverterUInt8.read(from: &buf)
         )
     }
 
@@ -1736,6 +1773,7 @@ public struct FfiConverterTypeSpaceInfo: FfiConverterRustBuffer {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterSequenceTypeColumnInfo.write(value.columns, into: &buf)
         FfiConverterOptionTypeColumnId.write(value.tracked, into: &buf)
+        FfiConverterUInt8.write(value.color, into: &buf)
     }
 }
 
@@ -2950,6 +2988,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_set_done_column() != 26131) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_set_space_color() != 7387) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_settings() != 43589) {

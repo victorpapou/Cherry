@@ -48,6 +48,8 @@ pub struct SpaceInfo {
     pub columns: Vec<ColumnInfo>,
     /// The column the space's timer counts.
     pub tracked: Option<ColumnId>,
+    /// The tab plate's colour: 0 is grey.
+    pub color: u8,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -362,6 +364,7 @@ impl Core {
                         })
                         .collect(),
                     tracked: board.tracked_column_of(&space.id).map(column_id),
+                    color: space.color,
                 })
                 .collect()
         })
@@ -374,6 +377,10 @@ impl Core {
 
     pub fn rename_space(&self, space: String, name: String) -> Result<(), CoreError> {
         with_board(|board| board.rename_space(&space, &name).map_err(map_error))?
+    }
+
+    pub fn set_space_color(&self, space: String, color: u8) -> Result<(), CoreError> {
+        with_board(|board| board.set_space_color(&space, color).map_err(map_error))?
     }
 
     pub fn delete_space(&self, space: String) -> Result<(), CoreError> {

@@ -24,6 +24,7 @@ impl Board {
                 column("Готово", "checkmark.circle", true),
             ],
             tracked: None,
+            color: 0,
         });
         self.apply_spaces(spaces)?;
         Ok(id)
@@ -32,6 +33,12 @@ impl Board {
     pub fn rename_space(&mut self, id: &str, name: &str) -> Result<(), CoreError> {
         let mut spaces = self.spaces.clone();
         space_mut(&mut spaces, id)?.name = name.into();
+        self.apply_spaces(spaces)
+    }
+
+    pub fn set_space_color(&mut self, id: &str, color: u8) -> Result<(), CoreError> {
+        let mut spaces = self.spaces.clone();
+        space_mut(&mut spaces, id)?.color = color;
         self.apply_spaces(spaces)
     }
 
