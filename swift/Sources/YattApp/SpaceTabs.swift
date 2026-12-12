@@ -22,7 +22,13 @@ final class SpaceTabs: NSView {
     private var hovered: Int?
     private let addButton = NSButton()
 
-    private static let height: CGFloat = 28
+    /// Rex's row (measured 2026-12-13).
+    private static let height: CGFloat = 30
+    /// «+» is its glyph and no more, this far after the last tab.
+    private static let plusGap: CGFloat = 4
+    private static let plusWidth: CGFloat = 14
+    /// A space just made, waiting for its place to pop into.
+    private var born: String?
     private static let gap: CGFloat = 2
 
     override init(frame: NSRect) {
@@ -47,7 +53,7 @@ final class SpaceTabs: NSView {
 
     override var intrinsicContentSize: NSSize {
         let width = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        return NSSize(width: width + Self.height, height: Self.height)
+        return NSSize(width: width + Self.plusGap + Self.plusWidth, height: Self.height)
     }
 
     private var shown: [SpaceInfo] = []
@@ -67,7 +73,11 @@ final class SpaceTabs: NSView {
         self.current = current
         // The views live as long as the spaces do, so a switch only changes
         // them and nothing blinks.
-        if tabs.map(\.id) != spaces.map(\.id) { rebuild(spaces) }
+        if tabs.map(\.id) != spaces.map(\.id) {
+            let known = Set(tabs.map(\.id))
+            born = known.isEmpty ? nil : spaces.map(\.id).first { !known.contains($0) }
+            rebuild(spaces)
+        }
         for (index, space) in spaces.enumerated() {
             let tab = tabs[index]
             let name = note?.space == space.id && space.id != current
@@ -138,9 +148,12 @@ final class SpaceTabs: NSView {
             tab.face.frame = tab.button.bounds
             x += width + Self.gap
         }
-        addButton.frame = NSRect(x: x, y: 0, width: Self.height, height: Self.height)
+        addButton.frame = NSRect(
+            x: x - Self.gap + Self.plusGap, y: 0, width: Self.plusWidth, height: Self.height
+        )
         place(animated: false)
         watchBand()
+        pop()
     }
 
     // MARK: - Hover
@@ -240,10 +253,44 @@ final class SpaceTabs: NSView {
         plate.place(spots)
         guard let open = tabs.firstIndex(where: { $0.id == current }) else { return }
         let frame = spots[open]
-        if animated, window != nil {
+        // Under a new space the glass doesn't travel: it pops with the tab.
+        if animated, window != nil, current != born {
             Glide.span(plate, x: frame.minX, width: frame.width, spring: Tuning.slight)
-        } else if !Glide.isMoving(plate) {
+        } else if current == born || !Glide.isMoving(plate) {
             plate.frame = frame
+        }
+    }
+
+    /// The new space springs up where it stands, plate, name and glass as one.
+    private func pop() {
+        guard let id = born, window != nil,
+              let tab = tabs.first(where: { $0.id == id }), tab.button.frame.width > 0 else { return }
+        born = nil
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        var views: [NSView] = [tab.button]
+        if id == current { views.append(plate) }
+        for view in views {
+            view.wantsLayer = true
+            guard let layer = view.layer else { continue }
+            // Scale about the middle, wherever AppKit keeps the anchor.
+            let size = view.bounds.size
+            let dx = size.width * (0.5 - layer.anchorPoint.x)
+            let dy = size.height * (0.5 - layer.anchorPoint.y)
+            var small = CATransform3DMakeTranslation(dx, dy, 0)
+            small = CATransform3DScale(small, 0.5, 0.5, 1)
+            small = CATransform3DTranslate(small, -dx, -dy, 0)
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = NSValue(caTransform3D: small)
+            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            spring.mass = 1
+            spring.stiffness = 420
+            spring.damping = 22
+            spring.duration = spring.settlingDuration
+            layer.add(spring, forKey: "born")
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.duration = 0.18
+            layer.add(fade, forKey: "bornFade")
         }
     }
 
@@ -292,7 +339,7 @@ private final class TabFace: NSView {
     private let more = DotsButton()
     private let fade = CAGradientLayer()
 
-    private static let leading: CGFloat = 7
+    private static let leading: CGFloat = 8
     private static let badgeSize = NSSize(width: 21, height: 17)
     private static let spacing: CGFloat = 6
     private static let trailing: CGFloat = 8
@@ -307,8 +354,11 @@ private final class TabFace: NSView {
     }
 
     private var textWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
+    /// Short names don't make stubs.
+    private static let minWidth: CGFloat = 112
+
     var width: CGFloat {
-        Self.leading + Self.badgeSize.width + Self.spacing + textWidth + Self.trailing
+        max(Self.minWidth, Self.leading + Self.badgeSize.width + Self.spacing + textWidth + Self.trailing)
     }
 
     init() {
