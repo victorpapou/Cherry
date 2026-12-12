@@ -76,6 +76,50 @@ final class ToolbarTests: XCTestCase {
         }
     }
 
+    /// Owner rule 2026-12-13: the same 8 pt (`Layout.toolbarSpacing`)
+    /// between any two neighbours in the bar and from an end button to the
+    /// window's or pane's edge — the «?» lives in the same layout as the
+    /// rest, no per-button insets.
+    func test_the_right_toolbar_keeps_the_eight_point_rhythm() throws {
+        let scene = makeScene(collapsed: false)
+        let toolbar = try XCTUnwrap(scene.window.toolbar)
+        let content = try XCTUnwrap(scene.window.contentView)
+
+        func capsule(_ id: String) throws -> NSView {
+            let host = try XCTUnwrap(
+                toolbar.items.first { $0.itemIdentifier.rawValue == id }?.view
+            )
+            return try XCTUnwrap(host.subviews.first)
+        }
+        func frame(_ view: NSView) -> NSRect {
+            view.convert(view.bounds, to: content)
+        }
+
+        let search = try capsule("yatt.search")
+        let help = try capsule("yatt.help")
+        let toggle = try capsule("yatt.paneToggle")
+        let close = try capsule("yatt.paneClose")
+        // The tracking separator stands at the divider — with the floating
+        // inspector the pane is the second subview's leading edge.
+        let divider = scene.split.splitView.arrangedSubviews[1].frame.minX
+        let width = content.bounds.width
+        let eight = Layout.toolbarSpacing
+
+        // button ↔ button, button ↔ separator, end button ↔ window edge.
+        XCTAssertEqual(abs(frame(search).maxX - frame(help).minX), eight, accuracy: 0.5)
+        XCTAssertEqual(abs(frame(help).maxX - divider), eight, accuracy: 1)
+        // The system adds its own 1 pt after the separator line, so the
+        // toggle rides 9 pt from the divider — the bar's own inset, not a
+        // per-button pad.
+        XCTAssertEqual(frame(toggle).minX - divider, eight + 1, accuracy: 1)
+        XCTAssertEqual(abs(width - frame(close).maxX), eight, accuracy: 0.5)
+        // One size for every capsule: 36 pt in the 52 pt strip — 8 pt above
+        // and below on the bar's own centring.
+        for view in [search, help, toggle, close] {
+            XCTAssertEqual(view.bounds.height, Layout.titlebarItemSize, accuracy: 0.5)
+        }
+    }
+
     func test_the_pane_section_is_taken_off_when_the_pane_shuts() throws {
         // A launch with a shut pane has the base strip only; opening the
         // pane inserts its section (v1: «Hidden while it is shut»).

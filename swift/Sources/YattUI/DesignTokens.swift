@@ -131,12 +131,12 @@ public enum Layout {
 
     public static let titlebarItemTop: CGFloat = 8
     public static let titlebarItemSize: CGFloat = 36
-    /// The native help button («?») sits this far from the main area's
-    /// bottom-right corner (owner request 2026-12-12).
-    public static let helpButtonInset: CGFloat = 12
-    public static let titlebarTrailing: CGFloat = 8
-    public static let paneToggleLeft: CGFloat = 8
-    public static let paneCloseRight: CGFloat = 8
+    /// Owner rule 2026-12-13: 8 pt between any two neighbouring elements of
+    /// the right toolbar (button ↔ button, button ↔ separator) and from an
+    /// end button to the window's or pane's edge — top and bottom included.
+    /// One token for the whole bar, no per-button corrections. The «?» lives
+    /// in the same layout as the rest (its own inset of 2026-12-12 is gone).
+    public static let toolbarSpacing: CGFloat = 8
 
     public static let columnHeaderPadX: CGFloat = 24
     public static let columnIconBox: CGFloat = 16

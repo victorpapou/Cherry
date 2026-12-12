@@ -432,9 +432,15 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     init(spaces: NSView, searchHost: NSView, help: GlassButton, paneToggle: GlassButton, paneClose: GlassButton) {
         super.init()
 
-        // The mock's 8 pt insets: the toolbar adds its own ~4 pt inset at the
-        // edges (measured: search 4, toggle 5, close 4), so the missing
-        // padding lives inside the hosts — v1's padded hosts.
+        // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
+        // between any two neighbouring elements of the bar and from an end
+        // button to the window's or pane's edge, on all sides — one token,
+        // no per-button corrections. The system's bar itself insets plain
+        // items ~4 pt (measured on the @2x screenshot) and adds nothing
+        // between two plain items, so every host pads its capsule by half
+        // the token on each side: 4 (host) + 4 (system) = 8 to an edge and
+        // 4 + 4 = 8 across an item boundary. Vertically the 36 pt capsules
+        // ride 8 pt from the strip's top and bottom on their own.
         // The spaces stand beside the traffic lights (owner 2026-12-12).
         let tabs = NSToolbarItem(itemIdentifier: Self.spacesID)
         tabs.view = spaces
@@ -446,29 +452,32 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
             Self.searchID,
             view: Self.hosted(
                 searchHost,
-                size: NSSize(width: SearchGlass.open + 4, height: SearchGlass.height),
-                padTrailing: 4
+                capsuleWidth: SearchGlass.open,
+                capsuleHeight: SearchGlass.height
             )
         )
-        let paneSize = NSSize(width: Layout.titlebarItemSize, height: Layout.titlebarItemSize)
         items[Self.helpID] = Self.plain(
             Self.helpID,
-            view: Self.hosted(help, size: paneSize)
+            view: Self.hosted(
+                help,
+                capsuleWidth: Layout.titlebarItemSize,
+                capsuleHeight: Layout.titlebarItemSize
+            )
         )
         items[Self.paneToggleID] = Self.plain(
             Self.paneToggleID,
             view: Self.hosted(
                 paneToggle,
-                size: NSSize(width: Layout.titlebarItemSize + 3, height: Layout.titlebarItemSize),
-                padLeading: 3
+                capsuleWidth: Layout.titlebarItemSize,
+                capsuleHeight: Layout.titlebarItemSize
             )
         )
         items[Self.paneCloseID] = Self.plain(
             Self.paneCloseID,
             view: Self.hosted(
                 paneClose,
-                size: NSSize(width: Layout.titlebarItemSize + 4, height: Layout.titlebarItemSize),
-                padTrailing: 4
+                capsuleWidth: Layout.titlebarItemSize,
+                capsuleHeight: Layout.titlebarItemSize
             )
         )
     }
@@ -522,38 +531,35 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         return item
     }
 
+    /// Hosts one toolbar capsule: half `Layout.toolbarSpacing` on each side,
+    /// top and bottom pinned (the bar centres the 36 pt capsule in its
+    /// 52 pt strip — 8 pt above and below). One layout for every item; the
+    /// old per-item pads (search trailing 4, toggle leading 3, close
+    /// trailing 4) are gone — owner rule 2026-12-13.
     private static func hosted(
         _ view: NSView,
-        size: NSSize,
-        padLeading: CGFloat = 0,
-        padTrailing: CGFloat = 0
+        capsuleWidth: CGFloat,
+        capsuleHeight: CGFloat
     ) -> NSView {
+        let pad = Layout.toolbarSpacing / 2
         let host = NSView(frame: .zero)
         host.translatesAutoresizingMaskIntoConstraints = false
         view.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(view)
-        var constraints = [
-            host.widthAnchor.constraint(equalToConstant: size.width),
-            host.heightAnchor.constraint(equalToConstant: size.height),
+        NSLayoutConstraint.activate([
+            host.widthAnchor.constraint(
+                equalToConstant: capsuleWidth + Layout.toolbarSpacing
+            ),
+            host.heightAnchor.constraint(equalToConstant: capsuleHeight),
             view.topAnchor.constraint(equalTo: host.topAnchor),
             view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
             view.leadingAnchor.constraint(
-                equalTo: host.leadingAnchor, constant: padLeading
+                equalTo: host.leadingAnchor, constant: pad
             ),
-        ]
-        if padTrailing > 0 {
-            // Empty strip at the host's right (the view keeps its own width).
-            constraints.append(
-                host.trailingAnchor.constraint(
-                    equalTo: view.trailingAnchor, constant: padTrailing
-                )
-            )
-        } else {
-            constraints.append(
-                view.trailingAnchor.constraint(equalTo: host.trailingAnchor)
-            )
-        }
-        NSLayoutConstraint.activate(constraints)
+            host.trailingAnchor.constraint(
+                equalTo: view.trailingAnchor, constant: pad
+            ),
+        ])
         return host
     }
 }
