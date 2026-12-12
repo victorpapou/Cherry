@@ -311,14 +311,22 @@ final class BoardView: NSView {
     }
 
     private func deleteSpace(_ id: String) {
-        guard let window else { return }
-        do {
-            try store.deleteSpace(id)
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = "В спейсе есть задачи"
-            alert.informativeText = "Удалить можно только пустой спейс. Перенесите или удалите задачи."
-            alert.beginSheetModal(for: window)
+        guard let window, let space = store.spaces.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Удалить спейс «\(space.name)»?"
+        alert.informativeText = "Задачи и файлы спейса будут стёрты. 5 секунд после этого можно отменить кликом по вкладке."
+        alert.addButton(withTitle: "Удалить").hasDestructiveAction = true
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard let self, answer == .alertFirstButtonReturn else { return }
+            // The board leaves a space that is on its way out.
+            if store.currentSpace == id,
+               let next = store.spaces.first(where: { $0.id != id && !spaceTabs.isDoomed($0.id) }) {
+                selectSpace(next.id)
+            }
+            spaceTabs.doom(id) { [weak self] in
+                do { try self?.store.deleteSpace(id) } catch { NSSound.beep() }
+            }
         }
     }
 

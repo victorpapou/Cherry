@@ -71,6 +71,21 @@ impl PageStore {
         self.trashed.insert(task_id.to_owned())
     }
 
+    /// Forget a task's page for good: the document and every file of it.
+    pub(crate) fn purge(&mut self, task_id: &str) -> io::Result<()> {
+        self.pages.remove(task_id);
+        self.dirty.remove(task_id);
+        self.trashed.remove(task_id);
+        remove_if_present(&self.dir.join(format!("{task_id}.ydoc")))?;
+        remove_if_present(&self.dir.join(".trash").join(format!("{task_id}.ydoc")))?;
+        remove_if_present(&self.dir.join(format!("{task_id}.md")))
+    }
+
+    /// Every page in memory, trashed ones too.
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Document> {
+        self.pages.values()
+    }
+
     /// Bring a trashed page back (undo of the delete).
     pub(crate) fn restore(&mut self, task_id: &str) {
         if self.trashed.remove(task_id) {

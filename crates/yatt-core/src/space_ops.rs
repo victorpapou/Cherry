@@ -2,6 +2,7 @@
 //! removes a column also drops the undo history, which may point at it.
 
 use super::*;
+use std::fs;
 
 impl Board {
     /// A new space with the three usual columns, at the end.
@@ -42,7 +43,8 @@ impl Board {
         self.apply_spaces(spaces)
     }
 
-    /// Only an empty space, and never the last one.
+    /// Removes a space with everything in it, files included; never the last
+    /// one. The app asks first and waits before calling (owner 2026-12-13).
     pub fn delete_space(&mut self, id: &str) -> Result<(), CoreError> {
         let mut spaces = self.spaces.clone();
         let columns: Vec<String> = space_mut(&mut spaces, id)?
@@ -50,27 +52,35 @@ impl Board {
             .iter()
             .map(|c| c.id.clone())
             .collect();
-        if spaces.spaces.len() == 1
-            || columns.iter().any(|c| !self.snapshot(ColumnId::new(c)).is_empty())
-        {
+        if spaces.spaces.len() == 1 {
             return Err(CoreError::InvalidCommand);
         }
+        let tasks: Vec<String> = columns
+            .iter()
+            .flat_map(|c| self.snapshot(ColumnId::new(c)))
+            .map(|row| row.task_id)
+            .collect();
+        let other = spaces.spaces.iter().find(|s| s.id != id).map(|s| s.id.clone());
         // Its timer goes with it.
         if self.viewed == id {
-            self.viewed = spaces::MAIN_SPACE.into();
+            self.viewed = other.clone().unwrap_or_default();
         }
         if self.timer_space == id {
             let now = self.now();
             let fx = self.timer.stop(now);
             self.apply_timer_fx(fx, None)?;
-            let next = spaces.spaces.iter().find(|s| s.id != id).map(|s| s.id.clone());
-            if let Some(next) = next {
+            if let Some(next) = other {
                 self.load_timer(&next)?;
                 self.viewed = next;
             }
         }
         spaces.spaces.retain(|s| s.id != id);
-        self.apply_spaces(spaces)
+        self.apply_spaces(spaces)?;
+        self.purge_pages(&tasks)?;
+        match fs::remove_dir_all(self.root.join("spaces").join(id)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(storage(error)),
+            _ => Ok(()),
+        }
     }
 
     pub fn add_column(&mut self, space: &str, name: &str, icon: &str) -> Result<ColumnId, CoreError> {
@@ -241,7 +251,6 @@ mod tests {
             board.move_column(extra, 0).unwrap();
             board.update_column(extra, "Someday", "clock").unwrap();
             create(&mut board, extra, "task");
-            assert!(board.delete_space(&space).is_err());
             assert!(board.delete_column(extra, None).is_err());
             board.delete_column(extra, Some(first)).unwrap();
             assert_eq!(board.snapshot(first)[0].title, "task");
@@ -259,5 +268,48 @@ mod tests {
         board.delete_space(&space).unwrap();
         assert!(board.delete_space("main").is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+        0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+        0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
+        0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
+        0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
+    #[test]
+    fn a_space_goes_with_its_tasks_and_files() {
+        let dir = std::env::temp_dir().join(format!("yatt-delete-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        let space = board.create_space("gone").unwrap();
+        let column = ColumnId::new(&board.spaces().last().unwrap().columns[0].id);
+        board
+            .dispatch(Command::Create { column, after: None, parent: None, title: "task".into() })
+            .unwrap();
+        let task = board.snapshot(column)[0].id.clone();
+        let picture = dir.join("source.png");
+        std::fs::write(&picture, PNG).unwrap();
+        board.dispatch(Command::AddImage { id: task.clone(), path: picture.to_string_lossy().into() }).unwrap();
+        board.flush().unwrap();
+        let count = |name: &str| std::fs::read_dir(dir.join(name)).map(|d| d.count()).unwrap_or(0);
+        assert!(count("attachments") > 0 && count("tasks") > 0);
+
+        board.delete_space(&space).unwrap();
+        assert!(!dir.join("spaces").join(&space).exists());
+        assert_eq!(count("attachments"), 0);
+        assert_eq!(count("tasks"), 0);
+        // The first space can go too, and the board opens without it.
+        board.create_space("stays").unwrap();
+        board.delete_space("main").unwrap();
+        drop(board);
+        let board = Board::open(&dir).unwrap();
+        assert_eq!(board.spaces().len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

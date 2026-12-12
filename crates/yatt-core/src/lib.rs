@@ -534,6 +534,12 @@ impl Board {
             pending_op: None,
         };
         board.migrate_images()?;
+        // The first space may be gone: look at one that is there.
+        if !board.spaces.spaces.iter().any(|s| s.id == board.viewed) {
+            let first = board.spaces.spaces.first().map(|s| s.id.clone()).unwrap_or_default();
+            board.load_timer(&first)?;
+            board.viewed = first;
+        }
         // The space whose timer was loaded at the last quit.
         if let Some(space) = saved_timer_space(data_dir) {
             if board.spaces.spaces.iter().any(|s| s.id == space) {
@@ -746,6 +752,32 @@ impl Board {
             }
         }
         out
+    }
+
+    /// Removes the pages of `tasks`, and the pictures no other page holds.
+    fn purge_pages(&mut self, tasks: &[String]) -> Result<(), CoreError> {
+        let mut pictures = Vec::new();
+        for task in tasks {
+            if let Some(page) = self.pages.get(task) {
+                pictures.extend(page_media(page).into_iter().map(|(_, a)| a));
+            }
+            self.pages.purge(task).map_err(storage)?;
+        }
+        let kept: HashSet<String> = self
+            .pages
+            .all()
+            .flat_map(|page| page_media(page))
+            .map(|(_, a)| a.asset_id)
+            .collect();
+        for picture in pictures.iter().filter(|p| !kept.contains(&p.asset_id)) {
+            if let Ok(path) = self.media.local_path(picture) {
+                match fs::remove_file(path) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(storage(error)),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `tasks/<TaskId>.md` for every task with a page; copies of tasks that

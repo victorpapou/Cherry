@@ -25,6 +25,10 @@ final class SpaceTabs: NSView {
 
     /// Rex's row (measured 2026-12-13).
     private static let height: CGFloat = 30
+    /// The time to take a deletion back.
+    static let grace: TimeInterval = 5
+    /// Spaces on their way out, and when they go.
+    private var doomed: [String: (timer: Timer, end: Date)] = [:]
     /// A space just made, waiting for its place to pop into.
     private var born: String?
     private static let gap: CGFloat = 2
@@ -65,7 +69,35 @@ final class SpaceTabs: NSView {
         show(shown, current: current)
     }
 
+    func isDoomed(_ id: String) -> Bool { doomed[id] != nil }
+
+    /// The tab wipes away while its ring runs out; `finish` then deletes.
+    func doom(_ id: String, finish: @escaping @MainActor () -> Void) {
+        guard doomed[id] == nil else { return }
+        let timer = Timer(timeInterval: Self.grace, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.doomed[id] = nil
+                finish()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        doomed[id] = (timer, Date().addingTimeInterval(Self.grace))
+        faces(of: id).forEach { $0.doom(for: Self.grace, of: Self.grace) }
+    }
+
+    func revive(_ id: String) {
+        guard let doom = doomed.removeValue(forKey: id) else { return }
+        doom.timer.invalidate()
+        faces(of: id).forEach { $0.revive() }
+    }
+
+    private func faces(of id: String) -> [TabFace] {
+        tabs.first { $0.id == id }.map { [$0.face, $0.twin] } ?? []
+    }
+
     func show(_ spaces: [SpaceInfo], current: String) {
+        // Opening a space by any road takes its deletion back.
+        if current != self.current { revive(current) }
         shown = spaces
         let moved = current != self.current && !self.current.isEmpty
         self.current = current
@@ -116,6 +148,9 @@ final class SpaceTabs: NSView {
             popUp(current)
         }
         plate.show(tabs.map(\.twin))
+        for (id, doom) in doomed {
+            faces(of: id).forEach { $0.doom(for: max(0, doom.end.timeIntervalSinceNow), of: Self.grace) }
+        }
     }
 
     /// Another space's tab under the point, with its frame in the window.
@@ -299,11 +334,11 @@ final class SpaceTabs: NSView {
             dropdown?.close()
             return
         }
-        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        guard doomed[id] == nil, let tab = tabs.first(where: { $0.id == id }) else { return }
         var rows = [TabMenu.Row(symbol: "pencil", title: "Переименовать", role: .plain) {
             [weak self] in self?.onRename?(id)
         }]
-        if tabs.count > 1 {
+        if tabs.count - doomed.count > 1 {
             rows.append(TabMenu.Row(symbol: "trash", title: "Удалить", role: .destructive) {
                 [weak self] in self?.onDelete?(id)
             })
@@ -319,7 +354,10 @@ final class SpaceTabs: NSView {
 
     @objc private func select(_ sender: NSButton) {
         guard tabs.indices.contains(sender.tag) else { return }
-        onSelect?(tabs[sender.tag].id)
+        let id = tabs[sender.tag].id
+        // A click on a tab on its way out only takes that back.
+        if doomed[id] != nil { return revive(id) }
+        onSelect?(id)
     }
 
     @objc private func add() { onAdd?() }
@@ -349,7 +387,7 @@ private final class TabFace: NSView {
     var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
-            Glide.alpha(more, to: isHovered ? 1 : 0, law: Tuning.drag)
+            Glide.alpha(more, to: isHovered && !isDoomed ? 1 : 0, law: Tuning.drag)
             tint()
             needsLayout = true
         }
@@ -380,7 +418,94 @@ private final class TabFace: NSView {
 
     private var rest = Palette.textPrimary
 
-    func tintPlate(_ color: UInt8) { badge.tint = SpacePalette.color(color) }
+    private var plateColor: UInt8?
+
+    func tintPlate(_ color: UInt8) {
+        let changed = plateColor != nil && plateColor != color
+        plateColor = color
+        badge.tint = SpacePalette.color(color)
+        if changed, window != nil { badge.toss() }
+    }
+
+    private var isDoomed = false
+    private var ring: [CAShapeLayer] = []
+
+    /// The name is wiped off right to left, the plate gives its place to a
+    /// ring that runs out; `left` of `total` seconds remain.
+    func doom(for left: TimeInterval, of total: TimeInterval) {
+        layoutSubtreeIfNeeded()
+        isDoomed = true
+        wantsLayer = true
+        let done = 1 - left / total
+        more.alphaValue = 0
+        Glide.alpha(badge, to: 0, law: Tuning.drag)
+        let center = CGPoint(x: badge.frame.midX, y: badge.frame.midY)
+        // From twelve o'clock, clockwise.
+        let circle = CGMutablePath()
+        circle.addArc(center: center, radius: 7, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
+        ring.forEach { $0.removeFromSuperlayer() }
+        ring = [0.18, 1].map { strength in
+            let shape = CAShapeLayer()
+            shape.path = circle
+            shape.fillColor = nil
+            shape.lineWidth = 2.5
+            shape.lineCap = .round
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                shape.strokeColor = Palette.textPrimary.withAlphaComponent(strength).cgColor
+            }
+            layer?.addSublayer(shape)
+            return shape
+        }
+        let drain = CABasicAnimation(keyPath: "strokeEnd")
+        drain.fromValue = 1 - done
+        drain.toValue = 0
+        drain.duration = left
+        ring[1].strokeEnd = 0
+        ring[1].add(drain, forKey: "drain")
+
+        let wide = textWidth + Self.fadeLength
+        let wipe = CAGradientLayer()
+        wipe.startPoint = CGPoint(x: 0, y: 0.5)
+        wipe.endPoint = CGPoint(x: 1, y: 0.5)
+        wipe.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        wipe.locations = [0, NSNumber(value: Double(textWidth / wide)), 1]
+        wipe.anchorPoint = .zero
+        wipe.bounds = CGRect(x: 0, y: 0, width: wide, height: label.bounds.height)
+        wipe.position = CGPoint(x: -wide, y: 0)
+        let slide = CABasicAnimation(keyPath: "position.x")
+        slide.fromValue = -wide * done
+        slide.toValue = -wide
+        slide.duration = left
+        wipe.add(slide, forKey: "wipe")
+        label.layer?.mask = wipe
+    }
+
+    func revive() {
+        guard isDoomed else { return }
+        isDoomed = false
+        ring.forEach { $0.removeFromSuperlayer() }
+        ring = []
+        Glide.alpha(badge, to: 1, law: Tuning.drag)
+        badge.toss()
+        if isHovered { Glide.alpha(more, to: 1, law: Tuning.drag) }
+        // The name is written back from where the wipe had got to.
+        if let wipe = label.layer?.mask as? CAGradientLayer {
+            let from = wipe.presentation()?.position.x ?? wipe.position.x
+            wipe.removeAllAnimations()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            CATransaction.setCompletionBlock { [weak self] in
+                MainActor.assumeIsolated { self?.needsLayout = true }
+            }
+            wipe.position = .zero
+            let back = CABasicAnimation(keyPath: "position.x")
+            back.fromValue = from
+            back.duration = 0.25
+            back.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            wipe.add(back, forKey: "back")
+            CATransaction.commit()
+        }
+    }
 
     func show(_ name: String, _ color: NSColor) {
         label.stringValue = name
@@ -427,6 +552,9 @@ private final class TabFace: NSView {
     /// The mask is always on: black over the whole name, its fade parked past
     /// the end, so it can slide in and out instead of jumping.
     private func slideFade() {
+        if isDoomed { return }
+        // While the name is being written back the wipe stays on.
+        if label.layer?.mask?.animation(forKey: "back") != nil { return }
         let wide = textWidth + Self.fadeLength
         // A name that stops short of the button is left alone.
         let room = max(0, more.frame.minX - label.frame.minX)
@@ -449,7 +577,7 @@ private final class TabFace: NSView {
     /// Only the dots take clicks, and only while they show.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        return isHovered && hit === more ? hit : nil
+        return isHovered && !isDoomed && hit === more ? hit : nil
     }
 
     @objc private func showMore() { onMore?() }
@@ -462,6 +590,49 @@ private final class TabFace: NSView {
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
     private static let radius: CGFloat = 5.5
+    /// Thrown up to land on a bouncy spring, a glint crossing it in flight.
+    func toss() {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        wantsLayer = true
+        guard let layer else { return }
+        // The module's spring, kicked upwards and written down frame by frame.
+        var state = MotionState(x: 0, v: 230)
+        var heights: [Double] = []
+        for _ in 0..<48 {
+            heights.append(state.x)
+            Tuning.bouncy.step(&state, target: 0, dt: 1.0 / 60.0)
+        }
+        heights.append(0)
+        let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        hop.values = heights
+        hop.duration = Double(heights.count - 1) / 60.0
+        layer.add(hop, forKey: "toss")
+
+        let clip = CALayer()
+        clip.frame = layer.bounds.insetBy(dx: 0.5, dy: 0.5)
+        clip.cornerRadius = Self.radius
+        clip.cornerCurve = .continuous
+        clip.masksToBounds = true
+        let glint = CAGradientLayer()
+        glint.startPoint = CGPoint(x: 0, y: 0.35)
+        glint.endPoint = CGPoint(x: 1, y: 0.65)
+        glint.colors = [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.5), CGColor(gray: 1, alpha: 0)]
+        glint.frame = CGRect(x: -clip.bounds.width, y: 0, width: clip.bounds.width, height: clip.bounds.height)
+        clip.addSublayer(glint)
+        layer.addSublayer(clip)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { clip.removeFromSuperlayer() }
+        let cross = CABasicAnimation(keyPath: "position.x")
+        cross.fromValue = -clip.bounds.width / 2
+        cross.toValue = clip.bounds.width * 1.5
+        cross.duration = 0.45
+        cross.beginTime = CACurrentMediaTime() + 0.05
+        cross.fillMode = .backwards
+        cross.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        glint.add(cross, forKey: "cross")
+        CATransaction.commit()
+    }
+
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
         didSet { needsDisplay = true }
