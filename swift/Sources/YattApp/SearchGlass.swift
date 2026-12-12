@@ -41,6 +41,10 @@ final class SearchGlass: NSObject {
             x: Self.open - Self.folded, y: 0, width: Self.folded, height: Self.height
         ))
         glass.cornerRadius = Self.height / 2.0
+        // The same surface as the header's GlassButtons (regular style,
+        // reduced shadow radius): otherwise the two glasses read as
+        // different colors side by side.
+        glass.style = .regular
         // The glass of a button: it lights under the press (macOS 27's
         // interactive effect, as v1 checked by responds-to).
         if #available(macOS 27.0, *) {
@@ -101,7 +105,9 @@ final class SearchGlass: NSObject {
                 // MakeScale rides the corner anchor and the icon drifts).
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
-                let s = 1.0 - (1.0 - 13.0 / 16.0) * min(max(p, 0.0), 1.0)
+                // Folded the magnifier is the header's 17 pt stroke; open it
+                // is the field's small one, 13 pt (v1's shrink).
+                let s = 1.0 - (1.0 - 13.0 / 17.0) * min(max(p, 0.0), 1.0)
                 let cx = Double(magBounds.width / 2.0)
                 let cy = Double(magBounds.height / 2.0)
                 var t = CATransform3DMakeTranslation(cx, cy, 0)
@@ -208,12 +214,15 @@ final class SearchGlass: NSObject {
         }
     }
 
-    /// The magnifier in the header's ink (v1 `ink_symbol`: palette color,
-    /// large scale — v2's `headerGlyph` token, the owner's «на тон светлее»).
+    /// The magnifier, drawn exactly like the header's other GlassButton
+    /// symbols (GlassButton.makeView): `pointSize` + regular weight + the
+    /// palette ink — v2's `headerGlyph` token, the owner's «на тон светлее».
+    /// v1's `scale(.large)` renders a thinner, larger stroke that reads as a
+    /// different color next to them.
     private static func inkSymbol() -> NSImage? {
-        let colors = [Palette.headerGlyph]
-        var config = NSImage.SymbolConfiguration(paletteColors: colors)
-        config = config.applying(.init(scale: .large))
+        let config = NSImage.SymbolConfiguration(
+            pointSize: Typography.toolbarSearchIconSize, weight: .regular
+        ).applying(NSImage.SymbolConfiguration(paletteColors: [Palette.headerGlyph]))
         return NSImage(systemSymbolName: SymbolName.magnifyingglass, accessibilityDescription: "Поиск")?
             .withSymbolConfiguration(config)
     }
