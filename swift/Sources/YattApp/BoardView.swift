@@ -46,6 +46,7 @@ final class BoardView: NSView {
     private(set) weak var pomodoroAnchorView: NSView?
     private var timerState: TimerState?
     private let timerBar = TimerBar()
+    private var timerWidth: CGFloat = 0
 
     func setDurationsMenu(open: Bool) {
         timerBar.menuOpen = open
@@ -79,11 +80,20 @@ final class BoardView: NSView {
     private func layoutTimerBar() {
         let area = columnsScroll.frame
         let width = timerBar.fittingWidth
-        timerBar.frame = NSRect(
+        let frame = NSRect(
             x: (area.midX - width / 2).rounded(),
             y: area.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
             width: width, height: TimerBar.height
         )
+        // Other buttons: the island flows to its new width about its middle.
+        // A resize of the window moves it at once.
+        let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
+        timerWidth = width
+        if changed, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            Glide.span(timerBar, x: frame.minX, width: width, spring: Tuning.slight)
+        } else if !Glide.isMoving(timerBar) {
+            timerBar.frame = frame
+        }
     }
 
     /// Layer fills and cgColor snapshots do not follow appearance changes.

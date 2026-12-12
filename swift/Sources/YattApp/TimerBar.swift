@@ -137,6 +137,8 @@ private final class CapsuleButton: NSView {
     var run: (() -> Void)?
     var onHover: (() -> Void)?
     var isHovered: Bool { hovered }
+    /// On its way out of the island: seen, but deaf.
+    var leaving = false
     /// The fill's width, when the glyph does not set it.
     var fixedWidth: CGFloat?
     /// Room beside the glyph, inside the fill.
@@ -226,7 +228,7 @@ private final class CapsuleButton: NSView {
     }
 
     // The tile is one target: its picture and text are not.
-    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { !leaving && frame.contains(point) ? self : nil }
     override var mouseDownCanMoveWindow: Bool { false }
     /// A click counts while the durations menu holds the keyboard.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -294,10 +296,29 @@ private final class Capsule: NSView {
             // The clock shows every second: a button put back under the
             // mouse would lose its click.
             guard items != oldValue else { return }
-            oldValue.forEach { $0.removeFromSuperview() }
-            items.forEach { item in
+            let moving = window != nil
+            // Those that leave melt where they stood, those that come appear.
+            for item in oldValue where !items.contains(item) {
+                item.leaving = true
+                guard moving else {
+                    item.removeFromSuperview()
+                    continue
+                }
+                Glide.alpha(item, to: 0, law: Tuning.drag) { [weak item] in
+                    if item?.leaving == true { item?.removeFromSuperview() }
+                }
+            }
+            for item in items {
+                let fresh = item.superview == nil || item.leaving
+                item.leaving = false
                 buttons.addSubview(item)
                 item.onHover = { [weak self] in self?.fadeRule() }
+                if fresh, moving, !oldValue.isEmpty {
+                    if !Glide.isMoving(item) { item.alphaValue = 0 }
+                    Glide.alpha(item, to: 1)
+                } else {
+                    item.alphaValue = 1
+                }
             }
             needsLayout = true
         }
@@ -359,8 +380,9 @@ private final class Capsule: NSView {
         super.layout()
         surface.frame = bounds
         buttons.frame = bounds
-        rule.isHidden = divided == nil
-        var x: CGFloat = 0
+        Glide.alpha(rule, to: divided == nil ? 0 : 1)
+        // Centred, so that a changing width opens both ways.
+        var x = ((bounds.width - width) / 2).rounded()
         for (index, item) in items.enumerated() {
             let zone = zones[index]
             item.frame = NSRect(x: x, y: 0, width: zone, height: bounds.height)
