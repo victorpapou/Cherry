@@ -2193,9 +2193,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return }
         let size = image.size
         let field = rect.insetBy(dx: 1, dy: 1)
+        // The same bottom compensation as the tab's label: the glyph rides
+        // 1 pt above the geometric centre. The overlay is flipped — smaller
+        // y is higher on screen (owner 2026-12-13).
         let target = CGRect(
             x: field.midX - size.width / 2,
-            y: field.midY - size.height / 2,
+            y: field.midY - size.height / 2 - 1,
             width: size.width,
             height: size.height
         )
