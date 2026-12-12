@@ -159,7 +159,7 @@ final class HelpSheetTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let table = try XCTUnwrap(
             controller.view.subviews.compactMap {
-                ($0 as? NSScrollView)?.documentView as? NSTableView
+                ($0 as? NSScrollView)?.documentView?.subviews.first as? NSTableView
             }.first
         )
         let entries = HelpSheetController.entries(from: main)
@@ -202,7 +202,7 @@ final class HelpSheetTests: XCTestCase {
                 .first { $0.accessibilityLabel() == "Справка" }
         )
         // An ordinary large button with the plain «?».
-        XCTAssertEqual(button.bezelStyle, .rounded)
+        XCTAssertEqual(button.bezelStyle, .helpButton)
         XCTAssertEqual(button.controlSize, .large)
         XCTAssertTrue(button.isBordered)
         let inBoard = button.convert(button.bounds, to: board)
@@ -246,7 +246,7 @@ final class HelpSheetTests: XCTestCase {
         // (tests run without an installed menu: the editor's entries).
         let table = try XCTUnwrap(
             controller.view.subviews.compactMap {
-                ($0 as? NSScrollView)?.documentView as? NSTableView
+                ($0 as? NSScrollView)?.documentView?.subviews.first as? NSTableView
             }.first
         )
         XCTAssertEqual(table.numberOfColumns, 2)

@@ -405,16 +405,13 @@ final class BoardView: NSView {
         ])
     }
 
-    /// An ordinary large button with a «?» at the bottom-right corner (owner
+    /// The system's large round «?» button at the bottom-right corner (owner
     /// 2026-12-12: no Liquid Glass).
     private func configureHelpButton() {
-        helpButton.image = NSImage(
-            systemSymbolName: "questionmark",
-            accessibilityDescription: "Справка"
-        )?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-        helpButton.bezelStyle = .rounded
+        // The system's round «?» button.
+        helpButton.bezelStyle = .helpButton
         helpButton.controlSize = .large
-        helpButton.imagePosition = .imageOnly
+        helpButton.title = ""
         helpButton.setAccessibilityLabel("Справка")
         helpButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(helpButton)

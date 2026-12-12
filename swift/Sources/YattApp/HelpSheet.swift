@@ -1,5 +1,19 @@
 import AppKit
 
+private final class ListDocument: NSView {
+    override var isFlipped: Bool { true }
+
+    /// The columns follow the list's width, which a scroller that is always
+    /// shown takes from.
+    override func layout() {
+        super.layout()
+        guard let table = subviews.first as? NSTableView, table.numberOfColumns == 2 else { return }
+        table.layoutSubtreeIfNeeded()
+        let taken = table.tableColumns[0].width + 2 * HelpSheetController.styleChrome
+        table.tableColumns[1].width = max(80, table.bounds.width - taken)
+    }
+}
+
 /// The help sheet (owner request 2026-12-12): a native sheet over the main
 /// window (`NSWindow.beginSheet` — the file dialogs' API), its list a
 /// native `NSTableView` with two columns, the system's group rows for the
@@ -116,6 +130,9 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     private var entries: [Entry] = []
 
+    /// What the inset style keeps at each side of its columns.
+    static let styleChrome: CGFloat = 16
+
     private enum Metrics {
         static let width: CGFloat = 500
         static let scrollHeight: CGFloat = 480
@@ -185,7 +202,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
 
         let scroll = NSScrollView()
-        scroll.documentView = table
+        // The list runs edge to edge, so the scroller sits at the window's
+        // edge; the rows keep their margins inside it.
+        let document = ListDocument()
+        document.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(table)
+        scroll.documentView = document
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
@@ -219,21 +241,25 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
             title.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin),
 
-            scroll.leadingAnchor.constraint(
-                equalTo: root.leadingAnchor, constant: Metrics.margin - Metrics.styleInset
-            ),
-            scroll.trailingAnchor.constraint(
-                equalTo: root.trailingAnchor, constant: -(Metrics.margin - Metrics.styleInset)
-            ),
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap),
             // The list's own height: more rows scroll.
             listHeight,
             scroll.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -Metrics.gap),
 
-            table.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            table.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            table.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            table.bottomAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.bottomAnchor),
+            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+
+            table.leadingAnchor.constraint(
+                equalTo: document.leadingAnchor, constant: Metrics.margin - Metrics.styleInset
+            ),
+            table.trailingAnchor.constraint(
+                equalTo: document.trailingAnchor, constant: -(Metrics.margin - Metrics.styleInset)
+            ),
+            table.topAnchor.constraint(equalTo: document.topAnchor),
+            table.bottomAnchor.constraint(equalTo: document.bottomAnchor),
 
             done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.margin),
             done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.margin),
