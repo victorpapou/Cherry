@@ -32,6 +32,10 @@ final class ColumnView: NSView {
         set { header.menu = newValue }
     }
     private let scrollView = ColumnScrollView()
+    /// The space has a footer: every column ends above it.
+    var footer: CGFloat = 0 {
+        didSet { needsLayout = true }
+    }
     /// The timer's capsule, if the column has one.
     var timerBar: ColumnTimerBar? {
         didSet {
@@ -129,7 +133,7 @@ final class ColumnView: NSView {
             x: 0,
             y: Layout.columnHeaderHeight,
             width: bounds.width,
-            height: bounds.height - Layout.columnHeaderHeight
+            height: bounds.height - Layout.columnHeaderHeight - footer
         )
 
         // The mock's 16 × 16 icon container, for every column — the same box
@@ -164,16 +168,13 @@ final class ColumnView: NSView {
         if let timerBar {
             let width = min(timerBar.fittingWidth, bounds.width - 16)
             timerBar.frame = NSRect(
-                x: (bounds.width - width) / 2, y: bounds.height - ColumnTimerBar.height - 14,
+                x: (bounds.width - width) / 2,
+                y: bounds.height - (footer + ColumnTimerBar.height) / 2,
                 width: width, height: ColumnTimerBar.height
             )
         }
-        // The last rows scroll up from under the capsule.
-        let under: CGFloat = timerBar == nil ? 0 : ColumnTimerBar.height + 20
-        scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: under, right: 0)
         let viewport = scrollView.contentView.bounds.size
-        editor.updateSize(width: viewport.width, viewportHeight: viewport.height - under)
+        editor.updateSize(width: viewport.width, viewportHeight: viewport.height)
     }
 }
 

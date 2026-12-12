@@ -349,11 +349,11 @@ final class BoardView: NSView {
                 equalTo: safeAreaLayoutGuide.trailingAnchor,
                 constant: -Layout.helpButtonInset
             ),
-            helpButton.bottomAnchor.constraint(
-                equalTo: safeAreaLayoutGuide.bottomAnchor,
-                constant: -Layout.helpButtonInset
-            ),
         ])
+        // On the footer's centre line, beside the timer.
+        helpButton.centerYAnchor.constraint(
+            equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Layout.columnFooterHeight / 2
+        ).isActive = true
 
         helpButton.target = self
         helpButton.action = #selector(helpTapped)
@@ -455,6 +455,9 @@ private final class ColumnsContainerView: NSView {
             bar.onPomodoro = { [weak self] in self?.onPomodoro?(column.id) }
             bar.onMenu = { [weak self] in self?.onMenu?($0) }
             columnViews[index].timerBar = bar
+        }
+        if columns.contains(where: \.timer) {
+            columnViews.forEach { $0.footer = Layout.columnFooterHeight }
         }
         addColumn.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новая колонка")
         addColumn.isBordered = false
@@ -566,6 +569,13 @@ private final class ColumnsContainerView: NSView {
             width: bounds.width,
             height: Layout.divider
         ).fill()
+        // And its twin above the footer.
+        if columns.contains(where: \.timer) {
+            NSRect(
+                x: 0, y: bounds.height - Layout.columnFooterHeight,
+                width: bounds.width, height: Layout.divider
+            ).fill()
+        }
 
         // Column dividers: 0.67 px between the columns only — no rule at the
         // board's outer edges (owner feedback 2026-12-12; the mock's tokens §4
@@ -579,6 +589,7 @@ private final class ColumnsContainerView: NSView {
                 y: Layout.columnHeaderHeight,
                 width: hairline,
                 height: bounds.height - Layout.columnHeaderHeight
+                    - (columns.contains(where: \.timer) ? Layout.columnFooterHeight : 0)
             ).fill()
         }
     }
