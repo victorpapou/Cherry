@@ -123,7 +123,7 @@ final class DurationPicker {
             if rowFlag.value != inside {
                 rowFlag.value = inside
                 if let wash {
-                    fadeAlpha(wash, to: inside ? 1 : 0)
+                    wash.alphaValue = inside ? 1 : 0
                 }
             }
         }))

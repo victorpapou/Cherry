@@ -248,7 +248,7 @@ private final class TabFace: NSView {
     private let fade = CAGradientLayer()
 
     private static let leading: CGFloat = 5
-    private static let badgeSide: CGFloat = 18
+    private static let badgeSize = NSSize(width: 20, height: 16)
     private static let spacing: CGFloat = 6
     private static let trailing: CGFloat = 10
 
@@ -262,7 +262,7 @@ private final class TabFace: NSView {
 
     private var textWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
     var width: CGFloat {
-        Self.leading + Self.badgeSide + Self.spacing + textWidth + Self.trailing
+        Self.leading + Self.badgeSize.width + Self.spacing + textWidth + Self.trailing
     }
 
     init() {
@@ -290,8 +290,8 @@ private final class TabFace: NSView {
         super.layout()
         let height = label.fittingSize.height
         badge.frame = NSRect(
-            x: Self.leading, y: (bounds.height - Self.badgeSide) / 2,
-            width: Self.badgeSide, height: Self.badgeSide
+            x: Self.leading, y: (bounds.height - Self.badgeSize.height) / 2,
+            width: Self.badgeSize.width, height: Self.badgeSize.height
         )
         label.frame = NSRect(
             x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2,
@@ -325,15 +325,30 @@ private final class TabFace: NSView {
     @objc private func showMore() { onMore?() }
 }
 
-/// The plate the board's miniature will sit in (the owner draws the icon).
+/// The plate the board's miniature will sit in (the owner draws the icon),
+/// copied from Rex's tab plate: a dark tile lit from above, with a bright rim
+/// on top and a hairline of shade round it.
 private final class BadgeView: NSView {
+    override var isFlipped: Bool { false }
+
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
-        NSColor.labelColor.withAlphaComponent(0.1).setFill()
-        path.fill()
-        NSColor.labelColor.withAlphaComponent(0.14).setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        func grey(_ value: CGFloat) -> NSColor {
+            // Rex's greys lean a little to violet.
+            NSColor(srgbRed: value / 255, green: value / 255, blue: (value + 5) / 255, alpha: 1)
+        }
+        func round(_ inset: CGFloat) -> NSBezierPath {
+            NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
+                         xRadius: 6 - inset, yRadius: 6 - inset)
+        }
+        // Shade, rim, face: each lies inside the one before.
+        NSColor.black.withAlphaComponent(dark ? 0.25 : 0.08).setFill()
+        round(0).fill()
+        // Angle -90 runs from the top down.
+        NSGradient(colorsAndLocations: (grey(dark ? 92 : 255), 0), (grey(dark ? 60 : 214), 0.3),
+                   (grey(dark ? 62 : 205), 1))?.draw(in: round(0.5), angle: -90)
+        NSGradient(colorsAndLocations: (grey(dark ? 66 : 250), 0), (grey(dark ? 46 : 236), 0.55),
+                   (grey(dark ? 43 : 232), 1))?.draw(in: round(1.5), angle: -90)
     }
 }
 
@@ -381,9 +396,13 @@ private final class HoverFill: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ show: Bool) {
+    func show(_ show: Bool, fading: Bool = true) {
         guard show != on else { return }
         on = show
+        guard fading else {
+            alphaValue = show ? 1 : 0
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = show ? 0.18 : 0.3
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -469,8 +488,8 @@ private final class TabMenuRow: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func mouseEntered(with event: NSEvent) { fill.show(true) }
-    override func mouseExited(with event: NSEvent) { fill.show(false) }
+    override func mouseEntered(with event: NSEvent) { fill.show(true, fading: false) }
+    override func mouseExited(with event: NSEvent) { fill.show(false, fading: false) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
     override func mouseDown(with event: NSEvent) {}
