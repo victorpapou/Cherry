@@ -262,8 +262,10 @@ enum Glide {
         }, done: done)
     }
 
-    static func origin(_ view: NSView, to point: NSPoint, done: (() -> Void)? = nil) {
-        let law = PointSpring(spring: Tuning.drag)
+    static func origin(
+        _ view: NSView, to point: NSPoint, spring: Spring = Tuning.drag, done: (() -> Void)? = nil
+    ) {
+        let law = PointSpring(spring: spring)
         var left = 2
         let landed = {
             left -= 1

@@ -75,7 +75,7 @@ final class DetailPaneLayoutTests: XCTestCase {
         let page = try XCTUnwrap(pane.pageEditor?.superview)
         let frame = page.convert(page.bounds, to: pane)
         XCTAssertEqual(window.contentLayoutRect.width, 900, accuracy: 1)
-        XCTAssertEqual(frame.width, 560, accuracy: 1)
+        XCTAssertEqual(frame.width, 480, accuracy: 1)
         XCTAssertEqual(frame.midX, pane.bounds.midX, accuracy: 1)
     }
 

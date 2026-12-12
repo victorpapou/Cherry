@@ -195,7 +195,7 @@ public enum Layout {
     public static let paneContentX: CGFloat = 24
     public static let paneContentTop: CGFloat = 12
     /// The page column: at most this wide, centred in a wider pane.
-    public static let paneContentMaxWidth: CGFloat = 560
+    public static let paneContentMaxWidth: CGFloat = 480
     /// Gap between the pane titlebar buttons (8…44) and the detail content
     /// (64): derived from the mock, independent of the native titlebar height.
     public static let paneTitlebarClearance: CGFloat = 20

@@ -356,7 +356,9 @@ final class TaskSlide {
     private var card: NSImageView?
 
     /// Runs `change` (which must leave the columns redrawn) and animates it.
-    func run(taskId: String, editors: [ColumnTextView], change: () -> Void) {
+    func run(
+        taskId: String, editors: [ColumnTextView], spring: Spring = Tuning.drag, change: () -> Void
+    ) {
         finish()
         guard let root = editors.first?.window?.contentView else { return change() }
         var old: [[String: (frame: NSRect, image: NSImage)]] = []
@@ -399,6 +401,13 @@ final class TaskSlide {
             for block in after {
                 if block.taskId == taskId {
                     let landing = editor.convert(block.frame, to: root)
+                    // It flies as it will land: a ticked box stays ticked.
+                    if let rep = editor.bitmapImageRepForCachingDisplay(in: block.frame) {
+                        editor.cacheDisplay(in: block.frame, to: rep)
+                        let image = NSImage(size: block.frame.size)
+                        image.addRepresentation(rep)
+                        flying.image = image
+                    }
                     moves.append((flying, landing.origin))
                     continue
                 }
@@ -416,7 +425,7 @@ final class TaskSlide {
         card = flying
         var left = moves.count
         for move in moves {
-            Glide.origin(move.view, to: move.to) { [weak self, weak flying] in
+            Glide.origin(move.view, to: move.to, spring: spring) { [weak self, weak flying] in
                 left -= 1
                 // A later press has its own pictures by now.
                 if left == 0, let self, self.card === flying { self.finish() }

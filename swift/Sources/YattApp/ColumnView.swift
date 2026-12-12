@@ -285,6 +285,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// Animates a move made by the keys; set by the board.
     var onSlide: ((String, () -> Void) -> Void)?
+    /// The same for a tick by the mouse, on a softer spring: it may cross the
+    /// whole board.
+    var onTick: ((String, () -> Void) -> Void)?
 
     private func slide(_ taskId: String, _ change: () -> Void) {
         if let onSlide { onSlide(taskId, change) } else { change() }
@@ -1766,7 +1769,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
             flushPendingRename()
             do {
-                try store.dispatch([.toggle(id: row.id)])
+                // A ticked task glides to «Готово».
+                var failure: Error?
+                let toggle = { [store] in
+                    do { try store.dispatch([.toggle(id: row.id)]) } catch { failure = error }
+                }
+                if !isPage, let onTick {
+                    onTick(row.taskId, toggle)
+                } else {
+                    toggle()
+                }
+                if let failure { throw failure }
             } catch {
                 NSSound.beep()
                 store.reloadAll()

@@ -488,6 +488,13 @@ private final class ColumnsContainerView: NSView {
                 guard let self else { return change() }
                 self.slide.run(taskId: taskId, editors: self.columnViews.map(\.editor), change: change)
             }
+            view.editor.onTick = { [weak self] taskId, change in
+                guard let self else { return change() }
+                self.slide.run(
+                    taskId: taskId, editors: self.columnViews.map(\.editor),
+                    spring: Tuning.slight, change: change
+                )
+            }
             view.editor.onDragTask = { [weak self] taskId, event in
                 self?.dragTask(taskId, from: column, event: event)
             }
