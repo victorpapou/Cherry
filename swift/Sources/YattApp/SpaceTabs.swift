@@ -349,7 +349,7 @@ private final class BadgeView: NSView {
         let bottom = isFlipped ? bounds.maxY : bounds.minY
         // 1. The ring: Rex's 14 on its 22 sidebar.
         context.addPath(round(0))
-        context.setFillColor(CGColor(gray: 0, alpha: dark ? 0.14 : 0.06))
+        context.setFillColor(CGColor(gray: 0, alpha: dark ? 0.24 : 0.1))
         context.fillPath()
         context.saveGState()
         context.addPath(round(0.5))
