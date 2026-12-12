@@ -247,10 +247,10 @@ private final class TabFace: NSView {
     private let more = DotsButton()
     private let fade = CAGradientLayer()
 
-    private static let leading: CGFloat = 5
+    private static let leading: CGFloat = 7
     private static let badgeSize = NSSize(width: 21, height: 17)
     private static let spacing: CGFloat = 6
-    private static let trailing: CGFloat = 10
+    private static let trailing: CGFloat = 8
 
     var isHovered = false {
         didSet {
