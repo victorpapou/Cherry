@@ -2473,6 +2473,26 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return range.length == 0 && paragraphIndex(atOffset: range.location) == paragraph
     }
 
+    /// Where `NSAttributedString.draw` actually puts the first baseline
+    /// relative to the draw origin. `NSLayoutManager` lands it on an
+    /// integral position — measured 15.0 for the 15 pt system font against
+    /// `font.ascender` 14.502 — so the naive `baseline - ascender` left the
+    /// hint text ~0.5 pt low against the rows' fragments, which correct
+    /// against the real layout (owner 2026-12-13: rows vs hint ~0.35 pt).
+    private func drawnBaselineOffset(_ string: NSAttributedString) -> CGFloat {
+        let storage = NSTextStorage(attributedString: string)
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        ))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        let glyphs = layout.glyphRange(for: container)
+        return layout.location(forGlyphAt: glyphs.location).y
+    }
+
     /// «Что будем делать» on a line with no text at all (owner 2026-12-12).
     private func drawEmptyHint(
         x: CGFloat, lineTop: CGFloat,
@@ -2482,10 +2502,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // The rows ride 1 pt above the cap-height centre — the tab's bottom
         // compensation; the hint follows them (owner 2026-12-13).
         let baseline = lineTop + lineHeight / 2 + font.capHeight / 2 - 1
-        NSAttributedString(
+        let string = NSAttributedString(
             string: Strings.emptyTaskHint,
             attributes: [.font: font, .foregroundColor: Palette.textPlaceholder]
-        ).draw(at: CGPoint(x: x, y: baseline - font.ascender))
+        )
+        string.draw(at: CGPoint(
+            x: x, y: baseline - drawnBaselineOffset(string)
+        ))
     }
 
     private func drawPlaceholder(context: CGContext) {
@@ -2514,7 +2537,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 .foregroundColor: Palette.textPlaceholder,
             ]
         )
-        label.draw(at: CGPoint(x: origin.x + textLead, y: baseline - font.ascender))
+        label.draw(at: CGPoint(
+            x: origin.x + textLead,
+            y: baseline - drawnBaselineOffset(label)
+        ))
     }
 
     /// Top of the virtual Backlog line in text-container coordinates: the
