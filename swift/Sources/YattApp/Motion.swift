@@ -209,6 +209,8 @@ enum Tuning {
     static let slight = Spring(mass: 1.0, stiffness: 423.0, damping: 37.0)
     /// The search field stretching out of its button (v1 `tuning.rs SEARCH`).
     static let search = Spring(mass: 1.0, stiffness: 661.0, damping: 46.3)
+    /// Dragging and re-ordering: there in about 0.1 s (owner 2026-12-12).
+    static let drag = Spring(mass: 1.0, stiffness: 2000.0, damping: 80.0)
 }
 
 /// A spring for values in points: it stops once no one could see it move.
@@ -252,14 +254,16 @@ enum Glide {
     }
 
     /// Fades a view; appearing and vanishing give no bounce.
-    static func alpha(_ view: NSView, to target: CGFloat, done: (() -> Void)? = nil) {
-        value(view, "alpha", from: view.alphaValue, to: target, law: Tuning.search, apply: {
+    static func alpha(
+        _ view: NSView, to target: CGFloat, law: Spring = Tuning.search, done: (() -> Void)? = nil
+    ) {
+        value(view, "alpha", from: view.alphaValue, to: target, law: law, apply: {
             view.alphaValue = min(max($0, 0), 1)
         }, done: done)
     }
 
     static func origin(_ view: NSView, to point: NSPoint, done: (() -> Void)? = nil) {
-        let law = PointSpring(spring: Tuning.slight)
+        let law = PointSpring(spring: Tuning.drag)
         var left = 2
         let landed = {
             left -= 1

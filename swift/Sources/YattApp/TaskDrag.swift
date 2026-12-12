@@ -157,8 +157,8 @@ final class TaskDrag {
             lane.editor.addSubview(lane.stage)
         }
         root.addSubview(card)
-        Glide.alpha(chrome, to: 1)
-        Glide.alpha(handle, to: 1)
+        Glide.alpha(chrome, to: 1, law: Tuning.drag)
+        Glide.alpha(handle, to: 1, law: Tuning.drag)
         return true
     }
 
@@ -241,9 +241,9 @@ final class TaskDrag {
                 preview.setFrameSize(frame.size)
                 Glide.origin(preview, to: frame.origin)
             }
-            Glide.alpha(preview, to: 1)
+            Glide.alpha(preview, to: 1, law: Tuning.drag)
         } else {
-            Glide.alpha(preview, to: 0)
+            Glide.alpha(preview, to: 0, law: Tuning.drag)
         }
         for (index, item) in lanes[lane].blocks.enumerated() {
             if let target, target.lane == lane, target.index == index { y += height }
@@ -324,9 +324,9 @@ final class TaskDrag {
                 ids: [rowId], to: lane.column,
                 before: place.index < lane.blocks.count ? lane.blocks[place.index].block.rowId : nil
             )
-        Glide.alpha(chrome, to: 0)
-        Glide.alpha(handle, to: 0)
-        Glide.alpha(lane.preview, to: 0)
+        Glide.alpha(chrome, to: 0, law: Tuning.drag)
+        Glide.alpha(handle, to: 0, law: Tuning.drag)
+        Glide.alpha(lane.preview, to: 0, law: Tuning.drag)
         Glide.origin(card, to: landing.origin) {
             if let move {
                 do {

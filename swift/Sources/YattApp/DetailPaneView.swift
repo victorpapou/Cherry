@@ -807,7 +807,7 @@ private final class PictureOverlay: NSView {
     var dropY: CGFloat? {
         didSet {
             guard dropY != oldValue else { return }
-            let law = PointSpring(spring: Tuning.slight)
+            let law = PointSpring(spring: Tuning.drag)
             if let dropY {
                 if lineAlpha == 0 { lineY = dropY }
                 Glide.value(self, "lineY", from: lineY, to: dropY, law: law) { [weak self] in
@@ -815,7 +815,7 @@ private final class PictureOverlay: NSView {
                 }
             }
             Glide.value(
-                self, "lineAlpha", from: lineAlpha, to: dropY == nil ? 0 : 1, law: Tuning.search
+                self, "lineAlpha", from: lineAlpha, to: dropY == nil ? 0 : 1, law: Tuning.drag
             ) { [weak self] in self?.lineAlpha = min(max($0, 0), 1) }
         }
     }
