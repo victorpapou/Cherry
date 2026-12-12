@@ -142,7 +142,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     private enum Metrics {
         static let width: CGFloat = 500
-        static let scrollHeight: CGFloat = 400
+        static let scrollHeight: CGFloat = 540
+        /// Keys and the button end this far from the window's right edge:
+        /// 6 pt inside the stripe, as above and below a plate.
+        static let endMargin: CGFloat = 14
+        /// The list's soft edge under the button.
+        static let footFade: CGFloat = 88
         static let margin: CGFloat = 20
         static let gap: CGFloat = 16
         static let rowPadY: CGFloat = 6
@@ -207,7 +212,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         table.style = .plain
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
 
-        let scroll = NSScrollView()
+        let scroll = SoftScrollView()
+        scroll.fadeTop = 12
+        scroll.fadeBottom = Metrics.footFade
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: Metrics.footFade, right: 0)
         // The list runs edge to edge, so the scroller sits at the window's
         // edge; the rows keep their margins inside it.
         let document = ListDocument()
@@ -248,10 +257,10 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap),
+            scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap - 4),
             // The list's own height: more rows scroll.
             scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight),
-            scroll.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -Metrics.gap),
+            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
             document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
@@ -266,7 +275,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             table.topAnchor.constraint(equalTo: document.topAnchor),
             table.bottomAnchor.constraint(equalTo: document.bottomAnchor),
 
-            done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.margin),
+            done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.endMargin),
             done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.margin),
             done.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
         ])
@@ -277,8 +286,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             x: 0,
             y: 0,
             width: Metrics.width,
-            height: Metrics.margin + title.intrinsicContentSize.height + Metrics.gap
-                + Metrics.scrollHeight + Metrics.gap + done.intrinsicContentSize.height + Metrics.margin
+            height: Metrics.margin + title.intrinsicContentSize.height + Metrics.gap - 4
+                + Metrics.scrollHeight
         )
 
         view = root
@@ -422,7 +431,7 @@ final class ShortcutCellView: NSTableCellView {
         addSubview(keysStack)
 
         NSLayoutConstraint.activate([
-            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             keysStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             keysStack.topAnchor.constraint(
                 greaterThanOrEqualTo: topAnchor, constant: Metrics.cellPadding
@@ -453,7 +462,7 @@ final class ShortcutCellView: NSTableCellView {
             if index > 0 {
                 let slash = NSTextField(labelWithString: "/")
                 slash.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-                slash.textColor = .secondaryLabelColor
+                slash.textColor = .quaternaryLabelColor
                 keysStack.addArrangedSubview(slash)
             }
             for key in HelpSheetController.plates(of: combo) {

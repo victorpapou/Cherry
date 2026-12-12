@@ -9,7 +9,7 @@ import YattUI
 /// same in both places.
 final class DetailPaneView: NSView {
     private let contentStack = NSStackView()
-    let scrollView = NSScrollView()
+    let scrollView = SoftScrollView()
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
@@ -47,6 +47,9 @@ final class DetailPaneView: NSView {
         // The content scrolls: a tall image must never stretch the pane's
         // required height and, through it, the window.
         scrollView.drawsBackground = false
+        // Soft edges: under the titlebar's buttons and at the pane's foot.
+        scrollView.fadeTop = Layout.titlebarItemTop + Layout.titlebarItemSize
+        scrollView.fadeBottom = 48
         // No automatic safe-area inset: the pane starts below the titlebar
         // buttons already, an extra inset scrolled the title out of view.
         scrollView.automaticallyAdjustsContentInsets = false
@@ -94,7 +97,7 @@ final class DetailPaneView: NSView {
             ),
             fill,
             contentStack.bottomAnchor.constraint(
-                equalTo: document.bottomAnchor, constant: -Layout.paneContentTop
+                equalTo: document.bottomAnchor, constant: -max(Layout.paneContentTop, 48)
             ),
         ])
     }
