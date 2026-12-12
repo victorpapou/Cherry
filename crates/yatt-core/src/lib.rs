@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
@@ -25,6 +26,7 @@ use serde_json::Value;
 mod blocks;
 mod pages;
 mod spaces;
+pub use spaces::{ColumnMeta, Space};
 mod timer;
 mod timelog;
 
@@ -44,38 +46,37 @@ const TASK_ID_ATTR: &str = "task_id";
 /// is cut at the last moment it was seen. v1 default.
 const MAX_GAP_MS: i64 = 15_000;
 
+/// A column's id, unique across spaces and also its file name. Interned, so
+/// that it stays `Copy`; there are only as many as there are columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ColumnId {
-    Backlog,
-    InProgress,
-    Review,
-    Done,
-}
+pub struct ColumnId(&'static str);
 
+/// The columns of the main space, which every board has had from the start.
+#[allow(non_upper_case_globals)]
 impl ColumnId {
-    pub const ALL: [ColumnId; 4] = [
-        ColumnId::Backlog,
-        ColumnId::InProgress,
-        ColumnId::Review,
-        ColumnId::Done,
-    ];
+    pub const Backlog: ColumnId = ColumnId("backlog");
+    pub const InProgress: ColumnId = ColumnId("in_progress");
+    pub const Review: ColumnId = ColumnId("review");
+    pub const Done: ColumnId = ColumnId("done");
 
-    pub fn file_name(self) -> &'static str {
-        match self {
-            ColumnId::Backlog => "backlog",
-            ColumnId::InProgress => "in_progress",
-            ColumnId::Review => "review",
-            ColumnId::Done => "done",
+    pub fn new(id: &str) -> Self {
+        static IDS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+        if let Some(known) = ["backlog", "in_progress", "review", "done"].iter().find(|k| **k == id) {
+            return ColumnId(known);
         }
+        let mut ids = IDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        ColumnId(match ids.iter().find(|known| **known == id) {
+            Some(known) => known,
+            None => {
+                let leaked: &'static str = Box::leak(id.to_owned().into_boxed_str());
+                ids.push(leaked);
+                leaked
+            }
+        })
     }
 
-    fn index(self) -> usize {
-        match self {
-            ColumnId::Backlog => 0,
-            ColumnId::InProgress => 1,
-            ColumnId::Review => 2,
-            ColumnId::Done => 3,
-        }
+    pub fn file_name(self) -> &'static str {
+        self.0
     }
 }
 
@@ -340,22 +341,75 @@ enum Op {
     Move(MoveRecord),
 }
 
-/// The four column documents plus the one-shot move record they may produce.
+/// The column documents of every space, in board order.
 /// Command execution takes `&mut Docs` and `&mut Option<Op>` explicitly, so a
 /// batch can validate against private copies without ever swapping the real
 /// documents out of the board.
 #[derive(Default)]
 struct Docs {
-    columns: [Document; 4],
+    columns: Vec<Column>,
+}
+
+struct Column {
+    id: ColumnId,
+    name: String,
+    space: String,
+    done: bool,
+    document: Document,
 }
 
 impl Docs {
+    /// Empty documents for the same columns.
+    fn blank(&self) -> Docs {
+        Docs {
+            columns: self
+                .columns
+                .iter()
+                .map(|c| Column {
+                    id: c.id,
+                    name: c.name.clone(),
+                    space: c.space.clone(),
+                    done: c.done,
+                    document: Document::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn ids(&self) -> Vec<ColumnId> {
+        self.columns.iter().map(|c| c.id).collect()
+    }
+
+    fn contains(&self, column: ColumnId) -> bool {
+        self.columns.iter().any(|c| c.id == column)
+    }
+
+    /// Callers pass only columns the board has: ids from outside are checked
+    /// in `dispatch` and `snapshot`.
+    fn index(&self, column: ColumnId) -> usize {
+        self.columns
+            .iter()
+            .position(|c| c.id == column)
+            .expect("a column of this board")
+    }
+
+    fn name(&self, column: ColumnId) -> &str {
+        &self.columns[self.index(column)].name
+    }
+
+    /// Where ticked tasks of `column`'s space go.
+    fn done_for(&self, column: ColumnId) -> Option<ColumnId> {
+        let space = &self.columns[self.index(column)].space;
+        self.columns.iter().find(|c| c.done && &c.space == space).map(|c| c.id)
+    }
+
     fn get(&self, column: ColumnId) -> &Document {
-        &self.columns[column.index()]
+        &self.columns[self.index(column)].document
     }
 
     fn get_mut(&mut self, column: ColumnId) -> &mut Document {
-        &mut self.columns[column.index()]
+        let index = self.index(column);
+        &mut self.columns[index].document
     }
 }
 
@@ -392,7 +446,8 @@ pub struct Board {
     media: FileMediaStore,
     docs: Docs,
     pages: PageStore,
-    dirty: [bool; 4],
+    spaces: spaces::Spaces,
+    dirty: Vec<bool>,
     settings: Settings,
     /// The state machine (ported from v1). Its `settings` copy is refreshed
     /// from `settings.json` whenever `SetTimerSettings` arrives.
@@ -418,26 +473,32 @@ impl Board {
     /// Open (or create) the board under `data_dir`. Loads every column's
     /// `.ydoc` through `apply_update`; never through JSON or Markdown.
     pub fn open(data_dir: &Path) -> Result<Self, CoreError> {
-        spaces::open(data_dir).map_err(storage)?;
+        let spaces = spaces::open(data_dir).map_err(storage)?;
         let columns_dir = spaces::columns_dir(data_dir, spaces::MAIN_SPACE);
         fs::create_dir_all(&columns_dir).map_err(storage)?;
 
-        let mut docs = Vec::with_capacity(4);
-        for column in ColumnId::ALL {
-            let path = columns_dir.join(format!("{}.ydoc", column.file_name()));
-            let mut document = Document::new();
-            match fs::read(&path) {
-                Ok(bytes) => document
-                    .apply_update(&bytes)
-                    .map_err(|error| CoreError::Storage(error.to_string()))?,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(storage(error)),
+        let mut columns = Vec::new();
+        for space in &spaces.spaces {
+            let dir = spaces::columns_dir(data_dir, &space.id);
+            fs::create_dir_all(&dir).map_err(storage)?;
+            for meta in &space.columns {
+                let mut document = Document::new();
+                match fs::read(dir.join(format!("{}.ydoc", meta.id))) {
+                    Ok(bytes) => document
+                        .apply_update(&bytes)
+                        .map_err(|error| CoreError::Storage(error.to_string()))?,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(storage(error)),
+                }
+                columns.push(Column {
+                    id: ColumnId::new(&meta.id),
+                    name: meta.name.clone(),
+                    space: space.id.clone(),
+                    done: meta.done,
+                    document,
+                });
             }
-            docs.push(document);
         }
-        let columns: [Document; 4] = docs
-            .try_into()
-            .map_err(|_| CoreError::Storage("column count".into()))?;
 
         let settings = load_settings(&data_dir.join("settings.json"));
         // `timer.json` holds the phase state; its settings copy is
@@ -447,12 +508,13 @@ impl Board {
         let timelog = TimeLog::open(data_dir).map_err(|error| CoreError::Storage(error.to_string()))?;
 
         let mut board = Self {
+            dirty: vec![false; columns.len()],
             docs: Docs { columns },
+            spaces,
             pages: PageStore::open(data_dir).map_err(storage)?,
             root: data_dir.to_path_buf(),
             dir: columns_dir,
             media: FileMediaStore::new(data_dir.join("attachments")),
-            dirty: [false; 4],
             settings,
             timer,
             timelog,
@@ -475,7 +537,7 @@ impl Board {
     /// removed from the column.
     fn migrate_images(&mut self) -> Result<(), CoreError> {
         let mut found: Vec<(ColumnId, String)> = Vec::new();
-        for column in ColumnId::ALL {
+        for column in self.docs.ids() {
             let document = self.docs.get(column);
             for section in document.sections() {
                 if section.kind.is_list_item() && !media_under(document, Some(&section.id)).is_empty() {
@@ -516,9 +578,26 @@ impl Board {
                 document.remove_section(&section.id).map_err(invalid)?;
             }
             document.stop_capturing();
-            self.dirty[column.index()] = true;
+            let index = self.docs.index(column);
+            self.dirty[index] = true;
         }
         self.flush()
+    }
+
+    fn knows_columns(&self, command: &Command) -> bool {
+        match command {
+            Command::Create { column, .. } | Command::SetWorkingColumn { column } => {
+                self.docs.contains(*column)
+            }
+            Command::Move { to, .. } | Command::Place { to, .. } => self.docs.contains(*to),
+            Command::Batch { commands } => commands.iter().all(|c| self.knows_columns(c)),
+            _ => true,
+        }
+    }
+
+    /// Every space with its columns, in order.
+    pub fn spaces(&self) -> &[Space] {
+        &self.spaces.spaces
     }
 
     /// Current settings snapshot.
@@ -528,12 +607,15 @@ impl Board {
 
     /// All tasks of a column in display order.
     pub fn snapshot(&self, column: ColumnId) -> Vec<TaskRow> {
+        if !self.docs.contains(column) {
+            return Vec::new();
+        }
         task_rows(self.docs.get(column), &self.media, &self.pages)
     }
 
     /// The task `id` and all its descendants, in document order.
     pub fn subtree(&self, id: &str) -> Vec<TaskRow> {
-        for column in ColumnId::ALL {
+        for column in self.docs.ids() {
             let rows = self.snapshot(column);
             if let Some(start) = rows.iter().position(|row| row.id == id) {
                 let depth = rows[start].depth;
@@ -608,7 +690,7 @@ impl Board {
             "# {}{}\nКолонка: {} · {state}\n",
             task.title,
             mark("task", &task.id),
-            column_title(column),
+            self.docs.name(column),
         );
         if rows.len() > 1 {
             out.push('\n');
@@ -658,7 +740,7 @@ impl Board {
     fn write_task_copies(&self) -> Result<(), CoreError> {
         let dir = self.root.join("tasks");
         let mut live = HashSet::new();
-        for column in ColumnId::ALL {
+        for column in self.docs.ids() {
             for row in self.snapshot(column) {
                 if !self.pages.get(&row.task_id).is_some_and(|p| !p.sections().is_empty()) {
                     continue;
@@ -698,7 +780,7 @@ impl Board {
     /// Direct child tasks of `id`, in order. Searches every column.
     pub fn children(&self, id: &str) -> Vec<TaskRow> {
         let mut rows = Vec::new();
-        for document in &self.docs.columns {
+        for document in self.docs.columns.iter().map(|c| &c.document) {
             for row in task_rows(document, &self.media, &self.pages) {
                 if row.parent.as_deref() == Some(id) {
                     rows.push(row);
@@ -711,6 +793,9 @@ impl Board {
     /// Apply one command. Returns the command id echoed back in events.
     /// Mutations mark the touched columns dirty; `flush` persists them.
     pub fn dispatch(&mut self, command: Command) -> Result<u64, CoreError> {
+        if !self.knows_columns(&command) {
+            return Err(CoreError::NotFound);
+        }
         let command = match command {
             Command::AddImage { id, path } => {
                 let attachment = self
@@ -957,7 +1042,7 @@ impl Board {
 
     /// The column holding the task with this `TaskId`.
     fn column_of_task(&self, task_id: &str) -> Option<ColumnId> {
-        ColumnId::ALL.into_iter().find(|column| {
+        self.docs.ids().into_iter().find(|column| {
             self.docs
                 .get(*column)
                 .sections()
@@ -976,7 +1061,7 @@ impl Board {
                 DocKey::Page(task_id) => self.column_of_task(task_id),
             })
             .collect();
-        columns.sort_by_key(|c| c.index());
+        columns.sort_by_key(|c| docs_index(&self.docs, *c));
         columns.dedup();
         columns
     }
@@ -1007,7 +1092,7 @@ impl Board {
         // task ids, and `run` touches nothing else), and copying all four
         // documents cost ~40 ms per split at 500 rows (stress spike 2d).
         let touched = self.batch_columns(commands)?;
-        let mut copies = Docs::default();
+        let mut copies = self.docs.blank();
         for column in touched {
             let bytes = self.docs.get(column).encode_state();
             copies
@@ -1035,7 +1120,7 @@ impl Board {
             &mut open,
         )?;
         let mut columns = columns;
-        columns.sort_by_key(|c| c.index());
+        columns.sort_by_key(|c| docs_index(&self.docs, *c));
         columns.dedup();
         Self::close_groups(&mut self.docs, &mut open, &columns);
         // The batch records one doc-level undo entry over every touched column;
@@ -1075,10 +1160,10 @@ impl Board {
                         };
                         if !done
                             && self.settings.auto_move_done
-                            && column != ColumnId::Done
+                            && self.docs.done_for(column).is_some_and(|to| to != column)
                             && !has_task_ancestor(self.docs.get(column), &section)
                         {
-                            columns.push(ColumnId::Done);
+                            columns.extend(self.docs.done_for(column));
                         }
                     }
                 }
@@ -1116,7 +1201,7 @@ impl Board {
                 }
             }
         }
-        columns.sort_by_key(|c| c.index());
+        columns.sort_by_key(|c| docs_index(&self.docs, *c));
         columns.dedup();
         Ok(columns)
     }
@@ -1216,11 +1301,11 @@ impl Board {
                 };
                 if !done
                     && settings.auto_move_done
-                    && column != ColumnId::Done
+                    && docs.done_for(column).is_some_and(|to| to != column)
                     && !has_task_ancestor(docs.get(column), &section)
                 {
                     Self::toggle_move_to_done(docs, pending, column, id)?;
-                    touched.push(ColumnId::Done);
+                    touched.extend(docs.done_for(column));
                     return Ok(touched);
                 }
                 {
@@ -1272,7 +1357,7 @@ impl Board {
                         columns.push(column);
                     }
                 }
-                columns.sort_by_key(|c| c.index());
+                columns.sort_by_key(|c| docs_index(docs, *c));
                 Ok(columns)
             }
             Command::Indent { id } => {
@@ -1327,20 +1412,22 @@ impl Board {
     /// Persist every dirty column. Atomic per file: temp + rename.
     pub fn flush(&mut self) -> Result<(), CoreError> {
         let changed = self.dirty.contains(&true) || self.pages.is_dirty();
-        for column in ColumnId::ALL {
-            if !self.dirty[column.index()] {
+        for column in self.docs.ids() {
+            if !self.dirty[self.docs.index(column)] {
                 continue;
             }
             let bytes = self.docs.get(column).encode_state();
-            let path = self.dir.join(format!("{}.ydoc", column.file_name()));
+            let dir = spaces::columns_dir(&self.root, &self.docs.columns[self.docs.index(column)].space);
+            let path = dir.join(format!("{}.ydoc", column.file_name()));
             let tmp = path.with_extension("ydoc.tmp");
             fs::write(&tmp, &bytes).map_err(storage)?;
             fs::rename(&tmp, &path).map_err(storage)?;
             // A readable copy for people and agents; `.ydoc` stays the source
             // of truth and this file is never read back.
-            let md = self.dir.join(format!("{}.md", column.file_name()));
+            let md = dir.join(format!("{}.md", column.file_name()));
             fs::write(&md, self.column_markdown(column)).map_err(storage)?;
-            self.dirty[column.index()] = false;
+            let index = self.docs.index(column);
+            self.dirty[index] = false;
         }
         self.pages.flush().map_err(storage)?;
         if changed {
@@ -1552,11 +1639,12 @@ impl Board {
     ) -> Result<(), CoreError> {
         for column in columns {
             ensure_task_ids(self.docs.get_mut(*column));
-            self.dirty[column.index()] = true;
+            let index = self.docs.index(*column);
+            self.dirty[index] = true;
         }
         self.version += 1;
         let mut touched: Vec<ColumnId> = columns.to_vec();
-        touched.sort_by_key(|c| c.index());
+        touched.sort_by_key(|c| docs_index(&self.docs, *c));
         touched.dedup();
         self.events.push(BoardEvent {
             columns: touched,
@@ -1572,7 +1660,7 @@ impl Board {
     }
 
     fn locate(docs: &Docs, id: &str) -> Result<(ColumnId, Section), CoreError> {
-        for column in ColumnId::ALL {
+        for column in docs.ids() {
             if let Some(section) = find_section(docs.get(column), id) {
                 return Ok((column, section));
             }
@@ -1597,7 +1685,8 @@ impl Board {
                     match key {
                         DocKey::Column(column) => {
                             self.docs.get_mut(*column).undo();
-                            self.dirty[column.index()] = true;
+                            let index = self.docs.index(*column);
+            self.dirty[index] = true;
                         }
                         DocKey::Page(task_id) => {
                             self.pages.edit(task_id).undo();
@@ -1612,7 +1701,8 @@ impl Board {
             columns = self.op_columns(docs);
         }
         for column in &columns {
-            self.dirty[column.index()] = true;
+            let index = self.docs.index(*column);
+            self.dirty[index] = true;
         }
         self.version += 1;
         self.events.push(BoardEvent {
@@ -1644,7 +1734,8 @@ impl Board {
                     match key {
                         DocKey::Column(column) => {
                             self.docs.get_mut(*column).redo();
-                            self.dirty[column.index()] = true;
+                            let index = self.docs.index(*column);
+            self.dirty[index] = true;
                         }
                         DocKey::Page(task_id) => {
                             self.pages.edit(task_id).redo();
@@ -1655,7 +1746,8 @@ impl Board {
             Op::Move(record) => self.redo_move(record)?,
         }
         for column in &columns {
-            self.dirty[column.index()] = true;
+            let index = self.docs.index(*column);
+            self.dirty[index] = true;
         }
         self.version += 1;
         self.events.push(BoardEvent {
@@ -1732,7 +1824,7 @@ impl Board {
         from: ColumnId,
         id: &str,
     ) -> Result<(), CoreError> {
-        let to = ColumnId::Done;
+        let to = docs.done_for(from).ok_or(CoreError::InvalidMove)?;
         let (item, anchor_dst) = {
             let src = docs.get(from);
             let section = find_section(src, id).ok_or(CoreError::NotFound)?;
@@ -1768,7 +1860,7 @@ impl Board {
         items: Vec<MoveItem>,
         anchor_dst: Option<String>,
     ) -> Result<(), CoreError> {
-        let (src, dst) = two_docs(&mut docs.columns, from, to);
+        let (src, dst) = two_docs(docs, from, to);
         src.begin_history_group();
         for item in &items {
             src.remove_section(&item.id).map_err(invalid)?;
@@ -1832,7 +1924,8 @@ impl Board {
         record.restored_ids = Some(restored);
         record.in_target = false;
         for column in [record.from, record.to] {
-            self.dirty[column.index()] = true;
+            let index = self.docs.index(column);
+            self.dirty[index] = true;
         }
         Ok(())
     }
@@ -1861,7 +1954,8 @@ impl Board {
         record.live_ids = live;
         record.in_target = true;
         for column in [record.from, record.to] {
-            self.dirty[column.index()] = true;
+            let index = self.docs.index(column);
+            self.dirty[index] = true;
         }
         Ok(())
     }
@@ -1875,16 +1969,11 @@ fn invalid(_error: anyhow::Error) -> CoreError {
     CoreError::InvalidMove
 }
 
-fn two_docs(
-    docs: &mut [Document; 4],
-    a: ColumnId,
-    b: ColumnId,
-) -> (&mut Document, &mut Document) {
-    let (ai, bi) = (a.index(), b.index());
+fn two_docs(docs: &mut Docs, a: ColumnId, b: ColumnId) -> (&mut Document, &mut Document) {
+    let (ai, bi) = (docs.index(a), docs.index(b));
     assert_ne!(ai, bi);
-    let (lo, hi) = if ai < bi { (ai, bi) } else { (bi, ai) };
-    let (left, right) = docs.split_at_mut(hi);
-    let (first, second) = (&mut left[lo], &mut right[0]);
+    let (left, right) = docs.columns.split_at_mut(ai.max(bi));
+    let (first, second) = (&mut left[ai.min(bi)].document, &mut right[0].document);
     if ai < bi {
         (first, second)
     } else {
@@ -1948,13 +2037,8 @@ fn root_task_id(document: &Document, id: &str) -> Option<String> {
     Some(root)
 }
 
-fn column_title(column: ColumnId) -> &'static str {
-    match column {
-        ColumnId::Backlog => "Бэклог",
-        ColumnId::InProgress => "В работе",
-        ColumnId::Review => "На ревью",
-        ColumnId::Done => "Готово",
-    }
+fn docs_index(docs: &Docs, column: ColumnId) -> usize {
+    docs.index(column)
 }
 
 /// Read `settings.json`; missing or malformed fields fall back to defaults.
@@ -1973,7 +2057,7 @@ fn load_settings(path: &Path) -> Settings {
         working_column: value
             .get("working_column")
             .and_then(Value::as_str)
-            .and_then(column_id_from_str)
+            .map(ColumnId::new)
             .unwrap_or(ColumnId::InProgress),
         timer: value
             .get("timer")
@@ -1988,17 +2072,6 @@ fn load_timer_file(root: &Path) -> Option<Timer> {
     let path = root.join("timer.json");
     let bytes = fs::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()
-}
-
-/// Parses a persisted column id string ("backlog", "in_progress", ...).
-fn column_id_from_str(s: &str) -> Option<ColumnId> {
-    match s {
-        "backlog" => Some(ColumnId::Backlog),
-        "in_progress" => Some(ColumnId::InProgress),
-        "review" => Some(ColumnId::Review),
-        "done" => Some(ColumnId::Done),
-        _ => None,
-    }
 }
 
 /// The existing root `List` container id, without creating one.
@@ -2594,7 +2667,7 @@ mod tests {
             .get_mut(ColumnId::Backlog)
             .insert_block(Some(&row.id), None, &spec)
             .unwrap();
-        board.dirty[ColumnId::Backlog.index()] = true;
+        board.dirty[0] = true;
         board.flush().unwrap();
         drop(board);
 
@@ -3980,5 +4053,49 @@ mod tests {
             "the time from before the restart is kept"
         );
         assert!(board.timer().active_tasks.contains(&id));
+    }
+
+    #[test]
+    fn every_space_has_columns_and_a_done_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("yatt-core-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("spaces.json"),
+            r#"{"spaces":[
+                {"id":"main","name":"A","columns":[{"id":"done","name":"Готово","icon":"x","done":true}]},
+                {"id":"work","name":"B","columns":[
+                    {"id":"todo","name":"Дела","icon":"x"},
+                    {"id":"shipped","name":"Выкатил","icon":"x","done":true}]}
+            ]}"#,
+        )
+        .unwrap();
+        let (todo, shipped) = (ColumnId::new("todo"), ColumnId::new("shipped"));
+        {
+            let mut board = Board::open(&dir).unwrap();
+            board
+                .dispatch(Command::Create {
+                    column: todo,
+                    after: None,
+                    parent: None,
+                    title: "release".into(),
+                })
+                .unwrap();
+            let id = board.snapshot(todo)[0].id.clone();
+            board.dispatch(Command::Toggle { id }).unwrap();
+            assert_eq!(board.snapshot(shipped)[0].title, "release");
+            assert!(board.snapshot(ColumnId::Done).is_empty());
+            board.flush().unwrap();
+            assert!(board.snapshot(ColumnId::Backlog).is_empty());
+            let create = Command::Create {
+                column: ColumnId::Backlog,
+                after: None,
+                parent: None,
+                title: "nowhere".into(),
+            };
+            assert!(matches!(board.dispatch(create), Err(CoreError::NotFound)));
+        }
+        assert!(dir.join("spaces/work/columns/shipped.ydoc").is_file());
+        assert_eq!(Board::open(&dir).unwrap().snapshot(shipped).len(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

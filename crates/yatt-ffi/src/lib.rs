@@ -23,12 +23,27 @@ thread_local! {
     static BOARD: RefCell<Option<Board>> = const { RefCell::new(None) };
 }
 
-#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColumnId {
-    Backlog,
-    InProgress,
-    Review,
-    Done,
+/// A column's id, unique across spaces.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ColumnId {
+    pub value: String,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct ColumnInfo {
+    pub id: ColumnId,
+    pub name: String,
+    /// SF Symbol name.
+    pub icon: String,
+    /// Ticked tasks go here.
+    pub done: bool,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct SpaceInfo {
+    pub id: String,
+    pub name: String,
+    pub columns: Vec<ColumnInfo>,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -187,7 +202,7 @@ pub enum Command {
     Redo,
 }
 
-#[derive(uniffi::Record, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub auto_move_done: bool,
     pub working_column: ColumnId,
@@ -265,7 +280,7 @@ impl Core {
                 })
                 .unwrap_or(Settings {
                     auto_move_done: true,
-                    working_column: ColumnId::InProgress,
+                    working_column: column_id(CoreColumn::InProgress),
                     timer: TimerSettings {
                         work_secs: 25 * 60,
                         short_break_secs: 5 * 60,
@@ -337,6 +352,32 @@ impl Core {
             elapsed_ms: 0,
             active_task_ids: Vec::new(),
         })
+    }
+
+    pub fn spaces(&self) -> Vec<SpaceInfo> {
+        with_board(|board| {
+            board
+                .spaces()
+                .iter()
+                .map(|space| SpaceInfo {
+                    id: space.id.clone(),
+                    name: space.name.clone(),
+                    columns: space
+                        .columns
+                        .iter()
+                        .map(|column| ColumnInfo {
+                            id: ColumnId {
+                                value: column.id.clone(),
+                            },
+                            name: column.name.clone(),
+                            icon: column.icon.clone(),
+                            done: column.done,
+                        })
+                        .collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     pub fn snapshot(&self, column: ColumnId) -> Vec<TaskRow> {
@@ -444,20 +485,12 @@ fn with_board<R>(f: impl FnOnce(&mut Board) -> R) -> Result<R, CoreError> {
 }
 
 fn to_core_column(column: ColumnId) -> CoreColumn {
-    match column {
-        ColumnId::Backlog => CoreColumn::Backlog,
-        ColumnId::InProgress => CoreColumn::InProgress,
-        ColumnId::Review => CoreColumn::Review,
-        ColumnId::Done => CoreColumn::Done,
-    }
+    CoreColumn::new(&column.value)
 }
 
 fn column_id(column: CoreColumn) -> ColumnId {
-    match column {
-        CoreColumn::Backlog => ColumnId::Backlog,
-        CoreColumn::InProgress => ColumnId::InProgress,
-        CoreColumn::Review => ColumnId::Review,
-        CoreColumn::Done => ColumnId::Done,
+    ColumnId {
+        value: column.file_name().to_owned(),
     }
 }
 
@@ -609,7 +642,7 @@ mod tests {
 
         let id = core
             .dispatch(Command::Create {
-                column: ColumnId::Backlog,
+                column: column_id(CoreColumn::Backlog),
                 after: None,
                 parent: None,
                 title: "smoke".into(),
@@ -617,7 +650,7 @@ mod tests {
             .unwrap();
         assert!(id > 0);
 
-        let rows = core.snapshot(ColumnId::Backlog);
+        let rows = core.snapshot(column_id(CoreColumn::Backlog));
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "smoke");
         assert!(rows[0].task_id.len() == 26);
@@ -626,7 +659,7 @@ mod tests {
 
         core.dispatch(Command::Toggle { id: rows[0].id.clone() })
             .unwrap();
-        assert!(core.snapshot(ColumnId::Backlog)[0].done);
+        assert!(core.snapshot(column_id(CoreColumn::Backlog))[0].done);
 
         core.flush().unwrap();
         drop(core);
@@ -652,7 +685,7 @@ mod tests {
 
         // Settings defaults mirror the core defaults.
         let s = core.settings();
-        assert_eq!(s.working_column, ColumnId::InProgress);
+        assert_eq!(s.working_column, column_id(CoreColumn::InProgress));
         assert_eq!(s.timer.work_secs, 25 * 60);
         assert_eq!(s.timer.long_break_every, 4);
         assert!(s.timer.auto_start_breaks);
@@ -660,10 +693,10 @@ mod tests {
 
         // SetWorkingColumn moves the tracked top-level tasks.
         core.dispatch(Command::SetWorkingColumn {
-            column: ColumnId::Backlog,
+            column: column_id(CoreColumn::Backlog),
         })
         .unwrap();
-        assert_eq!(core.settings().working_column, ColumnId::Backlog);
+        assert_eq!(core.settings().working_column, column_id(CoreColumn::Backlog));
 
         // SetTimerSettings with tiny (clamped) durations.
         core
@@ -684,13 +717,13 @@ mod tests {
         // Create a task in the (new) working column and start the timer.
         let _ = core
             .dispatch(Command::Create {
-                column: ColumnId::Backlog,
+                column: column_id(CoreColumn::Backlog),
                 after: None,
                 parent: None,
                 title: "a".into(),
             })
             .unwrap();
-        let rows = core.snapshot(ColumnId::Backlog);
+        let rows = core.snapshot(column_id(CoreColumn::Backlog));
         assert_eq!(rows.len(), 1);
         let task_id = rows[0].task_id.clone();
         core.dispatch(Command::TimerStartPause).unwrap();
