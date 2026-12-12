@@ -2479,7 +2479,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         font: NSFont = .systemFont(ofSize: Typography.taskSize),
         lineHeight: CGFloat = Typography.taskLineHeight
     ) {
-        let baseline = lineTop + lineHeight / 2 + font.capHeight / 2
+        // The rows ride 1 pt above the cap-height centre — the tab's bottom
+        // compensation; the hint follows them (owner 2026-12-13).
+        let baseline = lineTop + lineHeight / 2 + font.capHeight / 2 - 1
         NSAttributedString(
             string: Strings.emptyTaskHint,
             attributes: [.font: font, .foregroundColor: Palette.textPlaceholder]
@@ -2501,9 +2503,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
         let font = NSFont.systemFont(ofSize: Typography.placeholderSize)
         let lineHeight = Typography.placeholderLineHeight
-        let baseline = viewTop
-            + (lineHeight - (font.ascender - font.descender)) / 2
-            + font.ascender
+        // The task rows centre the cap height on the line and ride 1 pt
+        // above it (the tab's bottom compensation, owner 2026-12-13); the
+        // old asc/desc box formula left the placeholder behind.
+        let baseline = viewTop + lineHeight / 2 + font.capHeight / 2 - 1
         let label = NSAttributedString(
             string: Strings.placeholder,
             attributes: [
