@@ -42,13 +42,15 @@ final class BoardView: NSView {
     var onHelp: (() -> Void)?
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
+    var onStop: (() -> Void)?
+    var onSkip: (() -> Void)?
     /// Tap on the pill's chevron — the durations popover (phase 4c/4d).
     var onPomodoroMenu: (() -> Void)?
 
     /// The chevron the durations menu anchors to.
     private(set) weak var pomodoroAnchorView: NSView?
     private var timerState: TimerState?
-    private let timerBar = ColumnTimerBar()
+    private let timerBar = TimerBar()
 
     func updateTimerState(_ state: TimerState) {
         timerState = state
@@ -57,7 +59,7 @@ final class BoardView: NSView {
 
     /// The capsule in the footer, by the timer's state.
     func refreshTimerBars() {
-        timerBar.show(timerState, active: true)
+        timerBar.show(timerState)
         needsLayout = true
     }
 
@@ -65,6 +67,8 @@ final class BoardView: NSView {
     private func configureTimerBar() {
         timerBar.onPlay = { [weak self] in self?.onPlay?() }
         timerBar.onPomodoro = { [weak self] in self?.onPomodoro?() }
+        timerBar.onStop = { [weak self] in self?.onStop?() }
+        timerBar.onSkip = { [weak self] in self?.onSkip?() }
         timerBar.onMenu = { [weak self] anchor in
             self?.pomodoroAnchorView = anchor
             self?.onPomodoroMenu?()
@@ -78,8 +82,8 @@ final class BoardView: NSView {
         let width = timerBar.fittingWidth
         timerBar.frame = NSRect(
             x: (area.midX - width / 2).rounded(),
-            y: area.maxY - (Layout.columnFooterHeight + ColumnTimerBar.height) / 2,
-            width: width, height: ColumnTimerBar.height
+            y: area.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
+            width: width, height: TimerBar.height
         )
     }
 

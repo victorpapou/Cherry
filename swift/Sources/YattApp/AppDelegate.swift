@@ -117,6 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene.board.onPomodoro = { [weak self] in
             self?.dispatchTimer(pomodoroButtonCommand(self?.engine?.lastState))
         }
+        scene.board.onStop = { [weak self] in self?.dispatchTimer(.timerStop) }
+        scene.board.onSkip = { [weak self] in self?.dispatchTimer(.timerSkip) }
+        engine.onClock = { [weak self] in self?.scene?.board.updateTimerState($0) }
         scene.board.onPomodoroMenu = { [weak self] in self?.showDurationsPopover() }
         // The search is the filter (v1 SetFilter): every keystroke narrows
         // the board, an empty field shows everything again.

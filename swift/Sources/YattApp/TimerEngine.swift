@@ -24,6 +24,10 @@ final class TimerEngine {
     /// Fired only when minute/phase/state changed (or with `refresh(force: true)`).
     var onStateChanged: ((TimerState) -> Void)?
 
+    /// The footer's clock: fired when its seconds change.
+    var onClock: ((TimerState) -> Void)?
+    private var lastClock: Int64 = -1
+
     init(core: Core) {
         self.core = core
     }
@@ -94,6 +98,11 @@ final class TimerEngine {
             lastKey = key
             lastLoadedKey = loadedKey
             onStateChanged?(state)
+        }
+        let clock = (state.remainingMs.map { $0 + 999 } ?? state.elapsedMs) / 1000
+        if clock != lastClock {
+            lastClock = clock
+            onClock?(state)
         }
         updateActivity(running: loaded.isRunning)
     }
