@@ -322,6 +322,11 @@ RustBuffer uniffi_yatt_ffi_fn_method_core_settings(uint64_t ptr, RustCallStatus 
 RustBuffer uniffi_yatt_ffi_fn_method_core_snapshot(uint64_t ptr, RustBuffer column, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SPACES
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SPACES
+RustBuffer uniffi_yatt_ffi_fn_method_core_spaces(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SUBTREE
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SUBTREE
 RustBuffer uniffi_yatt_ffi_fn_method_core_subtree(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
@@ -682,6 +687,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_settings(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SNAPSHOT
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SNAPSHOT
 uint16_t uniffi_yatt_ffi_checksum_method_core_snapshot(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SPACES
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SPACES
+uint16_t uniffi_yatt_ffi_checksum_method_core_spaces(void
     
 );
 #endif

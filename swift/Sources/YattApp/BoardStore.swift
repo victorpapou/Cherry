@@ -54,6 +54,7 @@ final class BoardStore {
     init(core: Core, listener: CoreListenerBridge? = nil) {
         self.core = core
         self.listener = listener
+        ColumnId.show(core.spaces().first?.columns ?? [])
         reload(columns: ColumnId.all)
     }
 

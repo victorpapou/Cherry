@@ -643,6 +643,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
     
     func snapshot(column: ColumnId)  -> [TaskRow]
     
+    func spaces()  -> [SpaceInfo]
+    
     /**
      * The task `id` and its descendants.
      */
@@ -822,6 +824,15 @@ open func snapshot(column: ColumnId) -> [TaskRow]  {
     uniffi_yatt_ffi_fn_method_core_snapshot(
             self.uniffiCloneHandle(),
         FfiConverterTypeColumnId_lower(column),uniffiCallStatus
+    )
+})
+}
+    
+open func spaces() -> [SpaceInfo]  {
+    return try!  FfiConverterSequenceTypeSpaceInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_spaces(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1198,6 +1209,133 @@ public func FfiConverterTypeCoreListener_lift(_ handle: UInt64) throws -> CoreLi
 
 
 /**
+ * A column's id, unique across spaces.
+ */
+public struct ColumnId: Equatable, Hashable {
+    public var value: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(value: String) {
+        self.value = value
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ColumnId: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeColumnId: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ColumnId {
+        return
+            try ColumnId(
+                value: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ColumnId, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeColumnId_lift(_ buf: RustBuffer) throws -> ColumnId {
+    return try FfiConverterTypeColumnId.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeColumnId_lower(_ value: ColumnId) -> RustBuffer {
+    return FfiConverterTypeColumnId.lower(value)
+}
+
+
+public struct ColumnInfo: Equatable, Hashable {
+    public var id: ColumnId
+    public var name: String
+    /**
+     * SF Symbol name.
+     */
+    public var icon: String
+    /**
+     * Ticked tasks go here.
+     */
+    public var done: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: ColumnId, name: String, 
+        /**
+         * SF Symbol name.
+         */icon: String, 
+        /**
+         * Ticked tasks go here.
+         */done: Bool) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.done = done
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ColumnInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeColumnInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ColumnInfo {
+        return
+            try ColumnInfo(
+                id: FfiConverterTypeColumnId.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterString.read(from: &buf), 
+                done: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ColumnInfo, into buf: inout [UInt8]) {
+        FfiConverterTypeColumnId.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.icon, into: &buf)
+        FfiConverterBool.write(value.done, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeColumnInfo_lift(_ buf: RustBuffer) throws -> ColumnInfo {
+    return try FfiConverterTypeColumnInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeColumnInfo_lower(_ value: ColumnInfo) -> RustBuffer {
+    return FfiConverterTypeColumnInfo.lower(value)
+}
+
+
+/**
  * One block of a task page (mirrors `yatt_core::PageBlock`).
  */
 public struct PageBlock: Equatable, Hashable {
@@ -1382,6 +1520,64 @@ public func FfiConverterTypeSettings_lift(_ buf: RustBuffer) throws -> Settings 
 #endif
 @Sendable public func FfiConverterTypeSettings_lower(_ value: Settings) -> RustBuffer {
     return FfiConverterTypeSettings.lower(value)
+}
+
+
+public struct SpaceInfo: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var columns: [ColumnInfo]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, columns: [ColumnInfo]) {
+        self.id = id
+        self.name = name
+        self.columns = columns
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SpaceInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpaceInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpaceInfo {
+        return
+            try SpaceInfo(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                columns: FfiConverterSequenceTypeColumnInfo.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpaceInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterSequenceTypeColumnInfo.write(value.columns, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpaceInfo_lift(_ buf: RustBuffer) throws -> SpaceInfo {
+    return try FfiConverterTypeSpaceInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSpaceInfo_lower(_ value: SpaceInfo) -> RustBuffer {
+    return FfiConverterTypeSpaceInfo.lower(value)
 }
 
 
@@ -1699,86 +1895,6 @@ public func FfiConverterTypeTimerState_lift(_ buf: RustBuffer) throws -> TimerSt
 @Sendable public func FfiConverterTypeTimerState_lower(_ value: TimerState) -> RustBuffer {
     return FfiConverterTypeTimerState.lower(value)
 }
-
-
-
-public enum ColumnId: Equatable, Hashable {
-    
-    case backlog
-    case inProgress
-    case review
-    case done
-
-
-
-
-
-}
-
-#if compiler(>=6)
-extension ColumnId: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeColumnId: FfiConverterRustBuffer {
-    typealias SwiftType = ColumnId
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ColumnId {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .backlog
-        
-        case 2: return .inProgress
-        
-        case 3: return .review
-        
-        case 4: return .done
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: ColumnId, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .backlog:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .inProgress:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .review:
-            writeInt(&buf, Int32(3))
-        
-        
-        case .done:
-            writeInt(&buf, Int32(4))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeColumnId_lift(_ buf: RustBuffer) throws -> ColumnId {
-    return try FfiConverterTypeColumnId.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeColumnId_lower(_ value: ColumnId) -> RustBuffer {
-    return FfiConverterTypeColumnId.lower(value)
-}
-
 
 
 
@@ -2403,6 +2519,56 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeColumnId: FfiConverterRustBuffer {
+    typealias SwiftType = [ColumnId]
+
+    public static func write(_ value: [ColumnId], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeColumnId.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ColumnId] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ColumnId]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeColumnId.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeColumnInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [ColumnInfo]
+
+    public static func write(_ value: [ColumnInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeColumnInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ColumnInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ColumnInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeColumnInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePageBlock: FfiConverterRustBuffer {
     typealias SwiftType = [PageBlock]
 
@@ -2453,6 +2619,31 @@ fileprivate struct FfiConverterSequenceTypePageItem: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpaceInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [SpaceInfo]
+
+    public static func write(_ value: [SpaceInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpaceInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpaceInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpaceInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpaceInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeTaskRow: FfiConverterRustBuffer {
     typealias SwiftType = [TaskRow]
 
@@ -2470,31 +2661,6 @@ fileprivate struct FfiConverterSequenceTypeTaskRow: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeTaskRow.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeColumnId: FfiConverterRustBuffer {
-    typealias SwiftType = [ColumnId]
-
-    public static func write(_ value: [ColumnId], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeColumnId.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ColumnId] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [ColumnId]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeColumnId.read(from: &buf))
         }
         return seq
     }
@@ -2561,7 +2727,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_yatt_ffi_checksum_method_core_settings() != 43589) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_yatt_ffi_checksum_method_core_snapshot() != 13971) {
+    if (uniffi_yatt_ffi_checksum_method_core_snapshot() != 55370) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_spaces() != 7564) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_subtree() != 48877) {
@@ -2582,7 +2751,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_yatt_ffi_checksum_method_core_timer_snapshot() != 51154) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_yatt_ffi_checksum_method_corelistener_columns_changed() != 44956) {
+    if (uniffi_yatt_ffi_checksum_method_corelistener_columns_changed() != 46485) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_corelistener_phase_finished() != 37525) {

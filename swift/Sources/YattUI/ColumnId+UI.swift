@@ -26,43 +26,39 @@ public struct ColumnPresentation: Equatable, Sendable {
     }
 }
 
+/// The columns of the main space, which every board has had from the start.
+public extension ColumnId {
+    static let backlog = ColumnId(value: "backlog")
+    static let inProgress = ColumnId(value: "in_progress")
+    static let review = ColumnId(value: "review")
+    static let done = ColumnId(value: "done")
+}
+
 /// Column presentation helpers on top of the FFI `ColumnId`. The Rust core is
 /// the only owner of columns and tasks; Swift keeps no model of its own.
 public extension ColumnId {
-    /// The board template, in display order: one row per column, everything
-    /// that differs between columns in one place. Titles are verbatim from
-    /// `design/tokens.md` §2; the fourth icon is the owner's placeholder
-    /// (`checkmark.circle` — the mock has no fourth icon, подтверждено
-    /// владельцем 2026-12-12), rendered exactly like the three mock icons.
-    static let presentations: [ColumnPresentation] = [
-        ColumnPresentation(
-            id: .backlog,
-            title: "Бэклог",
-            symbol: SymbolName.tray,
-            showsPlaceholder: true
-        ),
-        ColumnPresentation(
-            id: .inProgress,
-            title: "В работе",
-            symbol: SymbolName.hammer,
-            showsPlaceholder: false
-        ),
-        ColumnPresentation(
-            id: .review,
-            title: "На ревью",
-            symbol: SymbolName.eyes,
-            showsPlaceholder: false
-        ),
-        ColumnPresentation(
-            id: .done,
-            title: "Готово",
-            symbol: SymbolName.checkmarkCircle,
-            showsPlaceholder: false
-        ),
+    /// The open board's columns, in display order. Set from the core by the
+    /// store (on the main thread) before any view is built.
+    nonisolated(unsafe) static var presentations: [ColumnPresentation] = [
+        ColumnPresentation(id: .backlog, title: "Бэклог", symbol: SymbolName.tray, showsPlaceholder: true),
+        ColumnPresentation(id: .inProgress, title: "В работе", symbol: SymbolName.hammer, showsPlaceholder: false),
+        ColumnPresentation(id: .review, title: "На ревью", symbol: SymbolName.eyes, showsPlaceholder: false),
+        ColumnPresentation(id: .done, title: "Готово", symbol: SymbolName.checkmarkCircle, showsPlaceholder: false),
     ]
 
-    /// Display order on the board, derived from the template.
-    static let all: [ColumnId] = presentations.map(\.id)
+    /// Shows `columns` on the board.
+    static func show(_ columns: [ColumnInfo]) {
+        presentations = columns.enumerated().map { index, column in
+            ColumnPresentation(
+                id: column.id,
+                title: column.name,
+                symbol: column.icon,
+                showsPlaceholder: index == 0
+            )
+        }
+    }
+
+    static var all: [ColumnId] { presentations.map(\.id) }
 
     var index: Int {
         Self.all.firstIndex(of: self) ?? 0
