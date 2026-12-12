@@ -20,6 +20,8 @@ final class ColumnView: NSView {
     private let store: BoardStore
     private let presentation: ColumnPresentation
     private let header = NSView()
+    /// Where the title ends, for what stands beside it.
+    var titleEnd: CGFloat { titleField.frame.maxX }
     /// Right click on the header: rename, move, delete the column.
     var headerMenu: NSMenu? {
         get { header.menu }

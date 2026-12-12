@@ -658,10 +658,6 @@ private final class ColumnsContainerView: NSView {
     #endif
 
     func layoutColumns(width: CGFloat, height: CGFloat) {
-        addColumn.frame = NSRect(
-            x: CGFloat(columnViews.count) * width - 36,
-            y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
-        )
         lastHeader = NSRect(
             x: CGFloat(columnViews.count - 1) * width, y: 0,
             width: width, height: Layout.columnHeaderHeight
@@ -675,6 +671,14 @@ private final class ColumnsContainerView: NSView {
                 height: height
             )
             if view.frame != frame { view.frame = frame }
+        }
+        // The «+» stands right after the last column's title.
+        if let last = columnViews.last {
+            last.layoutSubtreeIfNeeded()
+            addColumn.frame = NSRect(
+                x: last.frame.minX + last.titleEnd + 6,
+                y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
+            )
         }
         needsDisplay = true
     }
