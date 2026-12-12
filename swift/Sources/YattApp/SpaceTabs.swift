@@ -2,9 +2,10 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// The spaces beside the traffic lights, as tabs. A capsule of Liquid Glass
+/// The spaces beside the traffic lights, as tabs: the board's little plate and
+/// its name (owner 2026-12-13, the reference: Rex). A capsule of Liquid Glass
 /// slides under the open one; a tab under the mouse shows «⋯», its name
-/// melting away beneath (owner 2026-12-12, the reference: Radian).
+/// melting away beneath.
 final class SpaceTabs: NSView {
     var onSelect: ((String) -> Void)?
     var onAdd: (() -> Void)?
@@ -15,13 +16,13 @@ final class SpaceTabs: NSView {
     /// The names beside the glass; the ones under it are drawn by the glass,
     /// which would blur anything laid over it.
     private let strip = StripView()
-    private var tabs: [(id: String, button: TabButton, face: TabFace, menu: NSMenu)] = []
+    private var tabs: [(id: String, button: TabButton, face: TabFace, twin: TabFace)] = []
+    private var dropdown: GlassMenu?
     private var current = ""
     private var hovered: Int?
     private let addButton = NSButton()
 
-    private static let height: CGFloat = 24
-    private static let padding: CGFloat = 14
+    private static let height: CGFloat = 28
     private static let gap: CGFloat = 2
 
     override init(frame: NSRect) {
@@ -45,7 +46,7 @@ final class SpaceTabs: NSView {
     override var isFlipped: Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        let width = tabs.reduce(0) { $0 + width(of: $1.face) + Self.gap }
+        let width = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
         return NSSize(width: width + Self.height, height: Self.height)
     }
 
@@ -64,43 +65,47 @@ final class SpaceTabs: NSView {
         shown = spaces
         let moved = current != self.current && !self.current.isEmpty
         self.current = current
-        tabs.forEach { $0.button.removeFromSuperview() }
-        var inside: [TabFace] = []
-        tabs = spaces.enumerated().map { index, space in
-            let menu = NSMenu()
-            menu.addItem(item("Переименовать…", #selector(rename(_:)), space.id))
-            if spaces.count > 1 {
-                menu.addItem(item("Удалить…", #selector(remove(_:)), space.id))
-            }
-            let button = TabButton(title: "", target: self, action: #selector(select(_:)))
-            button.isBordered = false
-            button.tag = index
-            button.setAccessibilityLabel(space.name)
-            if index < 9 { button.toolTip = "⌘\(index + 1)" }
-            button.menu = menu
-            button.isCurrent = space.id == current
+        // The views live as long as the spaces do, so a switch only changes
+        // them and nothing blinks.
+        if tabs.map(\.id) != spaces.map(\.id) { rebuild(spaces) }
+        for (index, space) in spaces.enumerated() {
+            let tab = tabs[index]
             let name = note?.space == space.id && space.id != current
                 ? "\(space.name) · \(note?.text ?? "")" : space.name
-            let face = TabFace(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
-            face.onMore = { [weak self] view in self?.popUp(index, from: view) }
-            button.addSubview(face)
-            strip.addSubview(button)
-            let twin = TabFace(name, Palette.textPrimary)
-            twin.onMore = face.onMore
-            inside.append(twin)
-            if space.id == current { plate.menu = menu }
-            return (space.id, button, face, menu)
+            tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
+            tab.twin.show(name, Palette.textPrimary)
+            tab.button.setAccessibilityLabel(space.name)
+            tab.button.isCurrent = space.id == current
         }
-        hovered = nil
-        var x: CGFloat = 0
-        plate.show(inside.map { face in
-            let width = width(of: face)
-            defer { x += width + Self.gap }
-            return (face, NSRect(x: x, y: 0, width: width, height: Self.height))
-        })
+        paint()
         invalidateIntrinsicContentSize()
         needsLayout = true
         place(animated: moved)
+    }
+
+    private func rebuild(_ spaces: [SpaceInfo]) {
+        dropdown?.close()
+        tabs.forEach { $0.button.removeFromSuperview() }
+        hovered = nil
+        tabs = spaces.enumerated().map { index, space in
+            let button = TabButton(title: "", target: self, action: #selector(select(_:)))
+            button.isBordered = false
+            button.tag = index
+            if index < 9 { button.toolTip = "⌘\(index + 1)" }
+            button.onRightClick = { [weak self] in self?.popUp(space.id) }
+            let face = TabFace()
+            let twin = TabFace()
+            face.onMore = { [weak self] in self?.popUp(space.id) }
+            twin.onMore = face.onMore
+            button.addSubview(face)
+            strip.addSubview(button)
+            return (space.id, button, face, twin)
+        }
+        plate.onRightClick = { [weak self] in
+            guard let self else { return }
+            popUp(current)
+        }
+        plate.show(tabs.map(\.twin))
     }
 
     /// Another space's tab under the point, with its frame in the window.
@@ -128,7 +133,7 @@ final class SpaceTabs: NSView {
         strip.frame = bounds
         var x: CGFloat = 0
         for tab in tabs {
-            let width = width(of: tab.face)
+            let width = tab.face.width
             tab.button.frame = NSRect(x: x, y: 0, width: width, height: Self.height)
             tab.face.frame = tab.button.bounds
             x += width + Self.gap
@@ -169,45 +174,61 @@ final class SpaceTabs: NSView {
     private func setHovered(_ index: Int?) {
         guard index != hovered else { return }
         hovered = index
-        for (place, tab) in tabs.enumerated() {
-            tab.face.isHovered = place == index
-            tab.button.showsFill = place == index && tab.id != current
-            plate.face(place)?.isHovered = place == index
-        }
+        paint()
     }
 
-    private func width(of face: TabFace) -> CGFloat {
-        face.textWidth + 2 * Self.padding
+    private func paint() {
+        for (place, tab) in tabs.enumerated() {
+            tab.face.isHovered = place == hovered
+            tab.twin.isHovered = place == hovered
+            tab.button.showsFill = place == hovered && tab.id != current
+        }
     }
 
     private func place(animated: Bool) {
         var x: CGFloat = 0
+        var spots: [NSRect] = []
         for tab in tabs {
-            let width = width(of: tab.face)
-            // The open tab is drawn by the glass.
-            tab.face.alphaValue = tab.id == current ? 0 : 1
-            if tab.id == current {
-                let frame = NSRect(x: x, y: 0, width: width, height: Self.height)
-                if animated, window != nil {
-                    Glide.span(plate, x: frame.minX, width: frame.width, spring: Tuning.slight)
-                } else if !Glide.isMoving(plate) {
-                    plate.frame = frame
-                }
+            let frame = NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
+            spots.append(frame)
+            // The open tab is drawn by the glass; the one it leaves fades back.
+            let alpha: CGFloat = tab.id == current ? 0 : 1
+            if animated, window != nil {
+                Glide.alpha(tab.face, to: alpha)
+            } else if !Glide.isMoving(plate) {
+                tab.face.alphaValue = alpha
             }
-            x += width + Self.gap
+            x += frame.width + Self.gap
+        }
+        plate.place(spots)
+        guard let open = tabs.firstIndex(where: { $0.id == current }) else { return }
+        let frame = spots[open]
+        if animated, window != nil {
+            Glide.span(plate, x: frame.minX, width: frame.width, spring: Tuning.slight)
+        } else if !Glide.isMoving(plate) {
+            plate.frame = frame
         }
     }
 
-    private func popUp(_ index: Int, from view: NSView) {
-        guard tabs.indices.contains(index) else { return }
-        tabs[index].menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
-    }
-
-    private func item(_ title: String, _ action: Selector, _ id: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.target = self
-        item.representedObject = id
-        return item
+    /// The tab's own dropdown, under its dots.
+    private func popUp(_ id: String) {
+        if dropdown?.isOpen == true {
+            dropdown?.close()
+            return
+        }
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        var rows = [TabMenu.Row(symbol: "pencil", title: "Переименовать", role: .plain) {
+            [weak self] in self?.onRename?(id)
+        }]
+        if tabs.count > 1 {
+            rows.append(TabMenu.Row(symbol: "trash", title: "Удалить", role: .destructive) {
+                [weak self] in self?.onDelete?(id)
+            })
+        }
+        let content = TabMenu(rows) { [weak self] in self?.dropdown?.close() }
+        let opened = GlassMenu(content: content, width: content.frame.width, height: content.frame.height)
+        dropdown = opened
+        opened.toggle(anchor: tab.button)
     }
 
     @objc private func select(_ sender: NSButton) {
@@ -216,42 +237,40 @@ final class SpaceTabs: NSView {
     }
 
     @objc private func add() { onAdd?() }
-
-    @objc private func rename(_ sender: NSMenuItem) {
-        (sender.representedObject as? String).map { onRename?($0) }
-    }
-
-    @objc private func remove(_ sender: NSMenuItem) {
-        (sender.representedObject as? String).map { onDelete?($0) }
-    }
 }
 
-/// A tab's name and its «⋯»; under the mouse the name melts into the dots.
+/// A tab's plate, name and «⋯»; under the mouse the name melts into the dots.
 private final class TabFace: NSView {
-    var onMore: ((NSView) -> Void)?
+    var onMore: (() -> Void)?
+    private let badge = BadgeView()
     private let label = NSTextField(labelWithString: "")
-    private let more = NSButton()
+    private let more = DotsButton()
     private let fade = CAGradientLayer()
+
+    private static let leading: CGFloat = 5
+    private static let badgeSide: CGFloat = 18
+    private static let spacing: CGFloat = 6
+    private static let trailing: CGFloat = 10
 
     var isHovered = false {
         didSet {
-            needsLayout = true
+            guard isHovered != oldValue else { return }
             Glide.alpha(more, to: isHovered ? 1 : 0, law: Tuning.drag)
+            needsLayout = true
         }
     }
 
-    var textWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
+    private var textWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
+    var width: CGFloat {
+        Self.leading + Self.badgeSide + Self.spacing + textWidth + Self.trailing
+    }
 
-    init(_ name: String, _ color: NSColor) {
+    init() {
         super.init(frame: .zero)
-        label.stringValue = name
+        addSubview(badge)
         label.font = .systemFont(ofSize: 13)
-        label.textColor = color
         label.wantsLayer = true
         addSubview(label)
-        more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Действия")
-        more.isBordered = false
-        more.contentTintColor = color
         more.target = self
         more.action = #selector(showMore)
         more.alphaValue = 0
@@ -261,14 +280,24 @@ private final class TabFace: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    func show(_ name: String, _ color: NSColor) {
+        label.stringValue = name
+        label.textColor = color
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let height = label.fittingSize.height
+        badge.frame = NSRect(
+            x: Self.leading, y: (bounds.height - Self.badgeSide) / 2,
+            width: Self.badgeSide, height: Self.badgeSide
+        )
         label.frame = NSRect(
-            x: (bounds.width - textWidth) / 2, y: (bounds.height - height) / 2,
+            x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2,
             width: textWidth, height: height
         )
-        more.frame = NSRect(x: bounds.width - 22, y: (bounds.height - 16) / 2, width: 18, height: 16)
+        more.frame = NSRect(x: bounds.width - 24, y: (bounds.height - 20) / 2, width: 20, height: 20)
         guard isHovered else {
             label.layer?.mask = nil
             return
@@ -293,33 +322,193 @@ private final class TabFace: NSView {
         return isHovered && hit === more ? hit : nil
     }
 
-    @objc private func showMore() { onMore?(more) }
+    @objc private func showMore() { onMore?() }
+}
+
+/// The plate the board's miniature will sit in (the owner draws the icon).
+private final class BadgeView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+        NSColor.labelColor.withAlphaComponent(0.1).setFill()
+        path.fill()
+        NSColor.labelColor.withAlphaComponent(0.14).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+    }
+}
+
+/// «⋯» with a round fill of its own that fades in under the mouse.
+private final class DotsButton: NSButton {
+    private let round = HoverFill(alpha: 0.12)
+
+    init() {
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Действия")
+        isBordered = false
+        contentTintColor = Palette.textPrimary
+        toolTip = "Действия"
+        addSubview(round, positioned: .below, relativeTo: nil)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        round.frame = bounds
+    }
+
+    override func mouseEntered(with event: NSEvent) { round.show(true) }
+    override func mouseExited(with event: NSEvent) { round.show(false) }
+}
+
+/// A capsule of soft fill that comes and goes by fading.
+private final class HoverFill: NSView {
+    private let strength: CGFloat
+    private var on = false
+    var radius: CGFloat?
+
+    init(alpha: CGFloat) {
+        strength = alpha
+        super.init(frame: .zero)
+        alphaValue = 0
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ show: Bool) {
+        guard show != on else { return }
+        on = show
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = show ? 0.18 : 0.3
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().alphaValue = show ? 1 : 0
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = radius ?? bounds.height / 2
+        NSColor.labelColor.withAlphaComponent(strength).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The dropdown's rows: an icon, a title, a fill under the mouse.
+private final class TabMenu: NSView {
+    struct Row {
+        enum Role { case plain, destructive }
+        let symbol: String
+        let title: String
+        let role: Role
+        let action: () -> Void
+    }
+
+    private static let inset: CGFloat = 6
+    private static let row: CGFloat = 30
+    private let shut: () -> Void
+
+    init(_ rows: [Row], shut: @escaping () -> Void) {
+        self.shut = shut
+        let size = NSSize(width: 184, height: CGFloat(rows.count) * Self.row + 2 * Self.inset)
+        super.init(frame: NSRect(origin: .zero, size: size))
+        for (index, row) in rows.enumerated() {
+            let view = TabMenuRow(row) { [weak self] in
+                self?.shut()
+                row.action()
+            }
+            view.frame = NSRect(
+                x: Self.inset, y: Self.inset + CGFloat(index) * Self.row,
+                width: size.width - 2 * Self.inset, height: Self.row
+            )
+            addSubview(view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+}
+
+private final class TabMenuRow: NSView {
+    private let fill = HoverFill(alpha: 0.1)
+    private let action: () -> Void
+
+    init(_ row: TabMenu.Row, action: @escaping () -> Void) {
+        self.action = action
+        super.init(frame: NSRect(x: 0, y: 0, width: 172, height: 30))
+        let color: NSColor = row.role == .destructive ? .systemRed : Palette.textPrimary
+        fill.frame = bounds
+        fill.radius = GlassMenu.radius - 6
+        addSubview(fill)
+        let icon = NSImageView(frame: NSRect(x: 8, y: 7, width: 16, height: 16))
+        icon.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
+        icon.contentTintColor = color
+        addSubview(icon)
+        let title = NSTextField(labelWithString: row.title)
+        title.font = .systemFont(ofSize: 13)
+        title.textColor = color
+        title.frame = NSRect(x: 32, y: 6, width: 132, height: 17)
+        addSubview(title)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(row.title)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseEntered(with event: NSEvent) { fill.show(true) }
+    override func mouseExited(with event: NSEvent) { fill.show(false) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        action()
+        return true
+    }
 }
 
 /// Never drags the window; a right click opens its menu (the toolbar would
 /// otherwise take it). The open tab lets the mouse through to the glass.
 private final class TabButton: NSButton {
+    var onRightClick: (() -> Void)?
     var isCurrent = false
     /// The soft fill under the mouse.
     var showsFill = false {
-        didSet { needsDisplay = true }
+        didSet { fill.show(showsFill) }
     }
+    private let fill = HoverFill(alpha: 0.07)
 
     override var mouseDownCanMoveWindow: Bool { false }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard showsFill else { return }
-        NSColor.quaternarySystemFill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+    override func layout() {
+        super.layout()
+        if fill.superview == nil { addSubview(fill, positioned: .below, relativeTo: nil) }
+        fill.frame = bounds
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         isCurrent ? nil : super.hitTest(point)
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        if let menu { NSMenu.popUpContextMenu(menu, with: event, for: self) }
-    }
+    override func rightMouseDown(with event: NSEvent) { onRightClick?() }
 }
 
 /// Holds the tabs; clicks on nothing fall through to the glass.
@@ -338,7 +527,9 @@ private final class StripView: NSView {
 private final class TabPlate: NSView {
     private let surface: NSView
     private let content = NSView()
-    private var faces: [(face: TabFace, at: NSRect)] = []
+    private var faces: [TabFace] = []
+    private var spots: [NSRect] = []
+    var onRightClick: (() -> Void)?
 
     override init(frame: NSRect) {
         if #available(macOS 26.0, *) {
@@ -362,22 +553,21 @@ private final class TabPlate: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ tabs: [(TabFace, NSRect)]) {
-        faces.forEach { $0.face.removeFromSuperview() }
-        faces = tabs.map { (face: $0.0, at: $0.1) }
-        faces.forEach { content.addSubview($0.face) }
+    func show(_ faces: [TabFace]) {
+        self.faces.forEach { $0.removeFromSuperview() }
+        self.faces = faces
+        faces.forEach { content.addSubview($0) }
         pin()
     }
 
-    func face(_ index: Int) -> TabFace? {
-        faces.indices.contains(index) ? faces[index].face : nil
+    func place(_ spots: [NSRect]) {
+        self.spots = spots
+        pin()
     }
 
     private func pin() {
-        for item in faces {
-            item.face.frame = NSRect(
-                x: item.at.minX - frame.minX, y: 0, width: item.at.width, height: bounds.height
-            )
+        for (face, at) in zip(faces, spots) {
+            face.frame = NSRect(x: at.minX - frame.minX, y: 0, width: at.width, height: bounds.height)
         }
     }
 
@@ -400,7 +590,5 @@ private final class TabPlate: NSView {
         pin()
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        if let menu { NSMenu.popUpContextMenu(menu, with: event, for: self) }
-    }
+    override func rightMouseDown(with event: NSEvent) { onRightClick?() }
 }
