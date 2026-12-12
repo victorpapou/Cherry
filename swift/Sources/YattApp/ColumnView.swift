@@ -364,7 +364,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
               let location = content.location(content.documentRange.location, offsetBy: paragraphStarts[paragraph]),
               let fragment = manager.textLayoutFragment(for: location)
         else { return nil }
-        let textHeight = fragment.textLineFragments.reduce(0) { $0 + $1.typographicBounds.height }
+        let textHeight = fragment.textHeight
         let left = Layout.listPadX + CGFloat(rows[index].depth) * Layout.nestingStep
         return NSRect(
             x: left,
@@ -504,7 +504,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                   ),
                   let fragment = manager.textLayoutFragment(for: location)
             else { continue }
-            let textHeight = fragment.textLineFragments.reduce(0) { $0 + $1.typographicBounds.height }
+            let textHeight = fragment.textHeight
             let top = textContainerOrigin.y + fragment.layoutFragmentFrame.minY - Layout.rowSpacing / 2
             let bottom = top + textHeight + TaskImages.blockHeight(row.images) + Layout.rowSpacing
             if row.depth == 0 || result.isEmpty {
@@ -548,7 +548,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
               ))
         else { return nil }
         let index = paragraph - firstRowParagraph
-        let textHeight = fragment.textLineFragments.reduce(0) { $0 + $1.typographicBounds.height }
+        let textHeight = fragment.textHeight
         let top = textContainerOrigin.y + fragment.layoutFragmentFrame.minY + textHeight
         let left = textContainerOrigin.x + textLead + CGFloat(rows[index].depth) * Layout.nestingStep
         let area = NSRect(x: left, y: top, width: 160, height: TaskImages.blockHeight(rows[index].images))
@@ -2307,8 +2307,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 let origin = textContainerOrigin
                 // Below the previous paragraph's text lines and its spacing
                 // after (the extra line itself ignores that spacing).
-                let textLines = last.textLineFragments.filter { $0.characterRange.length > 0 }
-                let textHeight = textLines.reduce(0) { $0 + $1.typographicBounds.height }
+                let textHeight = last.textHeight
                 let previousRow = paragraph - 1 - firstRowParagraph
                 let spacing: CGFloat = previousRow >= 0 && previousRow < rows.count
                     ? spacingAfter(previousRow, in: rows)
@@ -2375,9 +2374,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 self.drawTaskDecoration(
                     paragraph: paragraph,
                     origin: CGPoint(x: origin.x, y: origin.y + frame.minY),
-                    textHeight: fragment.textLineFragments.reduce(0) {
-                        $0 + $1.typographicBounds.height
-                    },
+                    textHeight: fragment.textHeight,
                     in: context
                 )
             } else if frame.maxY >= relativeRect.minY,
@@ -2467,5 +2464,15 @@ private final class RowHighlight: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.labelColor.withAlphaComponent(0.05 + 0.04 * pressure).setFill()
         TaskImages.continuous(bounds, Layout.cardRadius).fill()
+    }
+}
+
+extension NSTextLayoutFragment {
+    /// The height of the paragraph's own lines. The empty line after a final
+    /// "\n" is laid out in the same fragment and belongs to the next row: with
+    /// it, pictures dropped a line and the card covered the task below.
+    var textHeight: CGFloat {
+        textLineFragments.filter { $0.characterRange.length > 0 }
+            .reduce(0) { $0 + $1.typographicBounds.height }
     }
 }

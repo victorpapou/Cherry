@@ -697,7 +697,7 @@ private final class Swatch: NSView {
 }
 
 private final class TabMenuRow: NSView {
-    /// Where the icon's 22 slot (20 and 1 around) starts in the row.
+    /// Where the icon's 22 slot (16 and 3 around) starts in the row.
     static let lead: CGFloat = 6
     private let fill = HoverFill(alpha: 0.1)
     private let action: () -> Void
@@ -709,7 +709,7 @@ private final class TabMenuRow: NSView {
         fill.frame = bounds
         fill.radius = GlassMenu.radius - 6
         addSubview(fill)
-        let icon = NSImageView(frame: NSRect(x: Self.lead + 1, y: 5, width: 20, height: 20))
+        let icon = NSImageView(frame: NSRect(x: Self.lead + 3, y: 7, width: 16, height: 16))
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
         icon.contentTintColor = color
@@ -717,7 +717,7 @@ private final class TabMenuRow: NSView {
         let title = NSTextField(labelWithString: row.title)
         title.font = .systemFont(ofSize: 13)
         title.textColor = color
-        title.frame = NSRect(x: Self.lead + 28, y: 6, width: 130, height: 17)
+        title.frame = NSRect(x: Self.lead + 23, y: 6, width: 135, height: 17)
         addSubview(title)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)

@@ -34,3 +34,23 @@ final class SpacePaletteTests: XCTestCase {
         XCTAssertNil(SpacePalette.color(6))
     }
 }
+
+@MainActor
+final class RowTextHeightTests: XCTestCase {
+    /// The empty line after the last task is not part of that task's height.
+    func test_trailingEmptyLineIsNotCounted() {
+        let view = NSTextView(usingTextLayoutManager: true)
+        view.frame = NSRect(x: 0, y: 0, width: 200, height: 200)
+        view.string = "one\n"
+        let manager = view.textLayoutManager!
+        manager.ensureLayout(for: manager.documentRange)
+        var first: NSTextLayoutFragment?
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) {
+            first = $0
+            return false
+        }
+        let all = first!.textLineFragments.reduce(0) { $0 + $1.typographicBounds.height }
+        XCTAssertEqual(first!.textHeight, first!.textLineFragments[0].typographicBounds.height)
+        XCTAssertLessThan(first!.textHeight, all)
+    }
+}
