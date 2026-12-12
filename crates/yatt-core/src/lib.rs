@@ -24,6 +24,7 @@ use serde_json::Value;
 
 mod blocks;
 mod pages;
+mod spaces;
 mod timer;
 mod timelog;
 
@@ -417,7 +418,8 @@ impl Board {
     /// Open (or create) the board under `data_dir`. Loads every column's
     /// `.ydoc` through `apply_update`; never through JSON or Markdown.
     pub fn open(data_dir: &Path) -> Result<Self, CoreError> {
-        let columns_dir = data_dir.join("columns");
+        spaces::open(data_dir).map_err(storage)?;
+        let columns_dir = spaces::columns_dir(data_dir, spaces::MAIN_SPACE);
         fs::create_dir_all(&columns_dir).map_err(storage)?;
 
         let mut docs = Vec::with_capacity(4);
@@ -642,6 +644,8 @@ impl Board {
             out.push_str(&format!("{indent}- [{check}] {}\n", row.title));
             for block in self.page(&row.id) {
                 for line in blocks::to_markdown(&block).lines() {
+                    // This copy lies deeper than a page's: `spaces/<id>/columns/`.
+                    let line = line.replace("](../attachments/", "](../../../attachments/");
                     out.push_str(&format!("{indent}  {line}\n"));
                 }
             }
@@ -2684,8 +2688,8 @@ mod tests {
         let md = fs::read_to_string(dir.join("tasks").join(format!("{task_id}.md"))).unwrap();
         assert!(md.starts_with("# task\nКолонка: Бэклог · Не выполнена"), "{md}");
         assert!(md.contains("- [x] sub") && md.find("b.png") < md.find("a.png"), "{md}");
-        let column = fs::read_to_string(dir.join("columns/backlog.md")).unwrap();
-        assert!(column.contains("![b.png](../attachments/"), "{column}");
+        let column = fs::read_to_string(dir.join("spaces/main/columns/backlog.md")).unwrap();
+        assert!(column.contains("![b.png](../../../attachments/"), "{column}");
         drop(board);
         let board = Board::open(&dir).unwrap();
         let id = board.snapshot(ColumnId::Backlog)[0].id.clone();

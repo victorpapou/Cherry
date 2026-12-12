@@ -634,7 +634,7 @@ mod tests {
         // Reopen on a fresh thread-local slot is impossible in-process, so
         // verify persistence through yatt-core's own roundtrip test; here we
         // only assert the file landed on disk.
-        assert!(dir.join("columns/backlog.ydoc").exists());
+        assert!(dir.join("spaces/main/columns/backlog.ydoc").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 
