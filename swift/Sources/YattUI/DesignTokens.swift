@@ -153,8 +153,8 @@ public enum Layout {
     public static let rowPadY: CGFloat = 8
     public static let checkboxSize: CGFloat = 16
     public static let checkboxRadius: CGFloat = 4
-    /// Sketch: рамка чекбокса 1.5 Inside (BB52AB61, DC7F33F1).
-    public static let checkboxBorderWidth: CGFloat = 1.5
+    /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
+    public static let checkboxBorderWidth: CGFloat = 1
     public static let rowTextGap: CGFloat = 8
     public static let nestingStep: CGFloat = 24
     /// Единый зазор между всеми соседними строками списка: карточка→карточка,

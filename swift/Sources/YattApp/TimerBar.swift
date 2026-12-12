@@ -102,6 +102,7 @@ private final class GlyphView: NSView {
     var image: NSImage? {
         didSet { needsDisplay = true }
     }
+    var pointSize: CGFloat = 12
     var tint = NSColor.labelColor {
         didSet { needsDisplay = true }
     }
@@ -115,7 +116,10 @@ private final class GlyphView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let glyph = image?.withSymbolConfiguration(.init(hierarchicalColor: tint)) else { return }
+        // Size and colour in one: a second configuration drops the first.
+        let look = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            .applying(.init(hierarchicalColor: tint))
+        guard let glyph = image?.withSymbolConfiguration(look) else { return }
         let turn = NSAffineTransform()
         turn.translateX(by: bounds.midX, yBy: bounds.midY)
         turn.rotate(byDegrees: angle)
@@ -172,10 +176,8 @@ private final class CapsuleButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func set(symbol: String?, title: String?, tip: String, size: CGFloat = 12) {
-        icon.image = symbol.flatMap {
-            NSImage(systemSymbolName: $0, accessibilityDescription: tip)?
-                .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
-        }
+        icon.pointSize = size
+        icon.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: tip) }
         icon.tint = tint
         label.attributedStringValue = NSAttributedString(string: title ?? "", attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
@@ -195,7 +197,10 @@ private final class CapsuleButton: NSView {
         }
     }
 
-    private var iconWidth: CGFloat { icon.image.map { ceil($0.size.width) } ?? 0 }
+    private var iconWidth: CGFloat {
+        let look = NSImage.SymbolConfiguration(pointSize: icon.pointSize, weight: .semibold)
+        return icon.image?.withSymbolConfiguration(look).map { ceil($0.size.width) } ?? 0
+    }
     private var labelWidth: CGFloat {
         label.stringValue.isEmpty ? 0 : ceil(label.attributedStringValue.size().width) + 4
     }
