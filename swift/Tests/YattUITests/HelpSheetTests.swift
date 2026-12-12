@@ -250,7 +250,6 @@ final class HelpSheetTests: XCTestCase {
             }.first
         )
         XCTAssertEqual(table.numberOfColumns, 2)
-        XCTAssertTrue(table.usesAlternatingRowBackgroundColors)
         XCTAssertEqual(
             table.numberOfRows,
             HelpSheetController.entries(from: NSApp.mainMenu ?? NSMenu()).count

@@ -9,8 +9,18 @@ private final class ListDocument: NSView {
         super.layout()
         guard let table = subviews.first as? NSTableView, table.numberOfColumns == 2 else { return }
         table.layoutSubtreeIfNeeded()
-        let taken = table.tableColumns[0].width + 2 * HelpSheetController.styleChrome
-        table.tableColumns[1].width = max(80, table.bounds.width - taken)
+        table.tableColumns[1].width = max(80, table.bounds.width - table.tableColumns[0].width)
+    }
+}
+
+/// A rounded stripe reaching 12 pt past the row's text and keys.
+private final class StripedRow: NSTableRowView {
+    var striped = false
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        guard striped else { return }
+        NSColor.alternatingContentBackgroundColors.last?.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 0), xRadius: 8, yRadius: 8).fill()
     }
 }
 
@@ -130,18 +140,14 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     private var entries: [Entry] = []
 
-    /// What the inset style keeps at each side of its columns.
-    static let styleChrome: CGFloat = 16
-
     private enum Metrics {
         static let width: CGFloat = 500
-        static let scrollHeight: CGFloat = 480
+        static let scrollHeight: CGFloat = 400
         static let margin: CGFloat = 20
         static let gap: CGFloat = 16
         static let rowPadY: CGFloat = 6
-        /// The inset style keeps 10 pt at the sides and 6 more in the cell.
-        static let styleInset: CGFloat = 10
-        static let rowPadX: CGFloat = 6
+        static let rowPadX: CGFloat = 20
+        static let sectionExtra: CGFloat = 8
     }
 
     /// The sheet window: presented on the main window through
@@ -196,9 +202,9 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         table.selectionHighlightStyle = .none
         table.allowsColumnResizing = false
         table.focusRingType = .none
-        table.usesAlternatingRowBackgroundColors = true
-        // The Finder's list: rounded stripes, inset from the edges.
-        table.style = .inset
+                // The Finder's rounded stripes are `StripedRow`'s: the system's inset
+        // style would not put the text on the title's edge.
+        table.style = .plain
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
 
         let scroll = NSScrollView()
@@ -236,7 +242,6 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             cancel.heightAnchor.constraint(equalToConstant: 0),
         ])
 
-        let listHeight = scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight)
         NSLayoutConstraint.activate([
             title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
             title.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin),
@@ -245,7 +250,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap),
             // The list's own height: more rows scroll.
-            listHeight,
+            scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight),
             scroll.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -Metrics.gap),
 
             document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
@@ -253,10 +258,10 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
 
             table.leadingAnchor.constraint(
-                equalTo: document.leadingAnchor, constant: Metrics.margin - Metrics.styleInset
+                equalTo: document.leadingAnchor, constant: 0
             ),
             table.trailingAnchor.constraint(
-                equalTo: document.trailingAnchor, constant: -(Metrics.margin - Metrics.styleInset)
+                equalTo: document.trailingAnchor, constant: 0
             ),
             table.topAnchor.constraint(equalTo: document.topAnchor),
             table.bottomAnchor.constraint(equalTo: document.bottomAnchor),
@@ -277,17 +282,6 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         )
 
         view = root
-
-        // The whole list at once, as far as the screen allows: a section
-        // below the fold reads as an empty one.
-        root.layoutSubtreeIfNeeded()
-        table.sizeLastColumnToFit()
-        table.layoutSubtreeIfNeeded()
-        let content = table.numberOfRows > 0 ? table.rect(ofRow: table.numberOfRows - 1).maxY : 0
-        let chrome = root.frame.height - Metrics.scrollHeight
-        let room = (NSScreen.main?.visibleFrame.height ?? 800) - chrome - 24
-        listHeight.constant = max(200, min(content, room))
-        root.frame.size.height = chrome + listHeight.constant
     }
 
     /// Ends the sheet (`NSWindow.endSheet` — the counterpart of the file
@@ -298,6 +292,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     // MARK: - NSTableView
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let view = StripedRow()
+        if case .action = entries[row] { view.striped = row % 2 == 1 }
+        return view
+    }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
         entries.count
@@ -334,8 +334,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
                 NSLayoutConstraint.activate([
                     label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Metrics.rowPadX),
                     label.topAnchor.constraint(
-                        // The inset style already sets sections apart.
-                        equalTo: cell.topAnchor, constant: Metrics.rowPadY
+                        equalTo: cell.topAnchor, constant: Metrics.rowPadY + Metrics.sectionExtra
                     ),
                     label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -Metrics.rowPadY),
                 ])
@@ -423,7 +422,7 @@ final class ShortcutCellView: NSTableCellView {
         addSubview(keysStack)
 
         NSLayoutConstraint.activate([
-            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
             keysStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             keysStack.topAnchor.constraint(
                 greaterThanOrEqualTo: topAnchor, constant: Metrics.cellPadding
