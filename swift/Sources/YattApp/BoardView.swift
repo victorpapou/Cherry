@@ -405,16 +405,15 @@ final class BoardView: NSView {
         ])
     }
 
-    /// The small glass («LG») button with a plain «?» at the bottom-right
-    /// corner (owner request 2026-12-12: a filled button, the system's
-    /// Liquid Glass bezel — not the bare circle glyph).
+    /// An ordinary large button with a «?» at the bottom-right corner (owner
+    /// 2026-12-12: no Liquid Glass).
     private func configureHelpButton() {
         helpButton.image = NSImage(
             systemSymbolName: "questionmark",
             accessibilityDescription: "Справка"
         )?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-        helpButton.bezelStyle = .glass
-        helpButton.controlSize = .small
+        helpButton.bezelStyle = .rounded
+        helpButton.controlSize = .large
         helpButton.imagePosition = .imageOnly
         helpButton.setAccessibilityLabel("Справка")
         helpButton.translatesAutoresizingMaskIntoConstraints = false

@@ -806,6 +806,24 @@ private final class PictureOverlay: NSView {
     weak var owner: PageBodyTextView?
     /// Where a dragged picture would land.
     var dropY: CGFloat? {
+        didSet {
+            guard dropY != oldValue else { return }
+            let law = PointSpring(spring: Tuning.slight)
+            if let dropY {
+                if lineAlpha == 0 { lineY = dropY }
+                Glide.value(self, "lineY", from: lineY, to: dropY, law: law) { [weak self] in
+                    self?.lineY = $0
+                }
+            }
+            Glide.value(
+                self, "lineAlpha", from: lineAlpha, to: dropY == nil ? 0 : 1, law: Tuning.search
+            ) { [weak self] in self?.lineAlpha = min(max($0, 0), 1) }
+        }
+    }
+    private var lineY: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+    private var lineAlpha: CGFloat = 0 {
         didSet { needsDisplay = true }
     }
     override var isFlipped: Bool { true }
@@ -814,10 +832,10 @@ private final class PictureOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let owner, let context = NSGraphicsContext.current?.cgContext else { return }
         defer {
-            if let dropY {
-                NSColor.controlAccentColor.setFill()
+            if lineAlpha > 0 {
+                NSColor.controlAccentColor.withAlphaComponent(lineAlpha).setFill()
                 NSBezierPath(
-                    roundedRect: NSRect(x: 0, y: max(0, min(dropY - 1, bounds.height - 2)), width: bounds.width, height: 2),
+                    roundedRect: NSRect(x: 0, y: max(0, min(lineY - 1, bounds.height - 2)), width: bounds.width, height: 2),
                     xRadius: 1, yRadius: 1
                 ).fill()
             }

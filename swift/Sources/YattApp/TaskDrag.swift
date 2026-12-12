@@ -42,14 +42,14 @@ final class TaskDrag {
     /// column's sides, 8 above and below the text.
     private static let inset = CGSize(width: Layout.listPadX, height: Layout.rowSpacing / 2 - 8)
 
-    private static let duration: TimeInterval = 0.18
-
     private let store: BoardStore
     private let editors: [(ColumnId, ColumnTextView)]
     private var lanes: [Lane] = []
     private var card = NSView()
     /// Stands over the checkbox; fades in on the lift and out on the landing.
     private var handle = NSView()
+    /// The card's fill, rim and shadows, fading the same way.
+    private var chrome = NSView()
     private var height: CGFloat = 0
     /// Mouse position inside the card, from its top-left corner.
     private var grab = CGPoint.zero
@@ -124,7 +124,7 @@ final class TaskDrag {
             preview.wantsLayer = true
             preview.layer?.cornerRadius = Layout.cardRadius
             preview.layer?.cornerCurve = .continuous
-            preview.isHidden = true
+            preview.alphaValue = 0
             editor.effectiveAppearance.performAsCurrentDrawingAppearance {
                 stage.layer?.backgroundColor = Palette.contentBG.cgColor
                 preview.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.03).cgColor
@@ -157,7 +157,8 @@ final class TaskDrag {
             lane.editor.addSubview(lane.stage)
         }
         root.addSubview(card)
-        fadeHandle(to: 1)
+        Glide.alpha(chrome, to: 1)
+        Glide.alpha(handle, to: 1)
         return true
     }
 
@@ -177,11 +178,19 @@ final class TaskDrag {
         face.layer?.cornerRadius = Layout.cardRadius
         face.layer?.cornerCurve = .continuous
         face.layer?.masksToBounds = true
-        face.layer?.borderWidth = 1
+        chrome = DragStage(frame: card.bounds)
+        chrome.wantsLayer = true
+        chrome.layer?.masksToBounds = false
+        chrome.alphaValue = 0
+        let skin = CALayer()
+        skin.frame = card.bounds
+        skin.cornerRadius = Layout.cardRadius
+        skin.cornerCurve = .continuous
+        skin.borderWidth = 1
         editor.effectiveAppearance.performAsCurrentDrawingAppearance {
             let fill = Palette.contentBG.cgColor
-            face.layer?.backgroundColor = fill
-            face.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+            skin.backgroundColor = fill
+            skin.borderColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
             for (y, blur) in [(CGFloat(4), CGFloat(16)), (2, 8), (0, 4)] {
                 let shadow = CALayer()
                 shadow.frame = self.card.bounds
@@ -191,9 +200,10 @@ final class TaskDrag {
                 shadow.shadowRadius = blur / 2
                 // The card is flipped: a positive offset falls downwards.
                 shadow.shadowOffset = CGSize(width: 0, height: y)
-                self.card.layer?.addSublayer(shadow)
+                self.chrome.layer?.addSublayer(shadow)
             }
         }
+        chrome.layer?.addSublayer(skin)
         let picture = NSImageView(frame: NSRect(
             x: -inset.width, y: -inset.height, width: frame.width, height: frame.height
         ))
@@ -208,18 +218,11 @@ final class TaskDrag {
             width: Layout.checkboxSize, height: Layout.checkboxSize
         ))
         handle.wantsLayer = true
-        handle.layer?.backgroundColor = face.layer?.backgroundColor
+        handle.layer?.backgroundColor = skin.backgroundColor
         handle.alphaValue = 0
         face.addSubview(handle)
+        card.addSubview(chrome)
         card.addSubview(face)
-    }
-
-    private func fadeHandle(to alpha: CGFloat) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            handle.animator().alphaValue = alpha
-        }
     }
 
     // MARK: - Move
@@ -235,28 +238,25 @@ final class TaskDrag {
                 height: height - 2 * Self.inset.height
             )
             // It appears where it is; after that it slides.
-            if preview.isHidden || !animated { preview.frame = frame }
-            preview.isHidden = false
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = animated ? Self.duration : 0
-                preview.animator().frame = frame
+            if !animated || preview.alphaValue == 0 {
+                preview.frame = frame
+            } else {
+                preview.setFrameSize(frame.size)
+                Glide.origin(preview, to: frame.origin)
             }
+            Glide.alpha(preview, to: 1)
         } else {
-            preview.isHidden = true
+            Glide.alpha(preview, to: 0)
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animated ? Self.duration : 0
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            for (index, item) in lanes[lane].blocks.enumerated() {
-                if let target, target.lane == lane, target.index == index { y += height }
-                let point = NSPoint(x: -1, y: y)
-                if animated {
-                    item.view.animator().setFrameOrigin(point)
-                } else {
-                    item.view.setFrameOrigin(point)
-                }
-                y += item.block.frame.height
+        for (index, item) in lanes[lane].blocks.enumerated() {
+            if let target, target.lane == lane, target.index == index { y += height }
+            let point = NSPoint(x: -1, y: y)
+            if animated {
+                Glide.origin(item.view, to: point)
+            } else {
+                item.view.setFrameOrigin(point)
             }
+            y += item.block.frame.height
         }
     }
 
@@ -327,24 +327,20 @@ final class TaskDrag {
                 ids: [rowId], to: lane.column,
                 before: place.index < lane.blocks.count ? lane.blocks[place.index].block.rowId : nil
             )
-        fadeHandle(to: 0)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            card.animator().setFrameOrigin(landing.origin)
-        } completionHandler: {
-            MainActor.assumeIsolated {
-                if let move {
-                    do {
-                        try self.store.dispatch([move])
-                    } catch {
-                        NSSound.beep()
-                        self.store.reloadAll()
-                    }
+        Glide.alpha(chrome, to: 0)
+        Glide.alpha(handle, to: 0)
+        Glide.alpha(lane.preview, to: 0)
+        Glide.origin(card, to: landing.origin) {
+            if let move {
+                do {
+                    try self.store.dispatch([move])
+                } catch {
+                    NSSound.beep()
+                    self.store.reloadAll()
                 }
-                // After the columns have redrawn.
-                DispatchQueue.main.async { self.tearDown() }
             }
+            // After the columns have redrawn.
+            DispatchQueue.main.async { self.tearDown() }
         }
     }
 
@@ -359,8 +355,6 @@ final class TaskDrag {
 /// from where they were to where the change put them.
 @MainActor
 final class TaskSlide {
-    private static let duration: TimeInterval = 0.18
-
     private var stages: [DragStage] = []
     private var card: NSImageView?
 
@@ -423,14 +417,12 @@ final class TaskSlide {
         }
         root.addSubview(flying)
         card = flying
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            moves.forEach { $0.view.animator().setFrameOrigin($0.to) }
-        } completionHandler: { [weak self, weak flying] in
-            MainActor.assumeIsolated {
+        var left = moves.count
+        for move in moves {
+            Glide.origin(move.view, to: move.to) { [weak self, weak flying] in
+                left -= 1
                 // A later press has its own pictures by now.
-                if let self, self.card === flying { self.finish() }
+                if left == 0, let self, self.card === flying { self.finish() }
             }
         }
     }

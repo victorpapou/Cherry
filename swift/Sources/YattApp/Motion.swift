@@ -210,3 +210,66 @@ enum Tuning {
     /// The search field stretching out of its button (v1 `tuning.rs SEARCH`).
     static let search = Spring(mass: 1.0, stiffness: 661.0, damping: 46.3)
 }
+
+/// A spring for values in points: it stops once no one could see it move.
+struct PointSpring: MotionLaw {
+    let spring: Spring
+
+    func step(_ s: inout MotionState, target: Double, dt: Double) {
+        spring.step(&s, target: target, dt: dt)
+    }
+
+    func settled(_ s: MotionState, target: Double) -> Bool {
+        abs(s.x - target) < 0.3 && abs(s.v) < 5
+    }
+}
+
+/// One-line springs for views (owner 2026-12-12: nothing changes abruptly).
+/// A value sent again while it is moving keeps its velocity and turns.
+@MainActor
+enum Glide {
+    private struct Key: Hashable {
+        let owner: ObjectIdentifier
+        let name: String
+    }
+
+    private static let clock = DisplayClock()
+    private static var live: [Key: Animated] = [:]
+
+    /// `from` counts only when the value is not already moving.
+    static func value(
+        _ owner: AnyObject, _ name: String, from: CGFloat, to target: CGFloat,
+        law: MotionLaw, apply: @escaping (CGFloat) -> Void, done: (() -> Void)? = nil
+    ) {
+        let key = Key(owner: ObjectIdentifier(owner), name: name)
+        let value = live[key]
+            ?? Animated(clock: clock, law: law, x: Double(from)) { apply(CGFloat($0)) }
+        live[key] = value
+        value.to(Double(target)) {
+            live[key] = nil
+            done?()
+        }
+    }
+
+    /// Fades a view; appearing and vanishing give no bounce.
+    static func alpha(_ view: NSView, to target: CGFloat, done: (() -> Void)? = nil) {
+        value(view, "alpha", from: view.alphaValue, to: target, law: Tuning.search, apply: {
+            view.alphaValue = min(max($0, 0), 1)
+        }, done: done)
+    }
+
+    static func origin(_ view: NSView, to point: NSPoint, done: (() -> Void)? = nil) {
+        let law = PointSpring(spring: Tuning.slight)
+        var left = 2
+        let landed = {
+            left -= 1
+            if left == 0 { done?() }
+        }
+        value(view, "x", from: view.frame.minX, to: point.x, law: law, apply: {
+            view.setFrameOrigin(NSPoint(x: $0, y: view.frame.minY))
+        }, done: landed)
+        value(view, "y", from: view.frame.minY, to: point.y, law: law, apply: {
+            view.setFrameOrigin(NSPoint(x: view.frame.minX, y: $0))
+        }, done: landed)
+    }
+}

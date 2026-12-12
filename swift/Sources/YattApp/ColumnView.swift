@@ -427,18 +427,34 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// A view of its own under the text: what the text view draws itself is
     /// clipped to its text container, which cut the fill's sides.
-    private lazy var highlight = RowHighlight()
+    private var highlight: RowHighlight?
 
     private func showCommandHover() {
         guard let hover = commandHover, let area = rowArea(hover.row) else {
-            highlight.removeFromSuperview()
+            dismissHighlight()
             return
         }
-        highlight.frame = area
-        highlight.pressed = hover.pressed
-        if highlight.superview !== self {
-            addSubview(highlight, positioned: .below, relativeTo: nil)
+        // Another task: the old fill fades where it was, a new one fades in.
+        if highlight?.row != hover.row {
+            dismissHighlight()
+            let fresh = RowHighlight(frame: area)
+            fresh.row = hover.row
+            fresh.alphaValue = 0
+            addSubview(fresh, positioned: .below, relativeTo: nil)
+            highlight = fresh
         }
+        guard let highlight else { return }
+        highlight.frame = area
+        Glide.alpha(highlight, to: 1)
+        Glide.value(
+            highlight, "press", from: highlight.pressure, to: hover.pressed ? 1 : 0, law: Tuning.search
+        ) { highlight.pressure = $0 }
+    }
+
+    private func dismissHighlight() {
+        guard let old = highlight else { return }
+        highlight = nil
+        Glide.alpha(old, to: 0) { old.removeFromSuperview() }
     }
 
     /// A task was pulled by its checkbox or pictures: the board takes over.
@@ -2370,14 +2386,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
 /// The fill under a task while ⌘ points at it.
 private final class RowHighlight: NSView {
-    var pressed = false {
+    var row = 0
+    /// 0 hovered, 1 pressed, in between while it moves.
+    var pressure: CGFloat = 0 {
         didSet { needsDisplay = true }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(pressed ? 0.09 : 0.05).setFill()
+        NSColor.labelColor.withAlphaComponent(0.05 + 0.04 * pressure).setFill()
         TaskImages.continuous(bounds, Layout.cardRadius).fill()
     }
 }

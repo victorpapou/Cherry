@@ -201,8 +201,9 @@ final class HelpSheetTests: XCTestCase {
             board.subviews.compactMap { $0 as? NSButton }
                 .first { $0.accessibilityLabel() == "Справка" }
         )
-        // A small glass («LG») button with the plain «?».
-        XCTAssertEqual(button.bezelStyle, .glass)
+        // An ordinary large button with the plain «?».
+        XCTAssertEqual(button.bezelStyle, .rounded)
+        XCTAssertEqual(button.controlSize, .large)
         XCTAssertTrue(button.isBordered)
         let inBoard = button.convert(button.bounds, to: board)
         // Pinned to the main area's corner: the safe area respects the
