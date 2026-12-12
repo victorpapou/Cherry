@@ -92,6 +92,8 @@ final class TimerBar: NSView {
 /// 4 pt inside the island (owner 2026-12-12).
 private final class CapsuleButton: NSView {
     var run: (() -> Void)?
+    var onHover: (() -> Void)?
+    var isHovered: Bool { hovered }
     /// Extra room the zone of a narrow glyph takes, to be easy to hit.
     var reach: CGFloat = 0
     /// Where the fill and the glyph go inside the zone.
@@ -103,7 +105,7 @@ private final class CapsuleButton: NSView {
     private let fill = FillView()
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
-    private var hovered = false { didSet { paint(); partner?.paint() } }
+    private var hovered = false { didSet { paint(); partner?.paint(); onHover?() } }
     private var pressed = false { didSet { paint() } }
 
     /// Shares one fill with `other`, each rounded on its outer side only.
@@ -219,7 +221,7 @@ private final class FillView: NSView {
 /// glass, not inside it: nothing of the glass stands between them and a click.
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
-    private static let ruleRoom: CGFloat = 8
+    private static let ruleRoom: CGFloat = 5
     private let surface: NSView
     private let buttons = NSView()
     private let rule = NSBox()
@@ -232,9 +234,20 @@ private final class Capsule: NSView {
             // mouse would lose its click.
             guard items != oldValue else { return }
             oldValue.forEach { $0.removeFromSuperview() }
-            items.forEach { buttons.addSubview($0) }
+            items.forEach { item in
+                buttons.addSubview(item)
+                item.onHover = { [weak self] in self?.fadeRule() }
+            }
             needsLayout = true
         }
+    }
+
+    /// The rule gives way to a fill that comes up beside it.
+    private func fadeRule() {
+        guard let divided, let at = items.firstIndex(of: divided) else { return }
+        // The pair past the rule lights as one.
+        let near = items[at...].contains(where: \.isHovered)
+        Glide.alpha(rule, to: near ? 0 : 1, law: Tuning.drag)
     }
 
     /// The room each button's zone takes, the margins and the rule in it.
@@ -287,7 +300,7 @@ private final class Capsule: NSView {
                 width: item.width, height: bounds.height - 2 * Self.inset
             )
             if item === divided {
-                rule.frame = NSRect(x: x + zone - Self.ruleRoom / 2, y: 10, width: 1, height: bounds.height - 20)
+                rule.frame = NSRect(x: x + zone - Self.ruleRoom / 2 - 0.5, y: 10, width: 1, height: bounds.height - 20)
             }
             x += zone
         }
