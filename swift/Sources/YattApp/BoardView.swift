@@ -52,6 +52,10 @@ final class BoardView: NSView {
     private var timerState: TimerState?
     private let timerBar = TimerBar()
 
+    func setDurationsMenu(open: Bool) {
+        timerBar.menuOpen = open
+    }
+
     func updateTimerState(_ state: TimerState) {
         timerState = state
         refreshTimerBars()

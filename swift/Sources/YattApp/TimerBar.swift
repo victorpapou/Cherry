@@ -42,6 +42,7 @@ final class TimerBar: NSView {
         chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
         chevron.fixedWidth = 20
         chevron.padding.right = 2
+        chevron.lightsPartner = false
         chevron.tint = Palette.textSecondary
         tomato.fixedWidth = TimerBar.height - 6
         tomato.padding.left = 2
@@ -80,6 +81,11 @@ final class TimerBar: NSView {
         superview?.needsLayout = true
     }
 
+    /// The chevron points back while its menu is open.
+    var menuOpen = false {
+        didSet { chevron.turn(to: menuOpen ? "chevron.up" : "chevron.down", size: 9) }
+    }
+
     /// The width the content asks for.
     var fittingWidth: CGFloat { island.width }
 
@@ -111,6 +117,8 @@ private final class CapsuleButton: NSView {
     }
 
     private(set) weak var partner: CapsuleButton?
+    /// A hover here shows on the other half too.
+    var lightsPartner = true
     private let fill = FillView()
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
@@ -151,6 +159,13 @@ private final class CapsuleButton: NSView {
         needsLayout = true
     }
 
+    /// Swaps the glyph in place, one turning into the other.
+    func turn(to symbol: String, size: CGFloat) {
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: toolTip)?
+            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold)) else { return }
+        icon.setSymbolImage(image, contentTransition: .replace.downUp)
+    }
+
     private var iconWidth: CGFloat { icon.image.map { ceil($0.size.width) } ?? 0 }
     private var labelWidth: CGFloat {
         label.stringValue.isEmpty ? 0 : ceil(label.attributedStringValue.size().width) + 4
@@ -172,7 +187,7 @@ private final class CapsuleButton: NSView {
     }
 
     fileprivate func paint() {
-        let shared: CGFloat = partner?.hovered == true ? 0.06 : 0
+        let shared: CGFloat = partner.map { $0.hovered && $0.lightsPartner } == true ? 0.06 : 0
         Glide.alpha(fill, to: pressed ? 0.18 : hovered ? 0.12 : shared, law: Tuning.drag)
     }
 
@@ -220,8 +235,8 @@ private final class FillView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let outer = bounds.height / 2
-        let left = inner == .left ? 4 : outer
-        let right = inner == .right ? 4 : outer
+        let left = inner == .left ? 2 : outer
+        let right = inner == .right ? 2 : outer
         let (w, h) = (bounds.width, bounds.height)
         let path = NSBezierPath()
         path.move(to: NSPoint(x: left, y: 0))
@@ -239,7 +254,7 @@ private final class FillView: NSView {
 /// glass, not inside it: nothing of the glass stands between them and a click.
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
-    private static let ruleRoom: CGFloat = 1
+    private static let ruleRoom: CGFloat = 5
     private static let split: CGFloat = 1
     private let surface: NSView
     private let buttons = NSView()
@@ -322,7 +337,7 @@ private final class Capsule: NSView {
                 width: item.width, height: bounds.height - 2 * Self.inset
             )
             if item === divided {
-                rule.frame = NSRect(x: x + zone - Self.ruleRoom, y: 10, width: 1, height: bounds.height - 20)
+                rule.frame = NSRect(x: x + zone - Self.ruleRoom / 2 - 0.5, y: 10, width: 1, height: bounds.height - 20)
             }
             x += zone
         }

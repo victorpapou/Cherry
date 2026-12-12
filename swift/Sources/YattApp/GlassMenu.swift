@@ -71,6 +71,8 @@ final class GlassMenu {
     /// The same, shared with the shut animation's completion.
     private let openFlag = FlagBox()
     /// The anchor on screen: a click on it is its own action's, not "elsewhere".
+    /// Told when the menu opens or starts to shut.
+    var onToggle: ((Bool) -> Void)?
     private var anchorRect = NSRect.zero
     /// The trigger's centre in the glass's coordinates: what it grows from.
     private var pivot = NSPoint.zero
@@ -169,6 +171,7 @@ final class GlassMenu {
     private func setOpen(_ open: Bool) {
         guard self.open != open else { return }
         self.open = open
+        onToggle?(open)
         let motion = motionValue()
         if open {
             panel.alphaValue = 1.0

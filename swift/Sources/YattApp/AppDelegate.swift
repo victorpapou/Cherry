@@ -248,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 width: DurationPicker.width,
                 height: DurationPicker.height
             )
+            menu.onToggle = { [weak self] in self?.scene?.board.setDurationsMenu(open: $0) }
             durationsPopover = (menu, picker)
         }
         durationsPopover?.menu.toggle(anchor: scene.board.pomodoroAnchorView ?? scene.board)
