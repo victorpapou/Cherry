@@ -20,6 +20,11 @@ final class ColumnView: NSView {
     private let store: BoardStore
     private let presentation: ColumnPresentation
     private let header = NSView()
+    /// Right click on the header: rename, move, delete the column.
+    var headerMenu: NSMenu? {
+        get { header.menu }
+        set { header.menu = newValue }
+    }
     private let scrollView = ColumnScrollView()
     let editor: ColumnTextView
     /// The icon's 16 × 16 container, the same box as the checkbox. The native

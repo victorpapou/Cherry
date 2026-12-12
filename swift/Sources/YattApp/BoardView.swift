@@ -395,30 +395,21 @@ final class BoardView: NSView {
     }
 
     private func rebuildColumns() {
-        let changed = columnsContainer.spaceId != store.currentSpace
-        if changed {
+        let switched = columnsContainer.spaceId != store.currentSpace
+        if switched || columnsContainer.columns != store.columns {
+            flushPendingEdits()
             columnsContainer = ColumnsContainerView(store: store)
             columnsContainer.onTaskTap = onTaskTap
             columnsScroll.documentView = columnsContainer
             needsLayout = true
-            onSpaceSwitch?()
+            if switched { onSpaceSwitch?() }
         }
         spaceTabs.show(store.spaces, current: store.currentSpace)
     }
 
     private func askName(_ title: String, _ value: String, _ done: @escaping (String) throws -> Void) {
         guard let window else { return }
-        let alert = NSAlert()
-        alert.messageText = title
-        let field = NSTextField(string: value)
-        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Готово")
-        alert.addButton(withTitle: "Отмена")
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { response in
-            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-            guard response == .alertFirstButtonReturn, !name.isEmpty else { return }
+        NamePrompt.ask(title, value, in: window) { name in
             do { try done(name) } catch { NSSound.beep() }
         }
     }
@@ -534,6 +525,9 @@ private final class ColumnsContainerView: NSView {
     private let store: BoardStore
     private var columnViews: [ColumnView] = []
     let spaceId: String
+    let columns: [ColumnInfo]
+    private let columnMenu: ColumnMenu
+    private let addColumn = NSButton()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
     /// Tap on any task row in any column.
@@ -546,6 +540,8 @@ private final class ColumnsContainerView: NSView {
     init(store: BoardStore) {
         self.store = store
         spaceId = store.currentSpace
+        columns = store.columns
+        columnMenu = ColumnMenu(store: store)
         super.init(frame: .zero)
         for column in ColumnId.all {
             let view = ColumnView(column: column, store: store)
@@ -566,11 +562,26 @@ private final class ColumnsContainerView: NSView {
                 self?.dragTask(taskId, from: column, event: event)
             }
         }
+        columnMenu.willChange = { [weak self] in self?.flushPendingEdits() }
+        for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
+            columnViews[index].headerMenu = columnMenu.menu(for: column, at: index, of: columns.count)
+        }
+        addColumn.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новая колонка")
+        addColumn.isBordered = false
+        addColumn.contentTintColor = Palette.textSecondary
+        addColumn.toolTip = "Новая колонка"
+        addColumn.target = self
+        addColumn.action = #selector(askColumn)
+        addSubview(addColumn)
         applySnapshots(columns: ColumnId.all)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func askColumn() {
+        if let window { columnMenu.add(in: window) }
+    }
 
     func applySnapshots(columns: [ColumnId]) {
         let set = Set(columns)
@@ -608,6 +619,10 @@ private final class ColumnsContainerView: NSView {
     #endif
 
     func layoutColumns(width: CGFloat, height: CGFloat) {
+        addColumn.frame = NSRect(
+            x: CGFloat(columnViews.count) * width - 64,
+            y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
+        )
         for (index, view) in columnViews.enumerated() {
             let frame = CGRect(
                 x: CGFloat(index) * width,

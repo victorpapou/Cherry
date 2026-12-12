@@ -104,6 +104,40 @@ final class BoardStore {
         onSpaceChange?()
     }
 
+    var columns: [ColumnInfo] {
+        spaces.first { $0.id == currentSpace }?.columns ?? []
+    }
+
+    func addColumn(name: String) throws {
+        _ = try core.addColumn(space: currentSpace, name: name, icon: "tray")
+        columnsChanged()
+    }
+
+    func updateColumn(_ id: ColumnId, name: String, icon: String) throws {
+        try core.updateColumn(column: id, name: name, icon: icon)
+        columnsChanged()
+    }
+
+    func moveColumn(_ id: ColumnId, to index: Int) throws {
+        try core.moveColumn(column: id, index: UInt32(max(index, 0)))
+        columnsChanged()
+    }
+
+    func setDoneColumn(_ id: ColumnId) throws {
+        try core.setDoneColumn(column: id)
+        columnsChanged()
+    }
+
+    func deleteColumn(_ id: ColumnId, moveTo: ColumnId?) throws {
+        try core.deleteColumn(column: id, moveTo: moveTo)
+        columnsChanged()
+    }
+
+    private func columnsChanged() {
+        openSpace(currentSpace)
+        onSpaceChange?()
+    }
+
     func snapshot(_ column: ColumnId) -> [TaskRow] {
         snapshots[column] ?? []
     }

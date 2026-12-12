@@ -1,0 +1,134 @@
+import AppKit
+import YattFFIBindings
+import YattUI
+
+/// Changing the columns of the open space: the header's right-click menu and
+/// the «+» after the last column.
+@MainActor
+final class ColumnMenu: NSObject {
+    private let store: BoardStore
+    /// Pending edits reach the core before the columns are rebuilt.
+    var willChange: (() -> Void)?
+
+    private static let icons = [
+        "tray", "hammer", "eyes", "checkmark.circle", "star", "flag",
+        "bolt", "clock", "paperplane", "lightbulb", "ladybug", "archivebox",
+    ]
+
+    init(store: BoardStore) {
+        self.store = store
+    }
+
+    func menu(for column: ColumnInfo, at index: Int, of count: Int) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(item("Переименовать…") { [weak self] window in
+            self?.ask("Название колонки", column.name, window) {
+                try self?.store.updateColumn(column.id, name: $0, icon: column.icon)
+            }
+        })
+        let icons = NSMenuItem(title: "Значок", action: nil, keyEquivalent: "")
+        icons.submenu = NSMenu()
+        for name in Self.icons {
+            let choice = item("") { [weak self] _ in
+                self?.perform { try self?.store.updateColumn(column.id, name: column.name, icon: name) }
+            }
+            choice.image = NSImage(systemSymbolName: name, accessibilityDescription: name)
+            choice.state = name == column.icon ? .on : .off
+            icons.submenu?.addItem(choice)
+        }
+        menu.addItem(icons)
+        let done = item("Сюда уходят выполненные") { [weak self] _ in
+            self?.perform { try self?.store.setDoneColumn(column.id) }
+        }
+        done.state = column.done ? .on : .off
+        menu.addItem(done)
+        menu.addItem(.separator())
+        let left = item("Сдвинуть влево") { [weak self] _ in
+            self?.perform { try self?.store.moveColumn(column.id, to: index - 1) }
+        }
+        left.isEnabled = index > 0
+        menu.addItem(left)
+        let right = item("Сдвинуть вправо") { [weak self] _ in
+            self?.perform { try self?.store.moveColumn(column.id, to: index + 1) }
+        }
+        right.isEnabled = index + 1 < count
+        menu.addItem(right)
+        menu.addItem(.separator())
+        menu.addItem(item("Добавить колонку…") { [weak self] in self?.add(in: $0) })
+        let remove = item("Удалить колонку…") { [weak self] in self?.delete(column, in: $0) }
+        remove.isEnabled = count > 1
+        menu.addItem(remove)
+        return menu
+    }
+
+    func add(in window: NSWindow) {
+        ask("Новая колонка", "", window) { [weak self] in try self?.store.addColumn(name: $0) }
+    }
+
+    private func delete(_ column: ColumnInfo, in window: NSWindow) {
+        let others = store.columns.filter { $0.id != column.id }
+        let empty = store.snapshot(column.id).isEmpty
+        let alert = NSAlert()
+        alert.messageText = "Удалить колонку «\(column.name)»?"
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
+        if !empty {
+            alert.informativeText = "Задачи из неё переедут в колонку:"
+            popup.addItems(withTitles: others.map(\.name))
+            alert.accessoryView = popup
+        }
+        alert.addButton(withTitle: "Удалить")
+        alert.addButton(withTitle: "Отмена")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            let target = empty ? nil : others[max(popup.indexOfSelectedItem, 0)].id
+            self?.perform { try self?.store.deleteColumn(column.id, moveTo: target) }
+        }
+    }
+
+    private func ask(
+        _ title: String, _ value: String, _ window: NSWindow, _ done: @escaping (String) throws -> Void
+    ) {
+        NamePrompt.ask(title, value, in: window) { [weak self] name in
+            self?.perform { try done(name) }
+        }
+    }
+
+    /// A refused change beeps (the timer's column cannot be removed yet).
+    private func perform(_ change: () throws -> Void) {
+        willChange?()
+        do { try change() } catch { NSSound.beep() }
+    }
+
+    private func item(_ title: String, _ run: @escaping (NSWindow) -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = run
+        return item
+    }
+
+    @objc private func run(_ sender: NSMenuItem) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+              let run = sender.representedObject as? (NSWindow) -> Void else { return }
+        run(window)
+    }
+}
+
+/// A one-line question in a sheet.
+@MainActor
+enum NamePrompt {
+    static func ask(_ title: String, _ value: String, in window: NSWindow, done: @escaping (String) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = title
+        let field = NSTextField(string: value)
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Готово")
+        alert.addButton(withTitle: "Отмена")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { response in
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            if response == .alertFirstButtonReturn, !name.isEmpty { done(name) }
+        }
+    }
+}
