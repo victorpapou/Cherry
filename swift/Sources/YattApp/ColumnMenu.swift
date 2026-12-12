@@ -44,9 +44,9 @@ final class ColumnMenu: NSObject {
         done.state = column.done ? .on : .off
         menu.addItem(done)
         let timer = item("Считать здесь время") { [weak self] _ in
-            self?.perform { try self?.store.setColumnTimer(column.id, on: !column.timer) }
+            self?.perform { self?.store.trackColumn(column.id) }
         }
-        timer.state = column.timer ? .on : .off
+        timer.state = store.spaces.first { $0.id == store.currentSpace }?.tracked == column.id ? .on : .off
         menu.addItem(timer)
         menu.addItem(.separator())
         let left = item("Сдвинуть влево") { [weak self] _ in
@@ -83,7 +83,7 @@ final class ColumnMenu: NSObject {
             popup.addItems(withTitles: others.map(\.name))
             alert.accessoryView = popup
         }
-        if counted, column.timer {
+        if counted {
             alert.informativeText = "Идущий здесь таймер остановится, время останется в записи. "
                 + alert.informativeText
         }

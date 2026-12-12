@@ -40,35 +40,47 @@ final class BoardView: NSView {
     /// The native «?» button at the bottom-right corner (owner request
     /// 2026-12-12): the host opens the help sheet.
     var onHelp: (() -> Void)?
-    var onPlay: ((ColumnId) -> Void)?
-    var onPomodoro: ((ColumnId) -> Void)?
+    var onPlay: (() -> Void)?
+    var onPomodoro: (() -> Void)?
     /// Tap on the pill's chevron — the durations popover (phase 4c/4d).
     var onPomodoroMenu: (() -> Void)?
 
     /// The chevron the durations menu anchors to.
     private(set) weak var pomodoroAnchorView: NSView?
     private var timerState: TimerState?
+    private let timerBar = ColumnTimerBar()
 
     func updateTimerState(_ state: TimerState) {
         timerState = state
         refreshTimerBars()
     }
 
-    /// Each column's capsule by the state and the column counted.
+    /// The capsule in the footer, by the timer's state.
     func refreshTimerBars() {
-        columnsContainer.showTimer(
-            timerState, tracked: store.spaces.first { $0.id == store.currentSpace }?.tracked
-        )
+        timerBar.show(timerState, active: true)
+        needsLayout = true
     }
 
-    private func wireTimerBars() {
-        columnsContainer.onPlay = { [weak self] in self?.onPlay?($0) }
-        columnsContainer.onPomodoro = { [weak self] in self?.onPomodoro?($0) }
-        columnsContainer.onMenu = { [weak self] anchor in
+    /// Over the columns, in the middle of the footer (owner 2026-12-12).
+    private func configureTimerBar() {
+        timerBar.onPlay = { [weak self] in self?.onPlay?() }
+        timerBar.onPomodoro = { [weak self] in self?.onPomodoro?() }
+        timerBar.onMenu = { [weak self] anchor in
             self?.pomodoroAnchorView = anchor
             self?.onPomodoroMenu?()
         }
+        addSubview(timerBar)
         refreshTimerBars()
+    }
+
+    private func layoutTimerBar() {
+        let area = columnsScroll.frame
+        let width = timerBar.fittingWidth
+        timerBar.frame = NSRect(
+            x: (area.midX - width / 2).rounded(),
+            y: area.maxY - (Layout.columnFooterHeight + ColumnTimerBar.height) / 2,
+            width: width, height: ColumnTimerBar.height
+        )
     }
 
     /// Layer fills and cgColor snapshots do not follow appearance changes.
@@ -143,7 +155,7 @@ final class BoardView: NSView {
 
         // Every keystroke of the search field narrows the board.
         searchGlass.onText = { [weak self] in self?.onSearchText?($0) }
-        wireTimerBars()
+        configureTimerBar()
     }
 
     @available(*, unavailable)
@@ -271,7 +283,6 @@ final class BoardView: NSView {
             columnsContainer.onTaskTap = onTaskTap
             columnsContainer.tabs = spaceTabs
             columnsScroll.documentView = columnsContainer
-            wireTimerBars()
             needsLayout = true
             if switched { onSpaceSwitch?() }
         }
@@ -367,6 +378,7 @@ final class BoardView: NSView {
 
     override func layout() {
         super.layout()
+        defer { layoutTimerBar() }
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 
@@ -400,17 +412,6 @@ private final class ColumnsContainerView: NSView {
     let columns: [ColumnInfo]
     private let columnMenu: ColumnMenu
     var tabs: SpaceTabs?
-    var onPlay: ((ColumnId) -> Void)?
-    var onPomodoro: ((ColumnId) -> Void)?
-    var onMenu: ((NSView) -> Void)?
-
-    func showTimer(_ state: TimerState?, tracked: ColumnId?) {
-        for view in columnViews {
-            view.timerBar?.show(state, active: view.column == tracked)
-            view.needsLayout = true
-        }
-    }
-
     private let addColumn = NSButton()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
@@ -449,16 +450,8 @@ private final class ColumnsContainerView: NSView {
         columnMenu.willChange = { [weak self] in self?.flushPendingEdits() }
         for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
             columnViews[index].headerMenu = columnMenu.menu(for: column, at: index, of: columns.count)
-            guard column.timer else { continue }
-            let bar = ColumnTimerBar()
-            bar.onPlay = { [weak self] in self?.onPlay?(column.id) }
-            bar.onPomodoro = { [weak self] in self?.onPomodoro?(column.id) }
-            bar.onMenu = { [weak self] in self?.onMenu?($0) }
-            columnViews[index].timerBar = bar
         }
-        if columns.contains(where: \.timer) {
-            columnViews.forEach { $0.footer = Layout.columnFooterHeight }
-        }
+        columnViews.forEach { $0.footer = Layout.columnFooterHeight }
         addColumn.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новая колонка")
         addColumn.isBordered = false
         addColumn.contentTintColor = Palette.textSecondary
@@ -581,7 +574,7 @@ private final class ColumnsContainerView: NSView {
                 x: x,
                 y: Layout.columnHeaderHeight,
                 width: hairline,
-                height: bounds.height - Layout.columnHeaderHeight
+                height: bounds.height - Layout.columnHeaderHeight - Layout.columnFooterHeight
             ).fill()
         }
     }

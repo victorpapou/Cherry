@@ -95,12 +95,6 @@ final class BoardStore {
         spaces = core.spaces()
     }
 
-    func setColumnTimer(_ id: ColumnId, on: Bool) throws {
-        try core.setColumnTimer(column: id, on: on)
-        columnsChanged()
-    }
-
-
     /// Where a task of `column` lands in another space.
     func destination(in space: String, from column: ColumnId) -> ColumnId? {
         let name = columns.first { $0.id == column }?.name
