@@ -40,9 +40,9 @@ final class TimerBar: NSView {
         start.set(symbol: "play.fill", title: nil, tip: "Секундомер")
         tomato.set(symbol: nil, title: SymbolName.tomato, tip: "Помидор")
         chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
-        chevron.fixedWidth = 24
+        chevron.fixedWidth = 18
         chevron.tint = Palette.textSecondary
-        tomato.fixedWidth = 36
+        tomato.fixedWidth = TimerBar.height - 8
         skip.set(symbol: "forward.end.fill", title: nil, tip: "Пропустить перерыв")
         stop.set(symbol: "stop.fill", title: nil, tip: "Стоп")
         show(nil)
@@ -215,8 +215,8 @@ private final class FillView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let outer = bounds.height / 2
-        let left = inner == .left ? 6 : outer
-        let right = inner == .right ? 6 : outer
+        let left = inner == .left ? 4 : outer
+        let right = inner == .right ? 4 : outer
         let (w, h) = (bounds.width, bounds.height)
         let path = NSBezierPath()
         path.move(to: NSPoint(x: left, y: 0))
@@ -235,7 +235,7 @@ private final class FillView: NSView {
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
-    private static let split: CGFloat = 2
+    private static let split: CGFloat = 1
     private let surface: NSView
     private let buttons = NSView()
     private let rule = NSBox()
@@ -259,8 +259,8 @@ private final class Capsule: NSView {
     /// The rule gives way to a fill that comes up beside it.
     private func fadeRule() {
         guard let divided, let at = items.firstIndex(of: divided) else { return }
-        // The pair past the rule lights as one.
-        let near = items[at...].contains(where: \.isHovered)
+        // Only the two it stands between.
+        let near = items[at...].prefix(2).contains(where: \.isHovered)
         Glide.alpha(rule, to: near ? 0 : 1, law: Tuning.drag)
     }
 
