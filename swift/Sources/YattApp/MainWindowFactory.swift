@@ -209,7 +209,8 @@ final class MainWindowFactory {
         )
         window.title = "Yatt"
         window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        // An opaque titlebar, or the system draws no scroll edge effect.
+        window.titlebarAppearsTransparent = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
         window.minSize = NSSize(width: Layout.windowMinWidth, height: Layout.windowMinHeight)
@@ -282,6 +283,15 @@ final class MainWindowFactory {
 
         split.addSplitViewItem(mainItem)
         split.addSplitViewItem(inspectorItem)
+        // The system's soft scroll edge over the page (WWDC25, session 310):
+        // a split item accessory with the soft style.
+        if #available(macOS 26.1, *) {
+            let accessory = NSSplitViewItemAccessoryViewController()
+            accessory.view = NSView()
+            accessory.view.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            accessory.preferredScrollEdgeEffectStyle = .soft
+            inspectorItem.addTopAlignedAccessoryViewController(accessory)
+        }
 
         // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
         // The system's unified bar carries the search glass at the trailing
