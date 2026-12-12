@@ -2,9 +2,9 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// The timer in the footer. The stopwatch and the pomodoro are two modes
-/// apart (owner 2026-12-12, as in v1): at rest each has its own glass
-/// capsule, while one of them goes only its capsule stays.
+/// The timer in the footer: one glass island. The stopwatch and the
+/// pomodoro are two modes apart (owner 2026-12-12, as in v1): at rest both
+/// buttons stand in it, while one mode goes only its controls stay.
 final class TimerBar: NSView {
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
@@ -14,10 +14,8 @@ final class TimerBar: NSView {
     var onMenu: ((NSView) -> Void)?
 
     static let height: CGFloat = 36
-    private static let gap: CGFloat = 8
 
-    private let stopwatch = Capsule()
-    private let pomodoro = Capsule()
+    private let island = Capsule()
 
     private let start = CapsuleButton()
     private let tomato = CapsuleButton()
@@ -29,8 +27,7 @@ final class TimerBar: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        addSubview(stopwatch)
-        addSubview(pomodoro)
+        addSubview(island)
         for (button, action) in [
             (start, #selector(tapPlay)), (tomato, #selector(tapPomodoro)), (chevron, #selector(tapMenu)),
             (clock, #selector(tapPlay)), (skip, #selector(tapSkip)), (stop, #selector(tapStop)),
@@ -38,9 +35,10 @@ final class TimerBar: NSView {
             button.target = self
             button.action = action
         }
-        start.set(symbol: "play.fill", title: "Таймер", tip: "Секундомер")
-        tomato.set(symbol: nil, title: "\(SymbolName.tomato) Помидор", tip: "Помидор")
-        chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
+        start.set(symbol: "play.fill", title: nil, tip: "Секундомер")
+        tomato.set(symbol: nil, title: SymbolName.tomato, tip: "Помидор")
+        chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 10)
+        chevron.reach = 4
         skip.set(symbol: "forward.end.fill", title: nil, tip: "Пропустить перерыв")
         stop.set(symbol: "stop.fill", title: nil, tip: "Стоп")
         show(nil)
@@ -61,32 +59,23 @@ final class TimerBar: NSView {
                 symbol: state.isRunning ? "pause.fill" : "play.fill", title: mark + time,
                 tip: state.isRunning ? "Пауза" : "Продолжить"
             )
-            stopwatch.items = [clock] + (onBreak ? [skip] : []) + [stop] + (isPomodoro ? [chevron] : [])
-            pomodoro.items = []
+            island.divided = nil
+            island.items = [clock] + (onBreak ? [skip] : []) + [stop] + (isPomodoro ? [chevron] : [])
         } else {
-            stopwatch.items = [start]
-            pomodoro.items = [tomato, chevron]
+            island.divided = start
+            island.items = [start, tomato, chevron]
         }
         needsLayout = true
         superview?.needsLayout = true
     }
 
     /// The width the content asks for.
-    var fittingWidth: CGFloat {
-        let widths = [stopwatch.width, pomodoro.width].filter { $0 > 0 }
-        return widths.reduce(0, +) + Self.gap * CGFloat(widths.count - 1)
-    }
+    var fittingWidth: CGFloat { island.width }
 
     override func layout() {
         super.layout()
-        var x = (bounds.width - fittingWidth) / 2
-        for capsule in [stopwatch, pomodoro] {
-            capsule.isHidden = capsule.items.isEmpty
-            guard !capsule.isHidden else { continue }
-            capsule.frame = NSRect(x: x, y: 0, width: capsule.width, height: bounds.height)
-            capsule.needsLayout = true
-            x += capsule.width + Self.gap
-        }
+        island.frame = bounds
+        island.needsLayout = true
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -99,6 +88,10 @@ final class TimerBar: NSView {
 }
 
 private final class CapsuleButton: NSButton {
+    private var iconOnly = false
+    /// Extra room the zone of a narrow glyph takes, to be easy to hit.
+    var reach: CGFloat = 0
+
     convenience init() {
         self.init(title: "", target: nil, action: nil)
         isBordered = false
@@ -111,6 +104,7 @@ private final class CapsuleButton: NSButton {
             NSImage(systemSymbolName: $0, accessibilityDescription: tip)?
                 .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
         }
+        iconOnly = symbol != nil && title == nil
         imagePosition = title == nil ? .imageOnly : (image == nil ? .noImage : .imageLeading)
         attributedTitle = NSAttributedString(
             string: title.map { (image == nil ? "" : " ") + $0 } ?? "",
@@ -124,7 +118,7 @@ private final class CapsuleButton: NSButton {
     }
 
     var width: CGFloat {
-        imagePosition == .imageOnly ? 28 : ceil(fittingSize.width) + 12
+        (iconOnly ? 30 : ceil(attributedTitle.size().width) + (image == nil ? 14 : 34)) + reach
     }
 }
 
@@ -134,16 +128,22 @@ private final class Capsule: NSView {
     private let surface: NSView
     private let content = NSView()
 
+    private let rule = NSBox()
+    /// A rule stands after this button.
+    var divided: CapsuleButton?
+    private static let ruleRoom: CGFloat = 9
+
     var items: [CapsuleButton] = [] {
         didSet {
             oldValue.filter { $0.superview === content }.forEach { $0.removeFromSuperview() }
             items.forEach { content.addSubview($0) }
+            content.addSubview(rule)
             needsLayout = true
         }
     }
 
     var width: CGFloat {
-        items.isEmpty ? 0 : items.reduce(Self.padding * 2) { $0 + $1.width }
+        items.reduce(Self.padding * 2 + (divided == nil ? 0 : Self.ruleRoom)) { $0 + $1.width }
     }
 
     override init(frame: NSRect) {
@@ -161,6 +161,7 @@ private final class Capsule: NSView {
             surface = effect
         }
         super.init(frame: frame)
+        rule.boxType = .separator
         addSubview(surface)
     }
 
@@ -171,10 +172,18 @@ private final class Capsule: NSView {
         super.layout()
         surface.frame = bounds
         content.frame = bounds
+        rule.isHidden = divided == nil
         var x = Self.padding
-        for item in items {
-            item.frame = NSRect(x: x, y: 0, width: item.width, height: bounds.height)
+        for (index, item) in items.enumerated() {
+            // The end buttons take the padding too: the zone runs to the edge.
+            let left = index == 0 ? Self.padding : 0
+            let right = index == items.count - 1 ? Self.padding : 0
+            item.frame = NSRect(x: x - left, y: 0, width: item.width + left + right, height: bounds.height)
             x += item.width
+            if item === divided {
+                rule.frame = NSRect(x: x + 4, y: 10, width: 1, height: bounds.height - 20)
+                x += Self.ruleRoom
+            }
         }
     }
 }
