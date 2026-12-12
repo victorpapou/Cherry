@@ -194,32 +194,16 @@ final class HelpSheetTests: XCTestCase {
 
     // MARK: - The button and the sheet
 
-    func test_the_board_hosts_the_native_help_button() throws {
+    func test_help_stands_in_the_toolbar_beside_the_search() throws {
         let scene = makeScene(collapsed: false)
-        let board = scene.board
-        let button = try XCTUnwrap(
-            board.subviews.compactMap { $0 as? NSButton }
-                .first { $0.accessibilityLabel() == "Справка" }
-        )
-        // An ordinary large button with the plain «?».
-        XCTAssertEqual(button.bezelStyle, .helpButton)
-        XCTAssertEqual(button.controlSize, .large)
-        XCTAssertTrue(button.isBordered)
-        let inBoard = button.convert(button.bounds, to: board)
-        // Pinned to the main area's corner: the safe area respects the
-        // open pane (window width − pane − inset).
-        XCTAssertEqual(
-            inBoard.maxX,
-            board.bounds.width - board.safeAreaInsets.right - Layout.helpButtonInset,
-            accuracy: 4
-        )
-        XCTAssertEqual(
-            inBoard.maxY,
-            board.bounds.height - Layout.helpButtonInset,
-            accuracy: 4
-        )
+        XCTAssertTrue(scene.board.subviews.compactMap { $0 as? NSButton }
+            .allSatisfy { $0.accessibilityLabel() != "Справка" })
+        let toolbar = try XCTUnwrap(scene.window.toolbar)
+        let allowed = try XCTUnwrap(toolbar.delegate?.toolbarDefaultItemIdentifiers?(toolbar))
+            .map(\.rawValue)
+        XCTAssertEqual(allowed.suffix(2), ["yatt.search", "yatt.help"])
         // The factory wires the button to the sheet.
-        XCTAssertNotNil(board.onHelp)
+        XCTAssertNotNil(scene.board.onHelp)
     }
 
     func test_the_sheet_presents_over_a_window_and_ends() throws {

@@ -277,8 +277,8 @@ private final class FillView: NSView {
     }
 }
 
-/// One glass island holding buttons side by side. The buttons lie over the
-/// glass, not inside it: nothing of the glass stands between them and a click.
+/// One glass island holding buttons side by side, the buttons inside the
+/// glass so that it answers their press.
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
@@ -328,7 +328,9 @@ private final class Capsule: NSView {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = TimerBar.height / 2
-            glass.contentView = NSView()
+            // It gives under the press as the glass buttons do, which takes
+            // the buttons standing inside it.
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             surface = glass
         } else {
             let effect = NSVisualEffectView()
@@ -342,7 +344,11 @@ private final class Capsule: NSView {
         rule.boxType = .separator
         buttons.wantsLayer = true
         addSubview(surface)
-        addSubview(buttons)
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.contentView = buttons
+        } else {
+            addSubview(buttons)
+        }
         buttons.addSubview(rule)
     }
 

@@ -323,6 +323,23 @@ final class MainWindowFactory {
             ],
             style: .glass
         )
+        let help = GlassButton(
+            frame: .zero,
+            glyphs: [
+                .init(
+                    content: .symbol("questionmark"),
+                    size: Typography.toolbarPaneIconSize,
+                    color: Palette.headerGlyph,
+                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
+                ),
+            ],
+            style: .glass
+        )
+        help.setAccessibilityElement(true)
+        help.setAccessibilityRole(.button)
+        help.setAccessibilityLabel("Справка")
+        help.toolTip = "Справка"
+        help.setAction { [weak board] in board?.onHelp?() }
         paneToggle.setAction { [weak split] in split?.toggleInspector(nil) }
         // While the pane is open the close button closes it; when shut, the
         // whole section hides (the menu's ⌘⌥I brings the pane back).
@@ -331,6 +348,7 @@ final class MainWindowFactory {
         let delegate = BoardToolbarDelegate(
             spaces: board.spaceTabs,
             searchHost: board.searchGlass.host,
+            help: help,
             paneToggle: paneToggle,
             paneClose: paneClose
         )
@@ -409,7 +427,9 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
-    init(spaces: NSView, searchHost: NSView, paneToggle: GlassButton, paneClose: GlassButton) {
+    private static let helpID = NSToolbarItem.Identifier("yatt.help")
+
+    init(spaces: NSView, searchHost: NSView, help: GlassButton, paneToggle: GlassButton, paneClose: GlassButton) {
         super.init()
 
         // The mock's 8 pt insets: the toolbar adds its own ~4 pt inset at the
@@ -431,6 +451,10 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
             )
         )
         let paneSize = NSSize(width: Layout.titlebarItemSize, height: Layout.titlebarItemSize)
+        items[Self.helpID] = Self.plain(
+            Self.helpID,
+            view: Self.hosted(help, size: paneSize)
+        )
         items[Self.paneToggleID] = Self.plain(
             Self.paneToggleID,
             view: Self.hosted(
@@ -461,7 +485,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
         // main area (v1's order).
-        [Self.spacesID, .flexibleSpace, Self.searchID]
+        [Self.spacesID, .flexibleSpace, Self.searchID, Self.helpID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

@@ -625,6 +625,7 @@ private final class BadgeView: NSView {
         glint.endPoint = CGPoint(x: 1, y: 0.65)
         glint.colors = [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.18), CGColor(gray: 1, alpha: 0)]
         glint.frame = CGRect(x: -clip.bounds.width, y: 0, width: clip.bounds.width, height: clip.bounds.height)
+        glint.compositingFilter = "plusL"
         clip.addSublayer(glint)
         layer.addSublayer(clip)
         CATransaction.begin()

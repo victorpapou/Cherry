@@ -28,17 +28,12 @@ final class BoardView: NSView {
     /// Hosted by the window's native toolbar (`yatt.search` item).
     let searchGlass = SearchGlass()
 
-    /// The native help button (owner request 2026-12-12): a plain, borderless
-    /// round «?» — no bezel, no glass (owner feedback on the first try).
-    private let helpButton = NSButton(image: NSImage(), target: nil, action: nil)
-
     /// Tap on any task row — the host opens the inspector (phase-1 fixture).
     var onTaskTap: ((String) -> Void)? {
         didSet { columnsContainer.onTaskTap = onTaskTap }
     }
     var onSearchText: ((String) -> Void)?
-    /// The native «?» button at the bottom-right corner (owner request
-    /// 2026-12-12): the host opens the help sheet.
+    /// «?», in the toolbar beside the search: the host opens the help sheet.
     var onHelp: (() -> Void)?
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
@@ -154,7 +149,6 @@ final class BoardView: NSView {
         configureToolbarViews()
         configureSpaceTabs()
         configureColumns()
-        configureHelpButton()
 
         store.onChange = { [weak self] changed in
             self?.applySnapshots(columns: changed)
@@ -363,36 +357,6 @@ final class BoardView: NSView {
             // the interactive columns keep the safe (main) area.
             columnsScroll.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
         ])
-    }
-
-    /// The system's large round «?» button at the bottom-right corner (owner
-    /// 2026-12-12: no Liquid Glass).
-    private func configureHelpButton() {
-        // The system's round «?» button.
-        helpButton.bezelStyle = .helpButton
-        helpButton.controlSize = .large
-        helpButton.title = ""
-        helpButton.setAccessibilityLabel("Справка")
-        helpButton.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(helpButton)
-
-        NSLayoutConstraint.activate([
-            helpButton.trailingAnchor.constraint(
-                equalTo: safeAreaLayoutGuide.trailingAnchor,
-                constant: -Layout.helpButtonInset
-            ),
-        ])
-        // On the footer's centre line, beside the timer.
-        helpButton.centerYAnchor.constraint(
-            equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Layout.columnFooterHeight / 2
-        ).isActive = true
-
-        helpButton.target = self
-        helpButton.action = #selector(helpTapped)
-    }
-
-    @objc private func helpTapped() {
-        onHelp?()
     }
 
     // MARK: - Layout
