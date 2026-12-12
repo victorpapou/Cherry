@@ -586,7 +586,7 @@ private final class HoverFill: NSView {
 }
 
 /// The dropdown's rows: an icon, a title, a fill under the mouse.
-private final class TabMenu: NSView {
+final class TabMenu: NSView {
     struct Row {
         enum Role { case plain, destructive }
         let symbol: String
@@ -617,15 +617,18 @@ private final class TabMenu: NSView {
         }
         // The palette stands over the rows, and stays open while one tries.
         let count = UInt8(SpacePalette.count)
-        let step = (size.width - 2 * Self.inset - 8) / CGFloat(count)
+        // As wide as the tab's «⋯» button, on the column the icons stand in.
+        let side: CGFloat = 22
+        let left = Self.inset + TabMenuRow.lead
+        let step = (size.width - 2 * left - side) / CGFloat(count - 1)
         for number in 0..<count {
             let swatch = Swatch(number) { [weak self] in
                 self?.swatches.forEach { $0.chosen = $0.number == number }
                 pick(number)
             }
             swatch.frame = NSRect(
-                x: Self.inset + 4 + CGFloat(number) * step, y: Self.inset + (Self.row - step) / 2,
-                width: step, height: step
+                x: left + CGFloat(number) * step, y: Self.inset + (Self.row - side) / 2,
+                width: side, height: side
             )
             swatch.chosen = number == color
             swatches.append(swatch)
@@ -671,11 +674,11 @@ private final class Swatch: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let dot = bounds.insetBy(dx: (bounds.width - 16) / 2, dy: (bounds.height - 16) / 2)
+        // The ring stays inside the 22, so every circle takes the same room.
         (SpacePalette.color(number) ?? .systemGray).setFill()
-        NSBezierPath(ovalIn: dot).fill()
+        NSBezierPath(ovalIn: chosen ? bounds.insetBy(dx: 3.5, dy: 3.5) : bounds).fill()
         guard chosen else { return }
-        let ring = NSBezierPath(ovalIn: dot.insetBy(dx: -3, dy: -3))
+        let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))
         ring.lineWidth = 1.5
         Palette.textPrimary.setStroke()
         ring.stroke()
@@ -694,6 +697,8 @@ private final class Swatch: NSView {
 }
 
 private final class TabMenuRow: NSView {
+    /// Where the icon's 22 slot (20 and 1 around) starts in the row.
+    static let lead: CGFloat = 6
     private let fill = HoverFill(alpha: 0.1)
     private let action: () -> Void
 
@@ -704,14 +709,15 @@ private final class TabMenuRow: NSView {
         fill.frame = bounds
         fill.radius = GlassMenu.radius - 6
         addSubview(fill)
-        let icon = NSImageView(frame: NSRect(x: 8, y: 7, width: 16, height: 16))
+        let icon = NSImageView(frame: NSRect(x: Self.lead + 1, y: 5, width: 20, height: 20))
+        icon.imageScaling = .scaleProportionallyUpOrDown
         icon.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
         icon.contentTintColor = color
         addSubview(icon)
         let title = NSTextField(labelWithString: row.title)
         title.font = .systemFont(ofSize: 13)
         title.textColor = color
-        title.frame = NSRect(x: 32, y: 6, width: 132, height: 17)
+        title.frame = NSRect(x: Self.lead + 28, y: 6, width: 130, height: 17)
         addSubview(title)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
