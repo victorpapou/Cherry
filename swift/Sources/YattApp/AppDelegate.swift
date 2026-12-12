@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             scene?.showInspector()
         }
         self.scene = scene
+        scene.board.onSpaceSwitch = { [weak self] in
+            self?.paneTaskId = nil
+            self?.refreshPane()
+        }
         scene.pane.onEscape = { [weak self] in
             if let id = self?.paneTaskId { self?.focusTask(id) }
         }

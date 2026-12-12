@@ -17,15 +17,11 @@ import YattUI
 final class BoardView: NSView {
     private let store: BoardStore
     private let columnsScroll = NSScrollView()
-    private let columnsContainer: ColumnsContainerView
+    private var columnsContainer: ColumnsContainerView
+    private let spaceTabs = SpaceTabs()
+    /// Another space is open; the host closes what belonged to the last one.
+    var onSpaceSwitch: (() -> Void)?
 
-    private let appTitle = designLabel(
-        Strings.appTitle,
-        size: Typography.appTitleSize,
-        lineHeight: Typography.appTitleLineHeight,
-        weight: Typography.appTitleWeight,
-        color: Palette.textTitle
-    )
     private let playButton = GlassButton(
         frame: .zero,
         glyphs: [
@@ -340,12 +336,7 @@ final class BoardView: NSView {
     }
 
     private func configureHeaderRow() {
-        appTitle.translatesAutoresizingMaskIntoConstraints = false
-        appTitle.maximumNumberOfLines = 1
-        appTitle.lineBreakMode = .byClipping
-        // The header must not run under the inspector when the main area gets
-        // narrow: the title truncates, the buttons keep their size.
-        appTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        configureSpaceTabs()
 
         playButton.translatesAutoresizingMaskIntoConstraints = false
         playButton.widthAnchor.constraint(equalToConstant: Layout.playWidth).isActive = true
@@ -358,10 +349,10 @@ final class BoardView: NSView {
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = Layout.buttonGap
-        headerRow.addArrangedSubview(appTitle)
+        headerRow.addArrangedSubview(spaceTabs)
         headerRow.addArrangedSubview(playButton)
         headerRow.addArrangedSubview(pomodoroButton)
-        headerRow.setCustomSpacing(Layout.titleGap, after: appTitle)
+        headerRow.setCustomSpacing(Layout.titleGap, after: spaceTabs)
         headerRow.translatesAutoresizingMaskIntoConstraints = false
         addSubview(headerRow)
 
@@ -379,6 +370,80 @@ final class BoardView: NSView {
                 constant: -Layout.titleLeft
             ),
         ])
+    }
+
+    // MARK: - Spaces
+
+    private func configureSpaceTabs() {
+        spaceTabs.translatesAutoresizingMaskIntoConstraints = false
+        spaceTabs.onSelect = { [weak self] id in self?.selectSpace(id) }
+        spaceTabs.onAdd = { [weak self] in
+            self?.askName("Новый спейс", "") { try self?.store.createSpace(name: $0) }
+        }
+        spaceTabs.onRename = { [weak self] id in
+            guard let self, let space = store.spaces.first(where: { $0.id == id }) else { return }
+            askName("Название спейса", space.name) { try self.store.renameSpace(id, name: $0) }
+        }
+        spaceTabs.onDelete = { [weak self] id in self?.deleteSpace(id) }
+        spaceTabs.show(store.spaces, current: store.currentSpace)
+        store.onSpaceChange = { [weak self] in self?.rebuildColumns() }
+    }
+
+    func selectSpace(_ id: String) {
+        flushPendingEdits()
+        store.selectSpace(id)
+    }
+
+    private func rebuildColumns() {
+        let changed = columnsContainer.spaceId != store.currentSpace
+        if changed {
+            columnsContainer = ColumnsContainerView(store: store)
+            columnsContainer.onTaskTap = onTaskTap
+            columnsScroll.documentView = columnsContainer
+            needsLayout = true
+            onSpaceSwitch?()
+        }
+        spaceTabs.show(store.spaces, current: store.currentSpace)
+    }
+
+    private func askName(_ title: String, _ value: String, _ done: @escaping (String) throws -> Void) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        let field = NSTextField(string: value)
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Готово")
+        alert.addButton(withTitle: "Отмена")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { response in
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard response == .alertFirstButtonReturn, !name.isEmpty else { return }
+            do { try done(name) } catch { NSSound.beep() }
+        }
+    }
+
+    private func deleteSpace(_ id: String) {
+        guard let window else { return }
+        do {
+            try store.deleteSpace(id)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "В спейсе есть задачи"
+            alert.informativeText = "Удалить можно только пустой спейс. Перенесите или удалите задачи."
+            alert.beginSheetModal(for: window)
+        }
+    }
+
+    /// ⌘1…⌘9 open the space at that place.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let number = event.charactersIgnoringModifiers.flatMap(Int.init),
+           number >= 1, number <= store.spaces.count {
+            selectSpace(store.spaces[number - 1].id)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     private func configureColumns() {
@@ -468,6 +533,7 @@ final class BoardView: NSView {
 private final class ColumnsContainerView: NSView {
     private let store: BoardStore
     private var columnViews: [ColumnView] = []
+    let spaceId: String
     private var drag: TaskDrag?
     private let slide = TaskSlide()
     /// Tap on any task row in any column.
@@ -479,6 +545,7 @@ private final class ColumnsContainerView: NSView {
 
     init(store: BoardStore) {
         self.store = store
+        spaceId = store.currentSpace
         super.init(frame: .zero)
         for column in ColumnId.all {
             let view = ColumnView(column: column, store: store)

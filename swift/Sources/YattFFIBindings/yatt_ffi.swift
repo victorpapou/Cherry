@@ -618,6 +618,8 @@ fileprivate struct FfiConverterString: FfiConverter {
  */
 public protocol CoreProtocol: AnyObject, Sendable {
     
+    func addColumn(space: String, name: String, icon: String) throws  -> ColumnId
+    
     /**
      * Whether the shared history stack has something to redo.
      */
@@ -630,14 +632,26 @@ public protocol CoreProtocol: AnyObject, Sendable {
     
     func children(id: String)  -> [TaskRow]
     
+    func createSpace(name: String) throws  -> String
+    
+    func deleteColumn(column: ColumnId, moveTo: ColumnId?) throws 
+    
+    func deleteSpace(space: String) throws 
+    
     func dispatch(cmd: Command) throws  -> UInt64
     
     func flush() throws 
+    
+    func moveColumn(column: ColumnId, index: UInt32) throws 
     
     /**
      * The blocks of the task's page.
      */
     func page(id: String)  -> [PageBlock]
+    
+    func renameSpace(space: String, name: String) throws 
+    
+    func setDoneColumn(column: ColumnId) throws 
     
     func settings()  -> Settings
     
@@ -674,6 +688,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
      * A snapshot of the timer at the current clock.
      */
     func timerSnapshot()  -> TimerState
+    
+    func updateColumn(column: ColumnId, name: String, icon: String) throws 
     
 }
 /**
@@ -744,6 +760,18 @@ public static func `open`(dataDir: String, listener: CoreListener)throws  -> Cor
     
 
     
+open func addColumn(space: String, name: String, icon: String)throws  -> ColumnId  {
+    return try  FfiConverterTypeColumnId_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_add_column(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(space),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(icon),uniffiCallStatus
+    )
+})
+}
+    
     /**
      * Whether the shared history stack has something to redo.
      */
@@ -778,6 +806,35 @@ open func children(id: String) -> [TaskRow]  {
 })
 }
     
+open func createSpace(name: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_create_space(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+    
+open func deleteColumn(column: ColumnId, moveTo: ColumnId?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_delete_column(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeColumnId_lower(column),
+        FfiConverterOptionTypeColumnId.lower(moveTo),uniffiCallStatus
+    )
+}
+}
+    
+open func deleteSpace(space: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_delete_space(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(space),uniffiCallStatus
+    )
+}
+}
+    
 open func dispatch(cmd: Command)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -796,6 +853,16 @@ open func flush()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift)
 }
 }
     
+open func moveColumn(column: ColumnId, index: UInt32)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_move_column(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeColumnId_lower(column),
+        FfiConverterUInt32.lower(index),uniffiCallStatus
+    )
+}
+}
+    
     /**
      * The blocks of the task's page.
      */
@@ -807,6 +874,25 @@ open func page(id: String) -> [PageBlock]  {
         FfiConverterString.lower(id),uniffiCallStatus
     )
 })
+}
+    
+open func renameSpace(space: String, name: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_rename_space(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(space),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+}
+}
+    
+open func setDoneColumn(column: ColumnId)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_set_done_column(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeColumnId_lower(column),uniffiCallStatus
+    )
+}
 }
     
 open func settings() -> Settings  {
@@ -910,6 +996,17 @@ open func timerSnapshot() -> TimerState  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+open func updateColumn(column: ColumnId, name: String, icon: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_update_column(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeColumnId_lower(column),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(icon),uniffiCallStatus
+    )
+}
 }
     
 
@@ -2494,6 +2591,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeColumnId: FfiConverterRustBuffer {
+    typealias SwiftType = ColumnId?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeColumnId.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeColumnId.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -2706,6 +2827,9 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_yatt_ffi_checksum_method_core_add_column() != 21030) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_yatt_ffi_checksum_method_core_can_redo() != 65360) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2715,13 +2839,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_yatt_ffi_checksum_method_core_children() != 26400) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_yatt_ffi_checksum_method_core_create_space() != 44264) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_delete_column() != 13497) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_delete_space() != 25605) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_yatt_ffi_checksum_method_core_dispatch() != 38968) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_flush() != 34401) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_yatt_ffi_checksum_method_core_move_column() != 39672) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_yatt_ffi_checksum_method_core_page() != 19275) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_rename_space() != 9568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_set_done_column() != 26131) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_settings() != 43589) {
@@ -2749,6 +2891,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_timer_snapshot() != 51154) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_update_column() != 10686) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_corelistener_columns_changed() != 46485) {

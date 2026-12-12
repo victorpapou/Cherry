@@ -253,6 +253,10 @@ enum Glide {
         }
     }
 
+    static func isMoving(_ view: NSView) -> Bool {
+        live[Key(owner: ObjectIdentifier(view), name: "x")] != nil
+    }
+
     /// Fades a view; appearing and vanishing give no bounce.
     static func alpha(
         _ view: NSView, to target: CGFloat, law: Spring = Tuning.search, done: (() -> Void)? = nil

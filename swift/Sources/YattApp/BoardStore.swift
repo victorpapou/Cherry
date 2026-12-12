@@ -54,8 +54,54 @@ final class BoardStore {
     init(core: Core, listener: CoreListenerBridge? = nil) {
         self.core = core
         self.listener = listener
-        ColumnId.show(core.spaces().first?.columns ?? [])
+        openSpace(UserDefaults.standard.string(forKey: Self.spaceKey))
+    }
+
+    // MARK: - Spaces
+
+    private static let spaceKey = "space"
+    private(set) var spaces: [SpaceInfo] = []
+    private(set) var currentSpace = ""
+    /// Another space is open: the board draws its columns.
+    var onSpaceChange: (() -> Void)?
+
+    /// Shows the columns of `id`, or of the first space if there is no such.
+    private func openSpace(_ id: String?) {
+        spaces = core.spaces()
+        let space = spaces.first { $0.id == id } ?? spaces.first
+        currentSpace = space?.id ?? ""
+        ColumnId.show(space?.columns ?? [])
+        snapshots = [:]
         reload(columns: ColumnId.all)
+    }
+
+    func selectSpace(_ id: String) {
+        guard id != currentSpace, spaces.contains(where: { $0.id == id }) else { return }
+        UserDefaults.standard.set(id, forKey: Self.spaceKey)
+        openSpace(id)
+        onSpaceChange?()
+    }
+
+    func createSpace(name: String) throws {
+        selectSpace(try adding { try core.createSpace(name: name) })
+    }
+
+    private func adding(_ create: () throws -> String) rethrows -> String {
+        let id = try create()
+        spaces = core.spaces()
+        return id
+    }
+
+    func renameSpace(_ id: String, name: String) throws {
+        try core.renameSpace(space: id, name: name)
+        spaces = core.spaces()
+        onSpaceChange?()
+    }
+
+    func deleteSpace(_ id: String) throws {
+        try core.deleteSpace(space: id)
+        openSpace(currentSpace)
+        onSpaceChange?()
     }
 
     func snapshot(_ column: ColumnId) -> [TaskRow] {
