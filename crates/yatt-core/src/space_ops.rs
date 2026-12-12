@@ -46,6 +46,20 @@ impl Board {
         {
             return Err(CoreError::InvalidCommand);
         }
+        // Its timer goes with it.
+        if self.viewed == id {
+            self.viewed = spaces::MAIN_SPACE.into();
+        }
+        if self.timer_space == id {
+            let now = self.now();
+            let fx = self.timer.stop(now);
+            self.apply_timer_fx(fx, None)?;
+            let next = spaces.spaces.iter().find(|s| s.id != id).map(|s| s.id.clone());
+            if let Some(next) = next {
+                self.load_timer(&next)?;
+                self.viewed = next;
+            }
+        }
         spaces.spaces.retain(|s| s.id != id);
         self.apply_spaces(spaces)
     }

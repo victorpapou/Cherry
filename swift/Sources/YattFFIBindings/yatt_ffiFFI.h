@@ -327,6 +327,11 @@ uint64_t uniffi_yatt_ffi_fn_method_core_dispatch(uint64_t ptr, RustBuffer cmd, R
 void uniffi_yatt_ffi_fn_method_core_flush(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_LOADED_TIMER_STATE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_LOADED_TIMER_STATE
+RustBuffer uniffi_yatt_ffi_fn_method_core_loaded_timer_state(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_MOVE_COLUMN
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_MOVE_COLUMN
 void uniffi_yatt_ffi_fn_method_core_move_column(uint64_t ptr, RustBuffer column, uint32_t index, RustCallStatus *_Nonnull out_status
@@ -340,6 +345,11 @@ RustBuffer uniffi_yatt_ffi_fn_method_core_page(uint64_t ptr, RustBuffer id, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_RENAME_SPACE
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_RENAME_SPACE
 void uniffi_yatt_ffi_fn_method_core_rename_space(uint64_t ptr, RustBuffer space, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_RUNNING_SPACE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_RUNNING_SPACE
+RustBuffer uniffi_yatt_ffi_fn_method_core_running_space(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_DONE_COLUMN
@@ -395,6 +405,11 @@ RustBuffer uniffi_yatt_ffi_fn_method_core_timer_snapshot(uint64_t ptr, RustCallS
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_UPDATE_COLUMN
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_UPDATE_COLUMN
 void uniffi_yatt_ffi_fn_method_core_update_column(uint64_t ptr, RustBuffer column, RustBuffer name, RustBuffer icon, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_VIEW_SPACE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_VIEW_SPACE
+void uniffi_yatt_ffi_fn_method_core_view_space(uint64_t ptr, RustBuffer space, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_CLONE_CORELISTENER
@@ -736,6 +751,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_flush(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_LOADED_TIMER_STATE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_LOADED_TIMER_STATE
+uint16_t uniffi_yatt_ffi_checksum_method_core_loaded_timer_state(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_MOVE_COLUMN
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_MOVE_COLUMN
 uint16_t uniffi_yatt_ffi_checksum_method_core_move_column(void
@@ -751,6 +772,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_page(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_RENAME_SPACE
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_RENAME_SPACE
 uint16_t uniffi_yatt_ffi_checksum_method_core_rename_space(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_RUNNING_SPACE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_RUNNING_SPACE
+uint16_t uniffi_yatt_ffi_checksum_method_core_running_space(void
     
 );
 #endif
@@ -817,6 +844,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_timer_snapshot(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_UPDATE_COLUMN
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_UPDATE_COLUMN
 uint16_t uniffi_yatt_ffi_checksum_method_core_update_column(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_VIEW_SPACE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_VIEW_SPACE
+uint16_t uniffi_yatt_ffi_checksum_method_core_view_space(void
     
 );
 #endif

@@ -18,6 +18,7 @@ final class TimerEngine {
     private var tickTimer: Timer?
     private var activity: NSObjectProtocol?
     private var lastKey: TimerLookKey?
+    private var lastLoadedKey: TimerLookKey?
     private(set) var lastState: TimerState?
 
     /// Fired only when minute/phase/state changed (or with `refresh(force: true)`).
@@ -76,7 +77,7 @@ final class TimerEngine {
     /// The snapshot as of now, regardless of the change key (the status
     /// menu's exact time uses it while it is open).
     func readState() -> TimerState {
-        core.timerSnapshot()
+        core.loadedTimerState()
     }
 
     /// Re-reads the timer snapshot and publishes it if it changed. Call
@@ -84,12 +85,17 @@ final class TimerEngine {
     func refresh(force: Bool = false) {
         let state = core.timerSnapshot()
         lastState = state
+        // The status item follows the running timer, which may belong to a
+        // space that is not open.
+        let loaded = core.loadedTimerState()
         let key = TimerLookKey(state)
-        if force || key != lastKey {
+        let loadedKey = TimerLookKey(loaded)
+        if force || key != lastKey || loadedKey != lastLoadedKey {
             lastKey = key
+            lastLoadedKey = loadedKey
             onStateChanged?(state)
         }
-        updateActivity(running: state.isRunning)
+        updateActivity(running: loaded.isRunning)
     }
 
     /// One engine step: advance the machine, then publish the state.

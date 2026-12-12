@@ -29,6 +29,7 @@ mod space_ops;
 mod spaces;
 pub use spaces::{ColumnMeta, Space};
 mod timer;
+mod timer_space;
 mod timelog;
 
 use pages::PageStore;
@@ -448,6 +449,8 @@ pub struct Board {
     docs: Docs,
     pages: PageStore,
     spaces: spaces::Spaces,
+    viewed: String,
+    timer_space: String,
     dirty: Vec<bool>,
     settings: Settings,
     /// The state machine (ported from v1). Its `settings` copy is refreshed
@@ -512,6 +515,8 @@ impl Board {
             dirty: vec![false; columns.len()],
             docs: Docs { columns },
             spaces,
+            viewed: spaces::MAIN_SPACE.into(),
+            timer_space: spaces::MAIN_SPACE.into(),
             pages: PageStore::open(data_dir).map_err(storage)?,
             root: data_dir.to_path_buf(),
             dir: columns_dir,
@@ -529,6 +534,13 @@ impl Board {
             pending_op: None,
         };
         board.migrate_images()?;
+        // The space whose timer was loaded at the last quit.
+        if let Some(space) = saved_timer_space(data_dir) {
+            if board.spaces.spaces.iter().any(|s| s.id == space) {
+                board.load_timer(&space)?;
+                board.viewed = space;
+            }
+        }
         Ok(board)
     }
 
@@ -900,13 +912,20 @@ impl Board {
             }
             Command::SetTimerSettings { settings } => {
                 let settings = Self::clamp_timer_settings(*settings);
-                self.settings.timer = settings;
+                // Each space keeps durations of its own; the main one's
+                // live in `settings.json`.
+                self.activate_viewed_timer()?;
+                if self.timer_space == spaces::MAIN_SPACE {
+                    self.settings.timer = settings;
+                }
                 self.timer.settings = settings;
+                self.save_timer_state()?;
                 self.save_settings()?;
             }
             // Turned into `InsertMedia` before this match.
             Command::AddImage { .. } => return Err(CoreError::InvalidCommand),
             Command::TimerStartPause => {
+                self.activate_viewed_timer()?;
                 let now = self.now();
                 let fx = if self.timer.is_running() {
                     self.timer.pause(now)
@@ -920,6 +939,7 @@ impl Board {
                 }
             }
             Command::TimerStopwatch => {
+                self.activate_viewed_timer()?;
                 let now = self.now();
                 let fx = if self.timer.phase == Phase::Idle {
                     self.timer.start(Mode::Stopwatch, now)
@@ -931,6 +951,7 @@ impl Board {
                 }
             }
             Command::TimerStop => {
+                self.activate_viewed_timer()?;
                 let now = self.now();
                 let fx = self.timer.stop(now);
                 if !fx.is_empty() {
@@ -938,6 +959,7 @@ impl Board {
                 }
             }
             Command::TimerSkip => {
+                self.activate_viewed_timer()?;
                 let now = self.now();
                 let fx = self.timer.skip(now);
                 if !fx.is_empty() {
@@ -1405,6 +1427,7 @@ impl Board {
             "auto_move_done": self.settings.auto_move_done,
             "working_column": self.settings.working_column.file_name(),
             "timer": self.settings.timer,
+            "timer_space": self.timer_space,
         });
         fs::write(&tmp, body.to_string()).map_err(storage)?;
         fs::rename(&tmp, &path).map_err(storage)
@@ -1470,18 +1493,22 @@ impl Board {
 
     /// A snapshot of the timer at the current clock.
     pub fn timer_snapshot(&self) -> TimerSnapshot {
+        self.snapshot_of(&self.timer)
+    }
+
+    fn snapshot_of(&self, timer: &Timer) -> TimerSnapshot {
         let now = self.now();
-        let planned = self.timer.planned_secs();
+        let planned = timer.planned_secs();
         let remaining_ms = planned
-            .map(|p| (p as i64 * 1000 - self.timer.elapsed_ms(now)).max(0));
+            .map(|p| (p as i64 * 1000 - timer.elapsed_ms(now)).max(0));
         TimerSnapshot {
-            mode: self.timer.mode,
-            phase: self.timer.phase,
-            is_running: self.timer.is_running(),
+            mode: timer.mode,
+            phase: timer.phase,
+            is_running: timer.is_running(),
             remaining_ms,
-            elapsed_ms: self.timer.elapsed_ms(now),
+            elapsed_ms: timer.elapsed_ms(now),
             planned_ms: planned.map(|p| p as i64 * 1000),
-            active_task_ids: self.timer.active_tasks.iter().cloned().collect(),
+            active_task_ids: timer.active_tasks.iter().cloned().collect(),
         }
     }
 
@@ -1497,7 +1524,9 @@ impl Board {
     /// deleted close theirs. Runs after every board change, undo and redo.
     fn sync_active(&mut self) -> Result<(), CoreError> {
         let want: HashSet<String> = self
-            .snapshot(self.settings.working_column)
+            .tracked_column()
+            .map(|column| self.snapshot(column))
+            .unwrap_or_default()
             .into_iter()
             .filter(|row| row.parent.is_none())
             .map(|row| row.task_id)
@@ -1574,7 +1603,9 @@ impl Board {
 
     /// Persist the timer state to `timer.json` (temp + rename).
     fn save_timer_state(&mut self) -> Result<(), CoreError> {
-        let path = self.root.join("timer.json");
+        let dir = self.timer_dir(&self.timer_space);
+        fs::create_dir_all(&dir).map_err(storage)?;
+        let path = dir.join("timer.json");
         let tmp = path.with_extension("json.tmp");
         let body = serde_json::to_string(&self.timer)
             .map_err(|error| CoreError::Storage(error.to_string()))?;
@@ -2066,6 +2097,12 @@ fn load_settings(path: &Path) -> Settings {
             .and_then(|t| serde_json::from_value::<TimerSettings>(t).ok())
             .unwrap_or_default(),
     }
+}
+
+fn saved_timer_space(root: &Path) -> Option<String> {
+    let bytes = fs::read(root.join("settings.json")).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(value.get("timer_space")?.as_str()?.to_owned())
 }
 
 /// Loads the persisted timer state from `timer.json`. `None` when absent.

@@ -642,6 +642,11 @@ public protocol CoreProtocol: AnyObject, Sendable {
     
     func flush() throws 
     
+    /**
+     * The loaded timer: the running one, else the open space's.
+     */
+    func loadedTimerState()  -> TimerState
+    
     func moveColumn(column: ColumnId, index: UInt32) throws 
     
     /**
@@ -650,6 +655,11 @@ public protocol CoreProtocol: AnyObject, Sendable {
     func page(id: String)  -> [PageBlock]
     
     func renameSpace(space: String, name: String) throws 
+    
+    /**
+     * The space whose timer is running, if any.
+     */
+    func runningSpace()  -> String?
     
     func setDoneColumn(column: ColumnId) throws 
     
@@ -690,6 +700,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
     func timerSnapshot()  -> TimerState
     
     func updateColumn(column: ColumnId, name: String, icon: String) throws 
+    
+    func viewSpace(space: String) throws 
     
 }
 /**
@@ -853,6 +865,18 @@ open func flush()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift)
 }
 }
     
+    /**
+     * The loaded timer: the running one, else the open space's.
+     */
+open func loadedTimerState() -> TimerState  {
+    return try!  FfiConverterTypeTimerState_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_loaded_timer_state(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func moveColumn(column: ColumnId, index: UInt32)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_yatt_ffi_fn_method_core_move_column(
@@ -884,6 +908,18 @@ open func renameSpace(space: String, name: String)throws   {try rustCallWithErro
         FfiConverterString.lower(name),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * The space whose timer is running, if any.
+     */
+open func runningSpace() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_running_space(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
 open func setDoneColumn(column: ColumnId)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1005,6 +1041,15 @@ open func updateColumn(column: ColumnId, name: String, icon: String)throws   {tr
         FfiConverterTypeColumnId_lower(column),
         FfiConverterString.lower(name),
         FfiConverterString.lower(icon),uniffiCallStatus
+    )
+}
+}
+    
+open func viewSpace(space: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_view_space(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(space),uniffiCallStatus
     )
 }
 }
@@ -2854,6 +2899,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_yatt_ffi_checksum_method_core_flush() != 34401) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_yatt_ffi_checksum_method_core_loaded_timer_state() != 19951) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_yatt_ffi_checksum_method_core_move_column() != 39672) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2861,6 +2909,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_rename_space() != 9568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_running_space() != 48637) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_set_done_column() != 26131) {
@@ -2894,6 +2945,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_update_column() != 10686) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_view_space() != 6993) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_corelistener_columns_changed() != 46485) {

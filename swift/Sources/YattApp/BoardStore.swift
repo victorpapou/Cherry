@@ -71,6 +71,7 @@ final class BoardStore {
         let space = spaces.first { $0.id == id } ?? spaces.first
         currentSpace = space?.id ?? ""
         ColumnId.show(space?.columns ?? [])
+        try? core.viewSpace(space: currentSpace)
         snapshots = [:]
         reload(columns: ColumnId.all)
     }
@@ -80,6 +81,20 @@ final class BoardStore {
         UserDefaults.standard.set(id, forKey: Self.spaceKey)
         openSpace(id)
         onSpaceChange?()
+    }
+
+    /// The column the running timer counts, by the rule of the core.
+    var trackedColumn: ColumnId {
+        let id = core.runningSpace() ?? currentSpace
+        let columns = spaces.first { $0.id == id }?.columns ?? []
+        let chosen = settings.workingColumn
+        if columns.contains(where: { $0.id == chosen }) { return chosen }
+        return (columns.dropFirst().first ?? columns.first)?.id ?? chosen
+    }
+
+    /// Opens the space whose timer runs, so that a command acts on it.
+    func showRunningSpace() {
+        if let id = core.runningSpace() { selectSpace(id) }
     }
 
     func createSpace(name: String) throws {

@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene.board.onSpaceSwitch = { [weak self] in
             self?.paneTaskId = nil
             self?.refreshPane()
+            self?.engine?.refresh(force: true)
         }
         scene.pane.onEscape = { [weak self] in
             if let id = self?.paneTaskId { self?.focusTask(id) }
@@ -89,9 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let statusBar = StatusBarTimer(engine: engine)
         self.statusBar = statusBar
         statusBar.onOpenWindow = { [weak self] in self?.showMainWindow() }
-        statusBar.onPauseResume = { [weak self] in self?.dispatchTimer(.timerStartPause) }
-        statusBar.onStop = { [weak self] in self?.dispatchTimer(.timerStop) }
-        statusBar.onSkip = { [weak self] in self?.dispatchTimer(.timerSkip) }
+        statusBar.onPauseResume = { [weak self] in self?.dispatchRunningTimer(.timerStartPause) }
+        statusBar.onStop = { [weak self] in self?.dispatchRunningTimer(.timerStop) }
+        statusBar.onSkip = { [weak self] in self?.dispatchRunningTimer(.timerSkip) }
         statusBar.onTaskTap = { [weak self] taskId in self?.focusTask(taskId) }
 
         notifications.registerCategories()
@@ -140,6 +141,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The status item's commands act on the timer it shows.
+    private func dispatchRunningTimer(_ command: Command) {
+        scene?.board.flushPendingEdits()
+        store?.showRunningSpace()
+        dispatchTimer(command)
+    }
+
     /// Publishes a timer state to the header and the status bar. The state
     /// change is also the moment to ask for the notification permission
     /// (owner phase 4c: at the first timer run).
@@ -148,7 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.isRunning {
             notifications.requestAuthorizationIfNeeded()
         }
-        statusBar?.update(state: state, tasks: statusTasks(state: state))
+        let loaded = core?.loadedTimerState() ?? state
+        statusBar?.update(state: loaded, tasks: statusTasks(state: loaded))
     }
 
     /// The status menu's task rows: the tracked tasks of the working column
@@ -156,8 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// top-level tasks (v1 rule).
     private func statusTasks(state: TimerState) -> [StatusBarTimer.TaskRow] {
         guard let store else { return [] }
-        let column = store.settings.workingColumn
-        let top = store.snapshot(column).filter { $0.parent == nil }
+        let top = store.core.snapshot(column: store.trackedColumn).filter { $0.parent == nil }
         let active = Set(state.activeTaskIds)
         let rows = top.filter { active.contains($0.taskId) }
         let chosen = rows.isEmpty ? top : rows

@@ -331,28 +331,9 @@ impl Core {
 
     /// A snapshot of the timer at the current clock.
     pub fn timer_snapshot(&self) -> TimerState {
-        with_board(|board| {
-            let s = board.timer_snapshot();
-            TimerState {
-                mode: mode_from_core(s.mode),
-                phase: phase_from_core(s.phase),
-                is_running: s.is_running,
-                remaining_ms: s.remaining_ms,
-                planned_ms: s.planned_ms,
-                elapsed_ms: s.elapsed_ms,
-                active_task_ids: s.active_task_ids,
-            }
-        })
-        .unwrap_or(TimerState {
-            mode: Mode::Pomodoro,
-            phase: Phase::Idle,
-            is_running: false,
-            remaining_ms: None,
-            planned_ms: None,
-            elapsed_ms: 0,
-            active_task_ids: Vec::new(),
-        })
+        timer_state(|board| board.viewed_timer_snapshot())
     }
+
 
     pub fn spaces(&self) -> Vec<SpaceInfo> {
         with_board(|board| {
@@ -410,6 +391,20 @@ impl Core {
 
     pub fn delete_column(&self, column: ColumnId, move_to: Option<ColumnId>) -> Result<(), CoreError> {
         with_board(|board| board.delete_column(to_core_column(column), move_to.map(to_core_column)).map_err(map_error))?
+    }
+
+    /// The loaded timer: the running one, else the open space's.
+    pub fn loaded_timer_state(&self) -> TimerState {
+        timer_state(|board| board.timer_snapshot())
+    }
+
+    pub fn view_space(&self, space: String) -> Result<(), CoreError> {
+        with_board(|board| board.view_space(&space).map_err(map_error))?
+    }
+
+    /// The space whose timer is running, if any.
+    pub fn running_space(&self) -> Option<String> {
+        with_board(|board| board.running_space().map(str::to_owned)).unwrap_or_default()
     }
 
     pub fn snapshot(&self, column: ColumnId) -> Vec<TaskRow> {
@@ -513,6 +508,30 @@ fn with_board<R>(f: impl FnOnce(&mut Board) -> R) -> Result<R, CoreError> {
             .as_mut()
             .map(f)
             .ok_or_else(|| CoreError::Storage("core is not open on this thread".into()))
+    })
+}
+
+fn timer_state(read: fn(&mut Board) -> yatt_core::TimerSnapshot) -> TimerState {
+    with_board(|board| {
+        let s = read(board);
+        TimerState {
+            mode: mode_from_core(s.mode),
+            phase: phase_from_core(s.phase),
+            is_running: s.is_running,
+            remaining_ms: s.remaining_ms,
+            planned_ms: s.planned_ms,
+            elapsed_ms: s.elapsed_ms,
+            active_task_ids: s.active_task_ids,
+        }
+    })
+    .unwrap_or(TimerState {
+        mode: Mode::Pomodoro,
+        phase: Phase::Idle,
+        is_running: false,
+        remaining_ms: None,
+        planned_ms: None,
+        elapsed_ms: 0,
+        active_task_ids: Vec::new(),
     })
 }
 
