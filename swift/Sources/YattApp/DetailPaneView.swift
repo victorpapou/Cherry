@@ -63,6 +63,19 @@ final class DetailPaneView: NSView {
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(contentStack)
         addSubview(emptyHint)
+        // Over the page, under the toolbar's buttons.
+        for pass in EdgeBlur.passes {
+            let blur = EdgeBlur(radius: pass.radius, whole: pass.whole, gone: pass.gone)
+            blur.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(blur)
+            NSLayoutConstraint.activate([
+                blur.topAnchor.constraint(equalTo: topAnchor),
+                blur.leadingAnchor.constraint(equalTo: leadingAnchor),
+                // The scroller stays clear.
+                blur.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+                blur.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 28),
+            ])
+        }
         // As wide as the pane allows, up to the cap.
         let fill = contentStack.widthAnchor.constraint(
             equalTo: document.widthAnchor, constant: -2 * Layout.paneContentX
