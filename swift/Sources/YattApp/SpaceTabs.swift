@@ -712,12 +712,17 @@ private final class BadgeView: NSView {
 /// «⋯» with a round fill of its own that fades in under the mouse.
 private final class DotsButton: NSButton {
     private let round = HoverFill(alpha: 0.12)
+    /// Whether the mouse is over the dots: the icon's tint is labelColor on
+    /// hover, secondaryLabelColor without (owner 2026-12-13).
+    private var hovered = false {
+        didSet { tint() }
+    }
 
     init() {
         super.init(frame: .zero)
-        image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Действия")
+        image = Self.dotsImage()
         isBordered = false
-        contentTintColor = Palette.textPrimary
+        tint()
         toolTip = "Действия"
         addSubview(round, positioned: .below, relativeTo: nil)
         addTrackingArea(NSTrackingArea(
@@ -734,8 +739,27 @@ private final class DotsButton: NSButton {
         round.frame = bounds
     }
 
-    override func mouseEntered(with event: NSEvent) { round.show(true) }
-    override func mouseExited(with event: NSEvent) { round.show(false) }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        round.show(true)
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        round.show(false)
+    }
+
+    /// The icon's tint: secondaryLabelColor without hover, labelColor on hover.
+    private func tint() {
+        contentTintColor = hovered ? Palette.textPrimary : NSColor.secondaryLabelColor
+    }
+
+    /// The ellipsis at medium weight; the point size is the image's current one.
+    private static func dotsImage() -> NSImage? {
+        guard let image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Действия") else { return nil }
+        // Weight medium; the point size stays the default (12 pt — the ink
+        // box 14×5 is unchanged).
+        return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium))
+    }
 }
 
 /// A capsule of soft fill that comes and goes by fading.
