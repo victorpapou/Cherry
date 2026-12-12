@@ -357,7 +357,7 @@ private final class BadgeView: NSView {
         // 2. The face: 44, 46, 50.
         context.setFillColor(dark ? rgb(44, 46, 50) : rgb(232, 233, 236))
         context.fill(bounds)
-        // 3. The glow: ~100 under the top edge, gone 7.5 pt down.
+        // 3. The glow: ~100 under the top edge, half gone at the middle (owner 2026-12-13).
         context.saveGState()
         context.translateBy(x: bounds.midX, y: top)
         context.scaleBy(x: 2, y: 1)
@@ -366,7 +366,7 @@ private final class BadgeView: NSView {
                               colors: [rgb(light.0, light.1, light.2), rgb(light.0, light.1, light.2, 0)] as CFArray,
                               locations: [0, 1])!
         context.drawRadialGradient(glow, startCenter: .zero, startRadius: 0, endCenter: .zero,
-                                   endRadius: 7.5, options: [])
+                                   endRadius: bounds.height, options: [])
         context.restoreGState()
         // 4. The rim: white 27 % along the top, 11 % at the sides, 8 % below.
         let rim = round(1.25).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
