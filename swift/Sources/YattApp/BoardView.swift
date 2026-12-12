@@ -590,12 +590,32 @@ private final class ColumnsContainerView: NSView {
         addColumn.toolTip = "Новая колонка"
         addColumn.target = self
         addColumn.action = #selector(askColumn)
+        // Shows only under the mouse, at the last column's header.
+        addColumn.alphaValue = 0
         addSubview(addColumn)
         applySnapshots(columns: ColumnId.all)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    private var lastHeader = NSRect.zero
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: lastHeader, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        Glide.alpha(addColumn, to: 1, law: Tuning.drag)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        Glide.alpha(addColumn, to: 0)
+    }
 
     @objc private func askColumn() {
         if let window { columnMenu.add(in: window) }
@@ -639,9 +659,14 @@ private final class ColumnsContainerView: NSView {
 
     func layoutColumns(width: CGFloat, height: CGFloat) {
         addColumn.frame = NSRect(
-            x: CGFloat(columnViews.count) * width - 64,
+            x: CGFloat(columnViews.count) * width - 36,
             y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
         )
+        lastHeader = NSRect(
+            x: CGFloat(columnViews.count - 1) * width, y: 0,
+            width: width, height: Layout.columnHeaderHeight
+        )
+        updateTrackingAreas()
         for (index, view) in columnViews.enumerated() {
             let frame = CGRect(
                 x: CGFloat(index) * width,

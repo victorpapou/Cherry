@@ -3,8 +3,7 @@ import YattFFIBindings
 import YattUI
 
 /// The spaces along the header, as tabs (owner 2026-12-12: «как в ноушене»).
-/// The open one sits in Liquid Glass that slides to it and gives under the
-/// mouse. Right click renames or deletes.
+/// A capsule of Liquid Glass slides under the open one; the names stay put. Right click renames or deletes.
 final class SpaceTabs: NSView {
     var onSelect: ((String) -> Void)?
     var onAdd: (() -> Void)?
@@ -12,7 +11,6 @@ final class SpaceTabs: NSView {
     var onDelete: ((String) -> Void)?
 
     private let plate = TabPlate()
-    private let plateLabel = NSTextField(labelWithString: "")
     private var tabs: [(id: String, button: NSButton)] = []
     private var current = ""
     private let addButton: NSButton = TabButton()
@@ -23,8 +21,6 @@ final class SpaceTabs: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        plateLabel.alignment = .center
-        plate.host(plateLabel)
         addSubview(plate)
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         addButton.isBordered = false
@@ -53,7 +49,7 @@ final class SpaceTabs: NSView {
             let button = TabButton(title: space.name, target: self, action: #selector(select(_:)))
             button.isBordered = false
             button.tag = index
-            button.attributedTitle = title(space.name, Palette.textSecondary)
+            button.attributedTitle = title(space.name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
             button.isCurrent = space.id == current
             if index < 9 { button.toolTip = "⌘\(index + 1)" }
             let menu = NSMenu()
@@ -64,7 +60,6 @@ final class SpaceTabs: NSView {
             button.menu = menu
             if space.id == current {
                 plate.menu = menu
-                plateLabel.attributedStringValue = title(space.name, Palette.textPrimary)
             }
             addSubview(button)
             return (space.id, button)
@@ -124,13 +119,6 @@ final class SpaceTabs: NSView {
         var x: CGFloat = 0
         for tab in tabs {
             let width = tabWidth(tab.button)
-            // The open tab's name is drawn by the glass, so it stretches
-            // with it.
-            if animated {
-                Glide.alpha(tab.button, to: tab.id == current ? 0 : 1)
-            } else {
-                tab.button.alphaValue = tab.id == current ? 0 : 1
-            }
             if tab.id == current {
                 let frame = NSRect(x: x, y: 0, width: width, height: Self.height)
                 if animated, window != nil {
@@ -247,10 +235,6 @@ private final class TabPlate: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func host(_ label: NSTextField) {
-        content.addSubview(label)
-    }
-
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func layout() {
@@ -261,10 +245,6 @@ private final class TabPlate: NSView {
             glass.cornerRadius = bounds.height / 2
         } else {
             surface.layer?.cornerRadius = bounds.height / 2
-        }
-        if let label = content.subviews.first as? NSTextField {
-            let height = label.fittingSize.height
-            label.frame = NSRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
         }
     }
 
