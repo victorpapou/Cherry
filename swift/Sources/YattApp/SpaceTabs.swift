@@ -140,6 +140,7 @@ final class SpaceTabs: NSView {
         }
         addButton.frame = NSRect(x: x, y: 0, width: Self.height, height: Self.height)
         place(animated: false)
+        watchBand()
     }
 
     // MARK: - Hover
@@ -154,16 +155,52 @@ final class SpaceTabs: NSView {
         ))
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        Glide.alpha(addButton, to: 1, law: Tuning.drag)
-        hover(event)
-    }
+    override func mouseEntered(with event: NSEvent) { hover(event) }
 
     override func mouseMoved(with event: NSEvent) { hover(event) }
 
-    override func mouseExited(with event: NSEvent) {
-        Glide.alpha(addButton, to: 0)
-        setHovered(nil)
+    override func mouseExited(with event: NSEvent) { setHovered(nil) }
+
+    // MARK: - The header band
+
+    /// «+» shows while the mouse is anywhere along the window's header
+    /// (owner 2026-12-13), so the area is watched on the window's own frame.
+    private let band = BandWatch()
+    private var bandArea: (view: NSView, area: NSTrackingArea)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(watchBand),
+                name: NSWindow.didResizeNotification, object: window
+            )
+        }
+        watchBand()
+    }
+
+    @objc private func watchBand() {
+        if let bandArea { bandArea.view.removeTrackingArea(bandArea.area) }
+        bandArea = nil
+        guard let root = window?.contentView?.superview ?? window?.contentView else { return }
+        let own = convert(bounds, to: root)
+        // As far above the tabs as below them: the whole toolbar's height.
+        let top = root.isFlipped ? own.minY : root.bounds.maxY - own.maxY
+        let height = own.height + 2 * max(0, top)
+        let rect = NSRect(
+            x: 0, y: root.isFlipped ? 0 : root.bounds.maxY - height,
+            width: root.bounds.width, height: height
+        )
+        band.changed = { [weak self] inside in
+            guard let self else { return }
+            Glide.alpha(addButton, to: inside ? 1 : 0, law: Tuning.drag)
+        }
+        let area = NSTrackingArea(
+            rect: rect, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: band
+        )
+        root.addTrackingArea(area)
+        bandArea = (root, area)
     }
 
     private func hover(_ event: NSEvent) {
@@ -237,6 +274,14 @@ final class SpaceTabs: NSView {
     }
 
     @objc private func add() { onAdd?() }
+}
+
+/// Owns the header band's tracking area.
+private final class BandWatch: NSResponder {
+    var changed: ((Bool) -> Void)?
+
+    override func mouseEntered(with event: NSEvent) { changed?(true) }
+    override func mouseExited(with event: NSEvent) { changed?(false) }
 }
 
 /// A tab's plate, name and «⋯»; under the mouse the name melts into the dots.
