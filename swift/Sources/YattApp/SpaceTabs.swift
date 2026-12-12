@@ -11,6 +11,8 @@ final class SpaceTabs: NSView {
     var onDelete: ((String) -> Void)?
 
     private let plate = TabPlate()
+    /// The names beside the glass; the ones under it are drawn by the glass.
+    private let names = NamesView()
     private var tabs: [(id: String, button: NSButton)] = []
     private var current = ""
     private let addButton: NSButton = TabButton()
@@ -22,6 +24,8 @@ final class SpaceTabs: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         addSubview(plate)
+        names.wantsLayer = true
+        addSubview(names)
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         addButton.isBordered = false
         addButton.contentTintColor = Palette.textSecondary
@@ -61,9 +65,15 @@ final class SpaceTabs: NSView {
             if space.id == current {
                 plate.menu = menu
             }
-            addSubview(button)
+            names.addSubview(button)
             return (space.id, button)
         }
+        var x: CGFloat = 0
+        plate.show(spaces.enumerated().map { index, space in
+            let width = tabWidth(tabs[index].button)
+            defer { x += width + Self.gap }
+            return (title(space.name, Palette.textPrimary), NSRect(x: x, y: 0, width: width, height: Self.height))
+        })
         invalidateIntrinsicContentSize()
         needsLayout = true
         place(animated: moved)
@@ -91,6 +101,7 @@ final class SpaceTabs: NSView {
 
     override func layout() {
         super.layout()
+        names.frame = bounds
         var x: CGFloat = 0
         for tab in tabs {
             let width = tabWidth(tab.button)
@@ -119,6 +130,7 @@ final class SpaceTabs: NSView {
         var x: CGFloat = 0
         for tab in tabs {
             let width = tabWidth(tab.button)
+            tab.button.alphaValue = tab.id == current ? 0 : 1
             if tab.id == current {
                 let frame = NSRect(x: x, y: 0, width: width, height: Self.height)
                 if animated, window != nil {
@@ -199,6 +211,16 @@ private final class TabButton: NSButton {
     }
 }
 
+/// Holds the names; clicks on nothing fall through to the glass.
+private final class NamesView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
+}
+
 private final class HoverFill: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.quaternarySystemFill.setFill()
@@ -237,8 +259,41 @@ private final class TabPlate: NSView {
 
     override var mouseDownCanMoveWindow: Bool { false }
 
+    /// Every tab's name, where it stands among the tabs. They are placed
+    /// against the capsule's own movement, so they stay still as it slides.
+    private var names: [(label: NSTextField, at: NSRect)] = []
+
+    func show(_ titles: [(NSAttributedString, NSRect)]) {
+        names.forEach { $0.label.removeFromSuperview() }
+        names = titles.map { title, rect in
+            let label = NSTextField(labelWithString: "")
+            label.attributedStringValue = title
+            content.addSubview(label)
+            return (label, rect)
+        }
+        pin()
+    }
+
+    private func pin() {
+        for name in names {
+            let height = name.label.fittingSize.height
+            name.label.frame = NSRect(
+                x: name.at.minX - frame.minX, y: (bounds.height - height) / 2,
+                width: name.at.width, height: height
+            )
+        }
+    }
+
+    override func setFrameOrigin(_ origin: NSPoint) {
+        super.setFrameOrigin(origin)
+        pin()
+    }
+
     override func layout() {
         super.layout()
+        content.wantsLayer = true
+        content.layer?.masksToBounds = true
+        pin()
         surface.frame = bounds
         content.frame = bounds
         if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
