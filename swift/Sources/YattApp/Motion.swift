@@ -257,6 +257,18 @@ enum Glide {
         live[Key(owner: ObjectIdentifier(view), name: "x")] != nil
     }
 
+    /// Moves and resizes along x as one: both edges arrive together.
+    static func span(_ view: NSView, x: CGFloat, width: CGFloat, spring: Spring) {
+        let law = PointSpring(spring: spring)
+        value(view, "x", from: view.frame.minX, to: x, law: law, apply: {
+            view.setFrameOrigin(NSPoint(x: $0, y: view.frame.minY))
+        })
+        value(view, "w", from: view.frame.width, to: width, law: law, apply: {
+            view.setFrameSize(NSSize(width: $0, height: view.frame.height))
+            view.layoutSubtreeIfNeeded()
+        })
+    }
+
     /// Fades a view; appearing and vanishing give no bounce.
     static func alpha(
         _ view: NSView, to target: CGFloat, law: Spring = Tuning.search, done: (() -> Void)? = nil

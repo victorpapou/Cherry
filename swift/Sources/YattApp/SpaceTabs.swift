@@ -15,7 +15,7 @@ final class SpaceTabs: NSView {
     private let plateLabel = NSTextField(labelWithString: "")
     private var tabs: [(id: String, button: NSButton)] = []
     private var current = ""
-    private let addButton = NSButton()
+    private let addButton: NSButton = TabButton()
 
     private static let height: CGFloat = 24
     private static let padding: CGFloat = 10
@@ -134,8 +134,7 @@ final class SpaceTabs: NSView {
             if tab.id == current {
                 let frame = NSRect(x: x, y: 0, width: width, height: Self.height)
                 if animated, window != nil {
-                    plate.setFrameSize(frame.size)
-                    Glide.origin(plate, to: frame.origin, spring: Tuning.slight)
+                    Glide.span(plate, x: frame.minX, width: frame.width, spring: Tuning.slight)
                 } else if !Glide.isMoving(plate) {
                     plate.frame = frame
                 }
@@ -170,7 +169,36 @@ final class SpaceTabs: NSView {
 /// Never drags the window; a right click opens its menu (the toolbar would
 /// otherwise take it). The open tab lets the mouse through to the glass.
 private final class TabButton: NSButton {
-    var isCurrent = false
+    var isCurrent = false {
+        didSet { if isCurrent { hover.alphaValue = 0 } }
+    }
+    /// The soft fill under the mouse.
+    private let hover = HoverFill()
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
+    }
+
+    override func layout() {
+        super.layout()
+        if hover.superview == nil {
+            hover.alphaValue = 0
+            addSubview(hover, positioned: .below, relativeTo: nil)
+        }
+        hover.frame = bounds
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if !isCurrent { Glide.alpha(hover, to: 1, law: Tuning.drag) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        Glide.alpha(hover, to: 0)
+    }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -181,6 +209,15 @@ private final class TabButton: NSButton {
     override func rightMouseDown(with event: NSEvent) {
         if let menu { NSMenu.popUpContextMenu(menu, with: event, for: self) }
     }
+}
+
+private final class HoverFill: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.quaternarySystemFill.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The same interactive glass the header buttons are made of.
