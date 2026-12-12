@@ -337,6 +337,9 @@ final class MainWindowFactory {
         let toolbar = NSToolbar(identifier: "yatt.toolbar")
         toolbar.delegate = delegate
         toolbar.displayMode = .iconOnly
+        // Right clicks in the bar belong to the space tabs.
+        toolbar.allowsUserCustomization = false
+        if #available(macOS 15.0, *) { toolbar.allowsDisplayModeCustomization = false }
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none

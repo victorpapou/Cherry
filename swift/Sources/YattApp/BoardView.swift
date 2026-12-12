@@ -23,6 +23,13 @@ final class BoardView: NSView {
     /// Another space is open; the host closes what belonged to the last one.
     var onSpaceSwitch: (() -> Void)?
 
+    private let appTitle = designLabel(
+        Strings.appTitle,
+        size: Typography.appTitleSize,
+        lineHeight: Typography.appTitleLineHeight,
+        weight: Typography.appTitleWeight,
+        color: Palette.textTitle
+    )
     private let playButton = GlassButton(
         frame: .zero,
         glyphs: [
@@ -340,6 +347,13 @@ final class BoardView: NSView {
     private func configureHeaderRow() {
         configureSpaceTabs()
 
+        appTitle.translatesAutoresizingMaskIntoConstraints = false
+        appTitle.maximumNumberOfLines = 1
+        appTitle.lineBreakMode = .byClipping
+        // The header must not run under the inspector when the main area gets
+        // narrow: the title truncates, the buttons keep their size.
+        appTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
         playButton.translatesAutoresizingMaskIntoConstraints = false
         playButton.widthAnchor.constraint(equalToConstant: Layout.playWidth).isActive = true
         playButton.heightAnchor.constraint(equalToConstant: Layout.headerButtonHeight).isActive = true
@@ -351,8 +365,10 @@ final class BoardView: NSView {
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = Layout.buttonGap
+        headerRow.addArrangedSubview(appTitle)
         headerRow.addArrangedSubview(playButton)
         headerRow.addArrangedSubview(pomodoroButton)
+        headerRow.setCustomSpacing(Layout.titleGap, after: appTitle)
         headerRow.translatesAutoresizingMaskIntoConstraints = false
         addSubview(headerRow)
 

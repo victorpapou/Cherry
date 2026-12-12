@@ -3,27 +3,28 @@ import YattFFIBindings
 import YattUI
 
 /// The spaces along the header, as tabs (owner 2026-12-12: «как в ноушене»).
-/// A plate slides under the open one. Right click renames or deletes.
+/// The open one sits in Liquid Glass that slides to it and gives under the
+/// mouse. Right click renames or deletes.
 final class SpaceTabs: NSView {
     var onSelect: ((String) -> Void)?
     var onAdd: (() -> Void)?
     var onRename: ((String) -> Void)?
     var onDelete: ((String) -> Void)?
 
-    private let plate = NSView()
+    private let plate = TabPlate()
+    private let plateLabel = NSTextField(labelWithString: "")
     private var tabs: [(id: String, button: NSButton)] = []
     private var current = ""
     private let addButton = NSButton()
 
-    private static let height: CGFloat = 30
-    private static let padding: CGFloat = 12
+    private static let height: CGFloat = 24
+    private static let padding: CGFloat = 10
     private static let gap: CGFloat = 2
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        plate.wantsLayer = true
-        plate.layer?.cornerRadius = 8
-        plate.layer?.cornerCurve = .continuous
+        plateLabel.alignment = .center
+        plate.host(plateLabel)
         addSubview(plate)
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         addButton.isBordered = false
@@ -49,16 +50,11 @@ final class SpaceTabs: NSView {
         self.current = current
         tabs.forEach { $0.button.removeFromSuperview() }
         tabs = spaces.enumerated().map { index, space in
-            let button = NSButton(title: space.name, target: self, action: #selector(select(_:)))
+            let button = TabButton(title: space.name, target: self, action: #selector(select(_:)))
             button.isBordered = false
             button.tag = index
-            button.attributedTitle = NSAttributedString(
-                string: space.name,
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
-                    .foregroundColor: space.id == current ? Palette.textPrimary : Palette.textSecondary,
-                ]
-            )
+            button.attributedTitle = title(space.name, Palette.textSecondary)
+            button.isCurrent = space.id == current
             if index < 9 { button.toolTip = "⌘\(index + 1)" }
             let menu = NSMenu()
             menu.addItem(item("Переименовать…", #selector(rename(_:)), space.id))
@@ -66,6 +62,10 @@ final class SpaceTabs: NSView {
                 menu.addItem(item("Удалить…", #selector(remove(_:)), space.id))
             }
             button.menu = menu
+            if space.id == current {
+                plate.menu = menu
+                plateLabel.attributedStringValue = title(space.name, Palette.textPrimary)
+            }
             addSubview(button)
             return (space.id, button)
         }
@@ -106,17 +106,14 @@ final class SpaceTabs: NSView {
         place(animated: false)
     }
 
-    override func updateLayer() {}
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        tint()
-    }
-
-    private func tint() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            plate.layer?.backgroundColor = Palette.capsuleFill.cgColor
-        }
+    private func title(_ text: String, _ color: NSColor) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        return NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: color,
+            .paragraphStyle: style,
+        ])
     }
 
     private func tabWidth(_ button: NSButton) -> CGFloat {
@@ -124,10 +121,16 @@ final class SpaceTabs: NSView {
     }
 
     private func place(animated: Bool) {
-        tint()
         var x: CGFloat = 0
         for tab in tabs {
             let width = tabWidth(tab.button)
+            // The open tab's name is drawn by the glass, so it stretches
+            // with it.
+            if animated {
+                Glide.alpha(tab.button, to: tab.id == current ? 0 : 1)
+            } else {
+                tab.button.alphaValue = tab.id == current ? 0 : 1
+            }
             if tab.id == current {
                 let frame = NSRect(x: x, y: 0, width: width, height: Self.height)
                 if animated, window != nil {
@@ -161,5 +164,74 @@ final class SpaceTabs: NSView {
 
     @objc private func remove(_ sender: NSMenuItem) {
         (sender.representedObject as? String).map { onDelete?($0) }
+    }
+}
+
+/// Never drags the window; a right click opens its menu (the toolbar would
+/// otherwise take it). The open tab lets the mouse through to the glass.
+private final class TabButton: NSButton {
+    var isCurrent = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isCurrent ? nil : super.hitTest(point)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if let menu { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+    }
+}
+
+/// The same interactive glass the header buttons are made of.
+private final class TabPlate: NSView {
+    private let surface: NSView
+    private let content = NSView()
+
+    override init(frame: NSRect) {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+            glass.contentView = content
+            surface = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.state = .active
+            effect.wantsLayer = true
+            effect.addSubview(content)
+            surface = effect
+        }
+        super.init(frame: frame)
+        addSubview(surface)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func host(_ label: NSTextField) {
+        content.addSubview(label)
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func layout() {
+        super.layout()
+        surface.frame = bounds
+        content.frame = bounds
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.cornerRadius = bounds.height / 2
+        } else {
+            surface.layer?.cornerRadius = bounds.height / 2
+        }
+        if let label = content.subviews.first as? NSTextField {
+            let height = label.fittingSize.height
+            label.frame = NSRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if let menu { NSMenu.popUpContextMenu(menu, with: event, for: self) }
     }
 }

@@ -285,7 +285,7 @@ public enum Typography {
 /// Interface strings, verbatim from the Sketch mock. Column titles live in
 /// `ColumnId.presentations` — the column template — not here.
 public enum Strings {
-    public static let appTitle = "Мои задачи"
+    public static let appTitle = "Начать"
     /// Sketch: «Type new task» (7C85A125) — без многоточия.
     public static let placeholder = "Type new task"
     /// Hint on a task line with no text (owner 2026-12-12).
