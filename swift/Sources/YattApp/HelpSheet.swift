@@ -16,27 +16,34 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     /// The editor's shortcuts that are not in the menus (owner request:
     /// kept in one place). Tab / ⇧Tab / ⌘⌫ and the rest come from the
-    /// «Задача» menu; these do not exist anywhere in the menus.
+    /// «Задача» menu; these do not exist anywhere in the menus. Several
+    /// combos of one action are separated by « / ».
     static let editorEntries: [Entry] = [
         .section("Редактирование"),
-        .action("Новая задача", "⏎"),
+        .action("Новая задача", "↩"),
         .action("Удалить пустую задачу", "⌫"),
-        .action("Отметить выполненной", "⌘⏎"),
-        .action("Выше / ниже в колонке", "⌘↑ ⌘↓"),
+        .action("Отметить выполненной", "⌘↩"),
+        .action("Выше / ниже в колонке", "⌘↓ / ⌘↑"),
     ]
 
     /// The entries from the real menu tree: every submenu with keyed items
     /// becomes a section (its title), every item with a key equivalent
-    /// becomes a row. The list cannot drift from the real shortcuts.
+    /// becomes a row. The list cannot drift from the real shortcuts: each
+    /// action keeps exactly its own combos, without repeats.
     static func entries(from mainMenu: NSMenu) -> [Entry] {
         var entries: [Entry] = []
+        var seen = Set<String>()
         for item in mainMenu.items {
             guard let submenu = item.submenu else { continue }
             let rows: [Entry] = submenu.items.compactMap { entry in
                 guard !entry.isSeparatorItem, entry.action != nil,
                       !entry.keyEquivalent.isEmpty
                 else { return nil }
-                return .action(entry.title, Self.keyCombo(for: entry))
+                let combo = Self.keyCombo(for: entry)
+                // The same action with the same keys twice is a repeat.
+                guard seen.insert("\(entry.title)\u{0}\(combo)").inserted
+                else { return nil }
+                return .action(entry.title, combo)
             }
             guard !rows.isEmpty else { continue }
             // The app menu has no title of its own.
@@ -49,7 +56,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     /// The item's keys as they are shown in menus: the modifier symbols in
-    /// the system's order, then the key.
+    /// the standard macOS order (⌃ ⌥ ⇧ ⌘), then the key.
     static func keyCombo(for item: NSMenuItem) -> String {
         var symbols = ""
         let mask = item.keyEquivalentModifierMask
@@ -62,7 +69,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     private static func displayKey(_ key: String) -> String {
         switch key {
-        case "\r": return "⏎"
+        case "\r": return "↩"
         case "\t": return "⇥"
         case "\u{1b}": return "⎋"
         case "\u{8}": return "⌫"
@@ -78,7 +85,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     private enum Metrics {
         static let scrollHeight: CGFloat = 420
-        static let cellPadding: CGFloat = 4
+        static let cellPadding: CGFloat = 2
     }
 
     /// The sheet window: presented on the main window through
@@ -112,23 +119,23 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         let table = NSTableView()
         let actionColumn = NSTableColumn(identifier: .init("action"))
         actionColumn.title = "Действие"
-        actionColumn.width = 300
+        actionColumn.width = 280
         actionColumn.minWidth = 120
         table.addTableColumn(actionColumn)
         let keysColumn = NSTableColumn(identifier: .init("keys"))
         keysColumn.title = "Сочетание"
-        keysColumn.width = 140
-        keysColumn.minWidth = 60
+        keysColumn.width = 160
+        keysColumn.minWidth = 80
         keysColumn.resizingMask = .autoresizingMask
         table.addTableColumn(keysColumn)
 
         table.headerView = nil
         table.dataSource = self
         table.delegate = self
-        // The rows size themselves from the cells' Auto Layout — no manual
-        // height tuning (owner request 2026-12-12).
+        // The rows size themselves from the cells' Auto Layout — compact,
+        // no extra air (owner request 2026-12-12).
         table.usesAutomaticRowHeights = true
-        table.intercellSpacing = NSSize(width: 0, height: 2)
+        table.intercellSpacing = NSSize(width: 0, height: 1)
         table.selectionHighlightStyle = .none
         table.allowsColumnResizing = false
         table.focusRingType = .none
@@ -227,13 +234,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         viewFor tableColumn: NSTableColumn?,
         row: Int
     ) -> NSView? {
-        // Every cell is an `NSTableCellView` with Auto Layout: the content
-        // is centred vertically in the row (owner request 2026-12-12); the
-        // automatic row heights take the padding from the cell.
+        // The section rows: the system styles the group row, the label
+        // carries the title in the standard group look.
         if case .section(let sectionTitle) = entries[row] {
             let cell = tableView.makeView(
                 withIdentifier: .init("group"), owner: self
-            ) as? NSTableCellView ?? Self.makePaddedCell()
+            ) as? NSTableCellView ?? NSTableCellView()
             cell.identifier = .init("group")
             let label: NSTextField
             if let existing = cell.textField {
@@ -260,39 +266,22 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             return cell
         }
         guard case .action(let name, let keys) = entries[row] else { return nil }
+        guard let tableColumn else { return nil }
 
-        let isKeys = tableColumn?.identifier.rawValue == "keys"
-        if isKeys {
+        if tableColumn.identifier.rawValue == "keys" {
             let cell = tableView.makeView(
-                withIdentifier: .init("keys"), owner: self
-            ) as? NSTableCellView ?? Self.makePaddedCell()
-            cell.identifier = .init("keys")
-
-            let keysView: KbdKeysView
-            if let existing = cell.subviews.compactMap({ $0 as? KbdKeysView }).first {
-                keysView = existing
-            } else {
-                keysView = KbdKeysView(keys: "")
-                keysView.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(keysView)
-                NSLayoutConstraint.activate([
-                    keysView.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
-                    keysView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    keysView.topAnchor.constraint(
-                        greaterThanOrEqualTo: cell.topAnchor, constant: Metrics.cellPadding
-                    ),
-                    keysView.bottomAnchor.constraint(
-                        lessThanOrEqualTo: cell.bottomAnchor, constant: -Metrics.cellPadding
-                    ),
-                ])
-            }
-            keysView.setKeys(keys)
+                withIdentifier: .init("shortcut"), owner: self
+            ) as? ShortcutCellView ?? ShortcutCellView()
+            cell.identifier = .init("shortcut")
+            // `configure` fully replaces the content — the reused cell
+            // carries no plates of the previous row.
+            cell.configure(shortcuts: keys)
             return cell
         }
 
         let cell = tableView.makeView(
             withIdentifier: .init("name"), owner: self
-        ) as? NSTableCellView ?? Self.makePaddedCell()
+        ) as? NSTableCellView ?? NSTableCellView()
         cell.identifier = .init("name")
         let label: NSTextField
         if let existing = cell.textField {
@@ -300,11 +289,16 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         } else {
             label = NSTextField(labelWithString: "")
             label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(label)
             NSLayoutConstraint.activate([
                 label.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
                 label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                // At least 12 pt of air to the keys column.
+                label.trailingAnchor.constraint(
+                    lessThanOrEqualTo: cell.trailingAnchor, constant: -12
+                ),
                 label.topAnchor.constraint(
                     greaterThanOrEqualTo: cell.topAnchor, constant: Metrics.cellPadding
                 ),
@@ -317,77 +311,84 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         label.stringValue = name
         return cell
     }
-
-    private static func makePaddedCell() -> NSTableCellView {
-        NSTableCellView()
-    }
 }
 
 // CUSTOM-VIEW: нативного kbd-контрола в AppKit нет — «клавиши» сочетания
 // рисуются минимальными системными материалами: заливка
 // `quaternarySystemFill`, тонкая рамка `separatorColor`, текст
-// `secondaryLabelColor`, системный шрифт `.small`. Один переиспользуемый
-// класс для всех строк таблицы. Плашки живут в транзитном шите — цвета
-// слоёв резолвятся один раз при сборке (паттерн `BoardView.applyTheme`).
-final class KbdKeysView: NSView {
+// `secondaryLabelColor`, системный шрифт `.small`. Ячейка таблицы со своим
+// `configure`: повторно используемая ячейка полностью заменяет содержимое —
+// плашки предыдущей строки не накапливаются. Плашки живут в транзитном
+// шите — цвета слоёв резолвятся один раз при сборке (паттерн
+// `BoardView.applyTheme`).
+final class ShortcutCellView: NSTableCellView {
     private enum Metrics {
-        static let plateHeight: CGFloat = 20
+        static let plateHeight: CGFloat = 16
         static let plateMinWidth: CGFloat = 20
         static let plateRadius: CGFloat = 4
-        static let plateGap: CGFloat = 3
-        static let groupGap: CGFloat = 10
+        static let plateGap: CGFloat = 4
+        static let cellPadding: CGFloat = 2
     }
 
-    private let stack = NSStackView()
-    private(set) var plateCount = 0
-    private(set) var groupCount = 0
+    /// The plates of one action; several combos are separated by « / ».
+    let keysStack = NSStackView()
 
-    init(keys: String) {
-        super.init(frame: .zero)
-        setKeys(keys)
+    /// The combos the cell shows now — for the tests.
+    private(set) var shortcutTexts: [String] = []
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+
+        keysStack.orientation = .horizontal
+        keysStack.spacing = Metrics.plateGap
+        // The plates never yield: the name column's label truncates first.
+        keysStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+        keysStack.setContentHuggingPriority(.required, for: .horizontal)
+        keysStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(keysStack)
+
+        NSLayoutConstraint.activate([
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            keysStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            keysStack.topAnchor.constraint(
+                greaterThanOrEqualTo: topAnchor, constant: Metrics.cellPadding
+            ),
+            keysStack.bottomAnchor.constraint(
+                lessThanOrEqualTo: bottomAnchor, constant: -Metrics.cellPadding
+            ),
+        ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// The combo's keys: groups (single combos) separated by spaces, each
-    /// key of a group — its own plate («⌘↑ ⌘↓» — two groups of two).
-    func setKeys(_ keys: String) {
-        stack.removeFromSuperview()
-        subviews.forEach { $0.removeFromSuperview() }
-        plateCount = 0
-        groupCount = 0
-
-        addSubview(stack)
-        stack.orientation = .horizontal
-        stack.spacing = Metrics.plateGap
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.topAnchor.constraint(equalTo: topAnchor),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: Metrics.plateHeight),
-        ])
-
-        let groups = keys.split(separator: " ").map(String.init)
-        groupCount = groups.count
-        for (groupIndex, group) in groups.enumerated() {
-            var lastPlateInGroup: NSView?
-            for symbol in group.map({ String($0) }) {
-                let plate = Self.makePlate(symbol)
-                stack.addArrangedSubview(plate)
-                plateCount += 1
-                lastPlateInGroup = plate
+    /// Fully replaces the content: the old plates are removed, the new ones
+    /// are built from the combo string. Every key of a combo — its own
+    /// plate («⌘Q» — ⌘, then Q); several combos of one action are plates
+    /// through « / » («⌘↓ / ⌘↑»).
+    func configure(shortcuts: String) {
+        for plate in keysStack.arrangedSubviews {
+            keysStack.removeArrangedSubview(plate)
+            plate.removeFromSuperview()
+        }
+        shortcutTexts = shortcuts
+            .components(separatedBy: " / ")
+            .filter { !$0.isEmpty }
+        for (index, combo) in shortcutTexts.enumerated() {
+            if index > 0 {
+                let slash = NSTextField(labelWithString: "/")
+                slash.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+                slash.textColor = .secondaryLabelColor
+                keysStack.addArrangedSubview(slash)
             }
-            if groupIndex < groups.count - 1, let last = lastPlateInGroup {
-                stack.setCustomSpacing(Metrics.groupGap, after: last)
+            for key in combo.map({ String($0) }) {
+                keysStack.addArrangedSubview(Self.makePlate(key))
             }
         }
     }
 
-    private static func makePlate(_ symbol: String) -> NSView {
+    private static func makePlate(_ text: String) -> NSView {
         let plate = NSView()
         plate.wantsLayer = true
         plate.layer?.backgroundColor = NSColor.quaternarySystemFill.cgColor
@@ -397,7 +398,7 @@ final class KbdKeysView: NSView {
         plate.layer?.masksToBounds = true
         plate.translatesAutoresizingMaskIntoConstraints = false
 
-        let label = NSTextField(labelWithString: symbol)
+        let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false

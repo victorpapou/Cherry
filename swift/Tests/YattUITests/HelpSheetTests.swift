@@ -69,15 +69,101 @@ final class HelpSheetTests: XCTestCase {
 
     func test_editor_entries_list_the_shortcuts_outside_the_menus() {
         // The editor's shortcuts the menus do not carry (owner request:
-        // from one place in the code).
+        // from one place in the code); the clean notation: one combo per
+        // plate, several combos of an action through « / ».
         XCTAssertEqual(
             HelpSheetController.editorEntries,
             [.section("Редактирование"),
-             .action("Новая задача", "⏎"),
+             .action("Новая задача", "↩"),
              .action("Удалить пустую задачу", "⌫"),
-             .action("Отметить выполненной", "⌘⏎"),
-             .action("Выше / ниже в колонке", "⌘↑ ⌘↓")]
+             .action("Отметить выполненной", "⌘↩"),
+             .action("Выше / ниже в колонке", "⌘↓ / ⌘↑")]
         )
+    }
+
+    // MARK: - The reuse bug: no plates of other rows accumulate
+
+    func test_the_shortcut_cell_replaces_its_plates_on_reconfigure() {
+        let cell = ShortcutCellView()
+        cell.configure(shortcuts: "⌘A")
+        XCTAssertEqual(cell.shortcutTexts, ["⌘A"])
+        // Every key of the combo — its own plate (owner 2026-12-12).
+        XCTAssertEqual(cell.keysStack.arrangedSubviews.count, 2)
+
+        // Several combos of one action: key plates through « / ».
+        cell.configure(shortcuts: "⌘↓ / ⌘↑")
+        XCTAssertEqual(cell.shortcutTexts, ["⌘↓", "⌘↑"])
+        XCTAssertEqual(cell.keysStack.arrangedSubviews.count, 5)
+
+        // Reconfigure with fewer combos: nothing of the previous row
+        // stays in the reused cell.
+        cell.configure(shortcuts: "↩")
+        XCTAssertEqual(cell.shortcutTexts, ["↩"])
+        XCTAssertEqual(cell.keysStack.arrangedSubviews.count, 1)
+    }
+
+    func test_the_scrolled_table_shows_exactly_its_own_combos() throws {
+        // A long list (25 rows) scrolled down and up: every visible row
+        // carries exactly its own combos — the reused cells are clean.
+        let menu = NSMenu(title: "Меню")
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
+        for key in alphabet {
+            let item = NSMenuItem(
+                title: "Действие \(key.uppercased())",
+                action: #selector(NSApplication.terminate(_:)),
+                keyEquivalent: String(key)
+            )
+            menu.addItem(item)
+        }
+        let root = NSMenuItem()
+        root.submenu = menu
+        let main = NSMenu()
+        main.addItem(root)
+
+        let original = NSApp.mainMenu
+        NSApp.mainMenu = main
+        defer { NSApp.mainMenu = original }
+
+        let controller = HelpSheetController()
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 620),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        parent.beginSheet(controller.makeSheetWindow()) { _ in }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let table = try XCTUnwrap(
+            controller.view.subviews.compactMap {
+                ($0 as? NSScrollView)?.documentView as? NSTableView
+            }.first
+        )
+        let entries = HelpSheetController.entries(from: main)
+
+        func checkVisible(source: String) throws {
+            let range = table.rows(in: table.visibleRect)
+            var checked = 0
+            for row in range.lowerBound..<range.upperBound {
+                guard case .action(_, let combo) = entries[row] else { continue }
+                let cell = try XCTUnwrap(
+                    table.view(atColumn: 1, row: row, makeIfNecessary: false)
+                        as? ShortcutCellView, source
+                )
+                XCTAssertEqual(
+                    cell.shortcutTexts,
+                    combo.components(separatedBy: " / "),
+                    "\(source): row \(row)"
+                )
+                checked += 1
+            }
+            XCTAssertGreaterThan(checked, 0, source)
+        }
+
+        table.scrollRowToVisible(entries.count - 1)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        try checkVisible(source: "scrolled to the bottom")
+
+        table.scrollRowToVisible(1)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        try checkVisible(source: "scrolled back to the top")
     }
 
     // MARK: - The button and the sheet
@@ -107,17 +193,6 @@ final class HelpSheetTests: XCTestCase {
         )
         // The factory wires the button to the sheet.
         XCTAssertNotNil(board.onHelp)
-    }
-
-    func test_kbd_keys_view_splits_combos_into_plates() {
-        // «⌘↑ ⌘↓» — two groups of two plates; a single key — one plate.
-        let combo = KbdKeysView(keys: "⌘↑ ⌘↓")
-        XCTAssertEqual(combo.plateCount, 4)
-        XCTAssertEqual(combo.groupCount, 2)
-
-        let single = KbdKeysView(keys: "⏎")
-        XCTAssertEqual(single.plateCount, 1)
-        XCTAssertEqual(single.groupCount, 1)
     }
 
     func test_the_sheet_presents_over_a_window_and_ends() throws {
