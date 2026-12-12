@@ -179,8 +179,10 @@ final class GlassMenu {
         }
         var done: (() -> Void)?
         if !open {
-            done = { [weak self] in
-                guard let self, !self.openFlag.value else { return }
+            // Held until the shut lands: an owner may drop the menu (a new
+            // one opening) mid-fade, which left its panel half-seen for good.
+            done = { [self] in
+                guard !self.openFlag.value else { return }
                 if let parent = self.panel.parent {
                     parent.removeChildWindow(self.panel)
                 }
