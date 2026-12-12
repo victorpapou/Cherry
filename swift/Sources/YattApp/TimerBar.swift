@@ -28,13 +28,15 @@ final class TimerBar: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         addSubview(island)
-        for (button, action) in [
-            (start, #selector(tapPlay)), (tomato, #selector(tapPomodoro)), (chevron, #selector(tapMenu)),
-            (clock, #selector(tapPlay)), (skip, #selector(tapSkip)), (stop, #selector(tapStop)),
-        ] {
-            button.target = self
-            button.action = action
+        start.run = { [weak self] in self?.onPlay?() }
+        tomato.run = { [weak self] in self?.onPomodoro?() }
+        chevron.run = { [weak self] in
+            guard let self else { return }
+            onMenu?(chevron)
         }
+        clock.run = { [weak self] in self?.onPlay?() }
+        skip.run = { [weak self] in self?.onSkip?() }
+        stop.run = { [weak self] in self?.onStop?() }
         start.set(symbol: "play.fill", title: nil, tip: "Секундомер")
         tomato.set(symbol: nil, title: SymbolName.tomato, tip: "Помидор")
         chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 10)
@@ -60,9 +62,14 @@ final class TimerBar: NSView {
                 tip: state.isRunning ? "Пауза" : "Продолжить"
             )
             island.divided = nil
+            tomato.join(nil)
+            chevron.join(nil)
             island.items = [clock] + (onBreak ? [skip] : []) + [stop] + (isPomodoro ? [chevron] : [])
         } else {
             island.divided = start
+            // One button to the eye, two to the click (owner 2026-12-12).
+            tomato.join(chevron)
+            chevron.join(tomato)
             island.items = [start, tomato, chevron]
         }
         needsLayout = true
@@ -79,102 +86,188 @@ final class TimerBar: NSView {
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
-
-    @objc private func tapPlay() { onPlay?() }
-    @objc private func tapPomodoro() { onPomodoro?() }
-    @objc private func tapStop() { onStop?() }
-    @objc private func tapSkip() { onSkip?() }
-    @objc private func tapMenu() { onMenu?(chevron) }
 }
 
-private final class CapsuleButton: NSButton {
-    private var iconOnly = false
+/// A button of its own: the whole tile takes the click, the hover fill stands
+/// 4 pt inside the island (owner 2026-12-12).
+private final class CapsuleButton: NSView {
+    var run: (() -> Void)?
     /// Extra room the zone of a narrow glyph takes, to be easy to hit.
     var reach: CGFloat = 0
-
-    convenience init() {
-        self.init(title: "", target: nil, action: nil)
-        // The system's own button that shows its bezel under the mouse.
-        bezelStyle = .accessoryBarAction
-        showsBorderOnlyWhileMouseInside = true
-        controlSize = .large
-        if #available(macOS 26.0, *) { borderShape = .capsule }
-        imageHugsTitle = true
-        contentTintColor = Palette.textPrimary
+    /// Where the fill and the glyph go inside the zone.
+    var face = NSRect.zero {
+        didSet { needsLayout = true }
     }
 
-    /// A click on a window that is not key counts too (the durations menu
-    /// holds the keyboard while it is open).
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private weak var partner: CapsuleButton?
+    private let fill = FillView()
+    private let icon = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    private var hovered = false { didSet { paint(); partner?.paint() } }
+    private var pressed = false { didSet { paint() } }
+
+    /// Shares one fill with `other`, each rounded on its outer side only.
+    func join(_ other: CapsuleButton?) {
+        partner = other
+        needsLayout = true
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        fill.alphaValue = 0
+        [fill, icon, label].forEach(addSubview)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    convenience init() { self.init(frame: .zero) }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     func set(symbol: String?, title: String?, tip: String, size: CGFloat = 12) {
-        image = symbol.flatMap {
+        icon.image = symbol.flatMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: tip)?
                 .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
         }
-        iconOnly = symbol != nil && title == nil
-        imagePosition = title == nil ? .imageOnly : (image == nil ? .noImage : .imageLeading)
-        attributedTitle = NSAttributedString(
-            string: title.map { (image == nil ? "" : " ") + $0 } ?? "",
-            attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
-                .foregroundColor: Palette.textPrimary,
-            ]
-        )
+        icon.contentTintColor = Palette.textPrimary
+        label.attributedStringValue = NSAttributedString(string: title ?? "", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: Palette.textPrimary,
+        ])
         toolTip = tip
         setAccessibilityLabel(tip)
+        needsLayout = true
     }
 
-    var width: CGFloat {
-        (iconOnly ? 30 : ceil(attributedTitle.size().width) + (image == nil ? 14 : 34)) + reach
+    private var iconWidth: CGFloat { icon.image.map { ceil($0.size.width) } ?? 0 }
+    private var labelWidth: CGFloat {
+        label.stringValue.isEmpty ? 0 : ceil(label.attributedStringValue.size().width) + 4
+    }
+    private var between: CGFloat { iconWidth > 0 && labelWidth > 0 ? 3 : 0 }
+
+    var width: CGFloat { max(28, iconWidth + between + labelWidth + 16) + reach }
+
+    override func layout() {
+        super.layout()
+        fill.frame = face
+        fill.open = partner.map { $0.frame.minX > frame.minX ? .right : .left }
+        var x = (face.midX - (iconWidth + between + labelWidth) / 2).rounded()
+        icon.frame = NSRect(x: x, y: face.minY, width: iconWidth, height: face.height)
+        x += iconWidth + between
+        let height = label.fittingSize.height
+        label.frame = NSRect(x: x, y: face.midY - height / 2, width: labelWidth, height: height)
+    }
+
+    fileprivate func paint() {
+        let shared: CGFloat = partner?.hovered == true ? 0.06 : 0
+        Glide.alpha(fill, to: pressed ? 0.18 : hovered ? 0.12 : shared, law: Tuning.drag)
+    }
+
+    // The tile is one target: its picture and text are not.
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override var mouseDownCanMoveWindow: Bool { false }
+    /// A click counts while the durations menu holds the keyboard.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+
+    override func mouseDragged(with event: NSEvent) {
+        pressed = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pressed = false
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { run?() }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        run?()
+        return true
     }
 }
 
-/// One glass capsule holding buttons side by side.
-private final class Capsule: NSView {
-    private static let padding: CGFloat = 8
-    private let surface: NSView
-    private let content = NSView()
+/// The hover fill: a capsule, or half of one that goes on into the next button.
+private final class FillView: NSView {
+    enum Side { case left, right }
+    var open: Side? {
+        didSet { needsDisplay = true }
+    }
 
+    override func draw(_ dirtyRect: NSRect) {
+        NSBezierPath(rect: bounds).addClip()
+        var shape = bounds
+        if open == .left { shape.origin.x -= bounds.height }
+        if open != nil { shape.size.width += bounds.height }
+        NSColor.labelColor.setFill()
+        NSBezierPath(roundedRect: shape, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+    }
+}
+
+/// One glass island holding buttons side by side. The buttons lie over the
+/// glass, not inside it: nothing of the glass stands between them and a click.
+private final class Capsule: NSView {
+    private static let inset: CGFloat = 4
+    private static let ruleRoom: CGFloat = 8
+    private let surface: NSView
+    private let buttons = NSView()
     private let rule = NSBox()
     /// A rule stands after this button.
     var divided: CapsuleButton?
-    private static let ruleRoom: CGFloat = 9
 
     var items: [CapsuleButton] = [] {
         didSet {
             // The clock shows every second: a button put back under the
             // mouse would lose its click.
             guard items != oldValue else { return }
-            oldValue.filter { $0.superview === content }.forEach { $0.removeFromSuperview() }
-            items.forEach { content.addSubview($0) }
-            content.addSubview(rule)
+            oldValue.forEach { $0.removeFromSuperview() }
+            items.forEach { buttons.addSubview($0) }
             needsLayout = true
         }
     }
 
-    var width: CGFloat {
-        items.reduce(Self.padding * 2 + (divided == nil ? 0 : Self.ruleRoom)) { $0 + $1.width }
+    /// The room each button's zone takes, the margins and the rule in it.
+    private var zones: [CGFloat] {
+        items.enumerated().map { index, item in
+            item.width
+                + (index == 0 ? Self.inset : 0)
+                + (index == items.count - 1 ? Self.inset : 0)
+                + (item === divided ? Self.ruleRoom : 0)
+        }
     }
+
+    var width: CGFloat { zones.reduce(0, +) }
 
     override init(frame: NSRect) {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.cornerRadius = TimerBar.height / 2
-            glass.contentView = content
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+            glass.contentView = NSView()
             surface = glass
         } else {
             let effect = NSVisualEffectView()
             effect.material = .popover
             effect.wantsLayer = true
             effect.layer?.cornerRadius = TimerBar.height / 2
-            effect.addSubview(content)
             surface = effect
         }
         super.init(frame: frame)
         rule.boxType = .separator
+        buttons.wantsLayer = true
         addSubview(surface)
+        addSubview(buttons)
+        buttons.addSubview(rule)
     }
 
     @available(*, unavailable)
@@ -183,19 +276,20 @@ private final class Capsule: NSView {
     override func layout() {
         super.layout()
         surface.frame = bounds
-        content.frame = bounds
+        buttons.frame = bounds
         rule.isHidden = divided == nil
-        var x = Self.padding
+        var x: CGFloat = 0
         for (index, item) in items.enumerated() {
-            // The end buttons take the padding too: the zone runs to the edge.
-            let left = index == 0 ? Self.padding : 0
-            let right = index == items.count - 1 ? Self.padding : 0
-            item.frame = NSRect(x: x - left, y: 0, width: item.width + left + right, height: bounds.height)
-            x += item.width
+            let zone = zones[index]
+            item.frame = NSRect(x: x, y: 0, width: zone, height: bounds.height)
+            item.face = NSRect(
+                x: index == 0 ? Self.inset : 0, y: Self.inset,
+                width: item.width, height: bounds.height - 2 * Self.inset
+            )
             if item === divided {
-                rule.frame = NSRect(x: x + 4, y: 10, width: 1, height: bounds.height - 20)
-                x += Self.ruleRoom
+                rule.frame = NSRect(x: x + zone - Self.ruleRoom / 2, y: 10, width: 1, height: bounds.height - 20)
             }
+            x += zone
         }
     }
 }
