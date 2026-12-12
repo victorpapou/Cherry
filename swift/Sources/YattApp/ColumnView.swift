@@ -273,8 +273,11 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
         // text reads as medium (owner 2026-12-12: «текст жирнее»).
         context.saveGState()
         context.setShouldSmoothFonts(false)
+        // The view is flipped: a smaller y draws higher. The tab's name rides
+        // 1 pt above the geometric centre — every task line gets the same
+        // bottom compensation (owner 2026-12-13: «без флага, делай везде»).
         super.draw(
-            at: CGPoint(x: renderingOrigin.x, y: renderingOrigin.y - shift),
+            at: CGPoint(x: renderingOrigin.x, y: renderingOrigin.y - shift - 1),
             in: context
         )
         context.restoreGState()
@@ -2193,12 +2196,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return }
         let size = image.size
         let field = rect.insetBy(dx: 1, dy: 1)
-        // The same bottom compensation as the tab's label: the glyph rides
-        // 1 pt above the geometric centre. The overlay is flipped — smaller
-        // y is higher on screen (owner 2026-12-13).
         let target = CGRect(
             x: field.midX - size.width / 2,
-            y: field.midY - size.height / 2 - 1,
+            y: field.midY - size.height / 2,
             width: size.width,
             height: size.height
         )

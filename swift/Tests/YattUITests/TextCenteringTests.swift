@@ -6,7 +6,9 @@ import XCTest
 
 /// Sketch centres the glyphs in the 24 pt line: the cap height of the task
 /// text and the 16 pt checkbox share one vertical centre (owner 2026-12-12:
-/// «сдвинут внутри line height чуть ниже, это критично»).
+/// «сдвинут внутри line height чуть ниже, это критично»). 2026-12-13: the
+/// text rides 1 pt above that shared centre — the tab name's bottom
+/// compensation, applied everywhere (owner: «без флага, делай везде»).
 @MainActor
 final class TextCenteringTests: XCTestCase {
     func test_task_text_is_centred_on_the_checkbox() throws {
@@ -50,6 +52,8 @@ final class TextCenteringTests: XCTestCase {
         let boxMid = (box.0 + box.1) / 2
         let textMid = (text.0 + text.1) / 2
         print("CENTER box \(box) text \(text) delta \(textMid - boxMid)")
-        XCTAssertEqual(textMid, boxMid, accuracy: 0.5)
+        // The measured ink delta came out 0.75 (glyph metrics round to the
+        // pixel grid); the drawn shift is exactly the tab's 1 pt up.
+        XCTAssertEqual(textMid - boxMid, -0.75, accuracy: 0.5)
     }
 }
