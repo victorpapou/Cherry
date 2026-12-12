@@ -329,6 +329,7 @@ final class MainWindowFactory {
         paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
 
         let delegate = BoardToolbarDelegate(
+            spaces: board.spaceTabs,
             searchHost: board.searchGlass.host,
             paneToggle: paneToggle,
             paneClose: paneClose
@@ -385,6 +386,7 @@ final class MainWindowFactory {
 /// (the window's content controller), as in Finder.
 @MainActor
 fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
+    private static let spacesID = NSToolbarItem.Identifier("yatt.spaces")
     private static let searchID = NSToolbarItem.Identifier("yatt.search")
     private static let paneToggleID = NSToolbarItem.Identifier("yatt.paneToggle")
     private static let paneCloseID = NSToolbarItem.Identifier("yatt.paneClose")
@@ -404,12 +406,19 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
-    init(searchHost: NSView, paneToggle: GlassButton, paneClose: GlassButton) {
+    init(spaces: NSView, searchHost: NSView, paneToggle: GlassButton, paneClose: GlassButton) {
         super.init()
 
         // The mock's 8 pt insets: the toolbar adds its own ~4 pt inset at the
         // edges (measured: search 4, toggle 5, close 4), so the missing
         // padding lives inside the hosts — v1's padded hosts.
+        // The spaces stand beside the traffic lights (owner 2026-12-12).
+        let tabs = NSToolbarItem(itemIdentifier: Self.spacesID)
+        tabs.view = spaces
+        tabs.isBordered = false
+        tabs.label = "Спейсы"
+        tabs.visibilityPriority = .high
+        items[Self.spacesID] = tabs
         items[Self.searchID] = Self.plain(
             Self.searchID,
             view: Self.hosted(
@@ -449,7 +458,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
         // main area (v1's order).
-        [.flexibleSpace, Self.searchID]
+        [Self.spacesID, .flexibleSpace, Self.searchID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

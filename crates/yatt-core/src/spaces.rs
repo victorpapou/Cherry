@@ -46,7 +46,7 @@ impl Spaces {
         Self {
             spaces: vec![Space {
                 id: MAIN_SPACE.into(),
-                name: "Мои задачи".into(),
+                name: "Начать".into(),
                 columns: vec![
                     column("backlog", "Бэклог", "tray", false),
                     column("in_progress", "В работе", "hammer", false),

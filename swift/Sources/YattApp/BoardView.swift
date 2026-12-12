@@ -18,7 +18,8 @@ final class BoardView: NSView {
     private let store: BoardStore
     private let columnsScroll = NSScrollView()
     private var columnsContainer: ColumnsContainerView
-    private let spaceTabs = SpaceTabs()
+    /// Hosted by the window's toolbar, beside the traffic lights.
+    let spaceTabs = SpaceTabs()
     /// Another space is open; the host closes what belonged to the last one.
     var onSpaceSwitch: (() -> Void)?
 
@@ -350,10 +351,8 @@ final class BoardView: NSView {
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = Layout.buttonGap
-        headerRow.addArrangedSubview(spaceTabs)
         headerRow.addArrangedSubview(playButton)
         headerRow.addArrangedSubview(pomodoroButton)
-        headerRow.setCustomSpacing(Layout.titleGap, after: spaceTabs)
         headerRow.translatesAutoresizingMaskIntoConstraints = false
         addSubview(headerRow)
 
