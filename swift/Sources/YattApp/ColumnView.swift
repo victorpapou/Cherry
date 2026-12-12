@@ -2183,11 +2183,50 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
+    /// TextKit starts a selection's first line at the text, while the lines
+    /// after it are covered from the column's edge: a selection running on
+    /// from a line's start takes that line's checkbox in too. The Backlog's
+    /// first task gets this from the placeholder's line above it.
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let lead = selectionLead() else { return }
+        // The same colour as the lines TextKit paints itself.
+        let active = window?.isKeyWindow == true && window?.firstResponder === self
+        (active ? selectionFill : .unemphasizedSelectedTextBackgroundColor).setFill()
+        lead.fill()
+    }
+
+    func selectionLead() -> NSRect? {
+        let selection = selectedRange()
+        let text = string as NSString
+        guard !isPage, selection.length > 0, NSMaxRange(selection) <= text.length,
+              text.paragraphRange(for: NSRange(location: selection.location, length: 0)).location
+                == selection.location,
+              text.substring(with: selection).contains("\n"),
+              let layoutManager = textLayoutManager,
+              let content = layoutManager.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: selection.location),
+              let end = content.location(start, offsetBy: 1),
+              let range = NSTextRange(location: start, end: end)
+        else { return nil }
+        var segment: CGRect?
+        layoutManager.enumerateTextSegments(in: range, type: .selection, options: []) { _, frame, _, _ in
+            segment = frame
+            return false
+        }
+        guard let segment else { return nil }
+        return NSRect(
+            x: textContainerOrigin.x, y: textContainerOrigin.y + segment.minY,
+            width: segment.minX, height: segment.height
+        )
+    }
+
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
     ) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         overlay?.needsDisplay = true
+        needsDisplay = true
         syncTypingAttributes()
     }
 
