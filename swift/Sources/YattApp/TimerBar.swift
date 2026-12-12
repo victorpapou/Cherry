@@ -39,8 +39,10 @@ final class TimerBar: NSView {
         stop.run = { [weak self] in self?.onStop?() }
         start.set(symbol: "play.fill", title: nil, tip: "Секундомер")
         tomato.set(symbol: nil, title: SymbolName.tomato, tip: "Помидор")
-        chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 10)
-        chevron.reach = 4
+        chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
+        chevron.fixedWidth = 24
+        chevron.tint = Palette.textSecondary
+        tomato.fixedWidth = 36
         skip.set(symbol: "forward.end.fill", title: nil, tip: "Пропустить перерыв")
         stop.set(symbol: "stop.fill", title: nil, tip: "Стоп")
         show(nil)
@@ -94,14 +96,17 @@ private final class CapsuleButton: NSView {
     var run: (() -> Void)?
     var onHover: (() -> Void)?
     var isHovered: Bool { hovered }
-    /// Extra room the zone of a narrow glyph takes, to be easy to hit.
-    var reach: CGFloat = 0
+    /// The fill's width, when the glyph does not set it.
+    var fixedWidth: CGFloat?
+    var tint = Palette.textPrimary {
+        didSet { icon.contentTintColor = tint }
+    }
     /// Where the fill and the glyph go inside the zone.
     var face = NSRect.zero {
         didSet { needsLayout = true }
     }
 
-    private weak var partner: CapsuleButton?
+    private(set) weak var partner: CapsuleButton?
     private let fill = FillView()
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
@@ -132,7 +137,7 @@ private final class CapsuleButton: NSView {
             NSImage(systemSymbolName: $0, accessibilityDescription: tip)?
                 .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
         }
-        icon.contentTintColor = Palette.textPrimary
+        icon.contentTintColor = tint
         label.attributedStringValue = NSAttributedString(string: title ?? "", attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
             .foregroundColor: Palette.textPrimary,
@@ -148,12 +153,12 @@ private final class CapsuleButton: NSView {
     }
     private var between: CGFloat { iconWidth > 0 && labelWidth > 0 ? 3 : 0 }
 
-    var width: CGFloat { max(28, iconWidth + between + labelWidth + 16) + reach }
+    var width: CGFloat { fixedWidth ?? max(28, iconWidth + between + labelWidth + 16) }
 
     override func layout() {
         super.layout()
         fill.frame = face
-        fill.open = partner.map { $0.frame.minX > frame.minX ? .right : .left }
+        fill.inner = partner.map { $0.frame.minX > frame.minX ? .right : .left }
         var x = (face.midX - (iconWidth + between + labelWidth) / 2).rounded()
         icon.frame = NSRect(x: x, y: face.minY, width: iconWidth, height: face.height)
         x += iconWidth + between
@@ -200,20 +205,28 @@ private final class CapsuleButton: NSView {
     }
 }
 
-/// The hover fill: a capsule, or half of one that goes on into the next button.
+/// The hover fill: round, but for the corners that face the other half of a
+/// split button (owner's reference 2026-12-12).
 private final class FillView: NSView {
     enum Side { case left, right }
-    var open: Side? {
+    var inner: Side? {
         didSet { needsDisplay = true }
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSBezierPath(rect: bounds).addClip()
-        var shape = bounds
-        if open == .left { shape.origin.x -= bounds.height }
-        if open != nil { shape.size.width += bounds.height }
+        let outer = bounds.height / 2
+        let left = inner == .left ? 6 : outer
+        let right = inner == .right ? 6 : outer
+        let (w, h) = (bounds.width, bounds.height)
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: left, y: 0))
+        path.appendArc(from: NSPoint(x: w, y: 0), to: NSPoint(x: w, y: h), radius: right)
+        path.appendArc(from: NSPoint(x: w, y: h), to: NSPoint(x: 0, y: h), radius: right)
+        path.appendArc(from: NSPoint(x: 0, y: h), to: NSPoint(x: 0, y: 0), radius: left)
+        path.appendArc(from: NSPoint(x: 0, y: 0), to: NSPoint(x: w, y: 0), radius: left)
+        path.close()
         NSColor.labelColor.setFill()
-        NSBezierPath(roundedRect: shape, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        path.fill()
     }
 }
 
@@ -222,6 +235,7 @@ private final class FillView: NSView {
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
+    private static let split: CGFloat = 2
     private let surface: NSView
     private let buttons = NSView()
     private let rule = NSBox()
@@ -254,6 +268,7 @@ private final class Capsule: NSView {
     private var zones: [CGFloat] {
         items.enumerated().map { index, item in
             item.width
+                + (index > 0 && items[index - 1] === item.partner ? Self.split : 0)
                 + (index == 0 ? Self.inset : 0)
                 + (index == items.count - 1 ? Self.inset : 0)
                 + (item === divided ? Self.ruleRoom : 0)
@@ -296,7 +311,9 @@ private final class Capsule: NSView {
             let zone = zones[index]
             item.frame = NSRect(x: x, y: 0, width: zone, height: bounds.height)
             item.face = NSRect(
-                x: index == 0 ? Self.inset : 0, y: Self.inset,
+                x: index == 0 ? Self.inset
+                    : items[index - 1] === item.partner ? Self.split : 0,
+                y: Self.inset,
                 width: item.width, height: bounds.height - 2 * Self.inset
             )
             if item === divided {
