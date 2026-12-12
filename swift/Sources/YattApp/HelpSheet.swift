@@ -14,78 +14,116 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         case action(String, String)
     }
 
-    /// The editor's shortcuts that are not in the menus (owner request:
-    /// kept in one place). Tab / ⇧Tab / ⌘⌫ and the rest come from the
-    /// «Задача» menu; these do not exist anywhere in the menus. Several
-    /// combos of one action are separated by « / ».
+    /// The editor's keys, which the menus do not carry or name otherwise.
+    /// The section comes first. Several combos are separated by « / ».
     static let editorEntries: [Entry] = [
         .section("Редактирование"),
         .action("Новая задача", "↩"),
         .action("Удалить пустую задачу", "⌫"),
-        .action("Отметить выполненной", "⌘↩"),
-        .action("Выше / ниже в колонке", "⌘↓ / ⌘↑"),
+        .action("Вложить / вынести", "⇥ / ⇧⇥"),
+        .action("Выше / ниже в колонке", "⌘↑ / ⌘↓"),
+        .action("В соседнюю колонку", "⌘← / ⌘→"),
     ]
 
-    /// The entries from the real menu tree: every submenu with keyed items
-    /// becomes a section (its title), every item with a key equivalent
-    /// becomes a row. The list cannot drift from the real shortcuts: each
-    /// action keeps exactly its own combos, without repeats.
+    private static let ownPrefix = "yatt."
+
+    /// Marks the items this app put into its menu. macOS adds its own
+    /// (dictation, emoji, autofill…) later, without the mark.
+    static func markOwn(_ menu: NSMenu) {
+        for item in menu.items {
+            item.identifier = NSUserInterfaceItemIdentifier(ownPrefix + item.title)
+            if let submenu = item.submenu { markOwn(submenu) }
+        }
+    }
+
+    private static let systemActions: Set<String> = ["startDictation:", "orderFrontCharacterPalette:"]
+
+    private static func isListed(_ item: NSMenuItem) -> Bool {
+        !item.isSeparatorItem && !item.isHidden && !item.isAlternate
+            && !item.keyEquivalent.isEmpty
+            && item.identifier?.rawValue.hasPrefix(ownPrefix) == true
+            && !systemActions.contains(item.action.map(NSStringFromSelector) ?? "")
+    }
+
+    /// The editor's section, then every menu that has items of ours with a
+    /// key: all of them, submenus included.
     static func entries(from mainMenu: NSMenu) -> [Entry] {
-        var entries: [Entry] = []
-        var seen = Set<String>()
+        func keyed(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { item -> [NSMenuItem] in
+                if item.isHidden { return [] }
+                return (isListed(item) ? [item] : []) + (item.submenu.map(keyed) ?? [])
+            }
+        }
+        var entries = editorEntries
         for item in mainMenu.items {
             guard let submenu = item.submenu else { continue }
-            let rows: [Entry] = submenu.items.compactMap { entry in
-                guard !entry.isSeparatorItem, entry.action != nil,
-                      !entry.keyEquivalent.isEmpty
-                else { return nil }
-                let combo = Self.keyCombo(for: entry)
-                // The same action with the same keys twice is a repeat.
-                guard seen.insert("\(entry.title)\u{0}\(combo)").inserted
-                else { return nil }
-                return .action(entry.title, combo)
-            }
+            let rows = keyed(submenu).map { Entry.action($0.title, keyCombo(for: $0)) }
             guard !rows.isEmpty else { continue }
             // The app menu has no title of its own.
-            let title = submenu.title.isEmpty ? "Приложение" : submenu.title
-            entries.append(.section(title))
+            entries.append(.section(submenu.title.isEmpty ? "Приложение" : submenu.title))
             entries.append(contentsOf: rows)
         }
-        entries.append(contentsOf: editorEntries)
         return entries
     }
 
-    /// The item's keys as they are shown in menus: the modifier symbols in
-    /// the standard macOS order (⌃ ⌥ ⇧ ⌘), then the key.
+    /// The item's keys as menus show them: 🌐, then ⌃ ⌥ ⇧ ⌘, then the key.
     static func keyCombo(for item: NSMenuItem) -> String {
+        let key = item.keyEquivalent
+        var mask = item.keyEquivalentModifierMask
+        // Backtab, and a capital letter, stand for ⇧.
+        if key == "\u{19}" || (key != key.lowercased() && key == key.uppercased()) {
+            mask.insert(.shift)
+        }
         var symbols = ""
-        let mask = item.keyEquivalentModifierMask
+        if mask.contains(.function) { symbols += "🌐" }
         if mask.contains(.control) { symbols += "⌃" }
         if mask.contains(.option) { symbols += "⌥" }
         if mask.contains(.shift) { symbols += "⇧" }
         if mask.contains(.command) { symbols += "⌘" }
-        return symbols + displayKey(item.keyEquivalent)
+        return symbols + displayKey(key)
     }
 
     private static func displayKey(_ key: String) -> String {
         switch key {
-        case "\r": return "↩"
-        case "\t": return "⇥"
+        case "\r", "\u{3}": return "↩"
+        case "\t", "\u{19}": return "⇥"
         case "\u{1b}": return "⎋"
-        case "\u{8}": return "⌫"
+        case "\u{8}", "\u{7F}": return "⌫"
+        case "\u{F728}": return "⌦"
+        case " ": return "Пробел"
         case "\u{F700}": return "↑"
         case "\u{F701}": return "↓"
-        case "\u{F702}": return "→"
-        case "\u{F703}": return "←"
-        default: return key.uppercased()
+        case "\u{F702}": return "←"
+        case "\u{F703}": return "→"
+        default:
+            if let code = key.unicodeScalars.first?.value, (0xF704...0xF70F).contains(code) {
+                return "F\(code - 0xF704 + 1)"
+            }
+            return key.uppercased()
         }
+    }
+
+    /// One plate per modifier, one for the key («F12», «Пробел»).
+    static func plates(of combo: String) -> [String] {
+        var rest = Substring(combo)
+        var plates: [String] = []
+        while let first = rest.first, "🌐⌃⌥⇧⌘".contains(first), rest.count > 1 {
+            plates.append(String(rest.removeFirst()))
+        }
+        if !rest.isEmpty { plates.append(String(rest)) }
+        return plates
     }
 
     private var entries: [Entry] = []
 
     private enum Metrics {
-        static let scrollHeight: CGFloat = 420
-        static let cellPadding: CGFloat = 2
+        static let width: CGFloat = 500
+        static let scrollHeight: CGFloat = 480
+        static let margin: CGFloat = 20
+        static let gap: CGFloat = 16
+        static let rowPadY: CGFloat = 6
+        static let rowPadX: CGFloat = 12
+        static let sectionExtra: CGFloat = 8
     }
 
     /// The sheet window: presented on the main window through
@@ -101,7 +139,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 528))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: Metrics.width, height: 560))
 
         entries = Self.entries(from: NSApp.mainMenu ?? NSMenu())
 
@@ -119,7 +157,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         let table = NSTableView()
         let actionColumn = NSTableColumn(identifier: .init("action"))
         actionColumn.title = "Действие"
-        actionColumn.width = 280
+        actionColumn.width = 300
         actionColumn.minWidth = 120
         table.addTableColumn(actionColumn)
         let keysColumn = NSTableColumn(identifier: .init("keys"))
@@ -135,20 +173,20 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         // The rows size themselves from the cells' Auto Layout — compact,
         // no extra air (owner request 2026-12-12).
         table.usesAutomaticRowHeights = true
-        table.intercellSpacing = NSSize(width: 0, height: 1)
+        table.intercellSpacing = .zero
+        table.floatsGroupRows = false
         table.selectionHighlightStyle = .none
         table.allowsColumnResizing = false
         table.focusRingType = .none
         table.usesAlternatingRowBackgroundColors = true
-        table.style = .inset
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.style = .plain
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
 
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
-        scroll.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 20)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(scroll)
 
@@ -166,6 +204,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         let cancel = NSButton(title: "", target: self, action: #selector(close))
         cancel.keyEquivalent = "\u{1b}"
         cancel.keyEquivalentModifierMask = []
+        cancel.isBordered = false  // a bordered one shows a sliver even at 0×0
         cancel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(cancel)
         NSLayoutConstraint.activate([
@@ -173,24 +212,25 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             cancel.heightAnchor.constraint(equalToConstant: 0),
         ])
 
+        let listHeight = scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight)
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            title.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
+            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
+            title.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin),
 
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.margin),
+            scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap),
             // The list's own height: more rows scroll.
-            scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight),
-            scroll.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -16),
+            listHeight,
+            scroll.bottomAnchor.constraint(equalTo: done.topAnchor, constant: -Metrics.gap),
 
             table.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             table.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             table.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             table.bottomAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.bottomAnchor),
 
-            done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.margin),
+            done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.margin),
             done.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
         ])
 
@@ -199,12 +239,22 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         root.frame = NSRect(
             x: 0,
             y: 0,
-            width: 460,
-            height: 16 + title.intrinsicContentSize.height + 8
-                + Metrics.scrollHeight + 16 + done.intrinsicContentSize.height + 16
+            width: Metrics.width,
+            height: Metrics.margin + title.intrinsicContentSize.height + Metrics.gap
+                + Metrics.scrollHeight + Metrics.gap + done.intrinsicContentSize.height + Metrics.margin
         )
 
         view = root
+
+        // The whole list at once, as far as the screen allows: a section
+        // below the fold reads as an empty one.
+        root.layoutSubtreeIfNeeded()
+        table.layoutSubtreeIfNeeded()
+        let content = table.numberOfRows > 0 ? table.rect(ofRow: table.numberOfRows - 1).maxY : 0
+        let chrome = root.frame.height - Metrics.scrollHeight
+        let room = (NSScreen.main?.visibleFrame.height ?? 800) - chrome - 80
+        listHeight.constant = max(200, min(content, room))
+        root.frame.size.height = chrome + listHeight.constant
     }
 
     /// Ends the sheet (`NSWindow.endSheet` — the counterpart of the file
@@ -249,14 +299,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
                 label.translatesAutoresizingMaskIntoConstraints = false
                 cell.addSubview(label)
                 NSLayoutConstraint.activate([
-                    label.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
-                    label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                    label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Metrics.rowPadX),
                     label.topAnchor.constraint(
-                        greaterThanOrEqualTo: cell.topAnchor, constant: Metrics.cellPadding
+                        equalTo: cell.topAnchor, constant: Metrics.rowPadY + Metrics.sectionExtra
                     ),
-                    label.bottomAnchor.constraint(
-                        lessThanOrEqualTo: cell.bottomAnchor, constant: -Metrics.cellPadding
-                    ),
+                    label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -Metrics.rowPadY),
                 ])
                 cell.textField = label
             }
@@ -293,18 +340,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             label.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(label)
             NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
-                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                // At least 12 pt of air to the keys column.
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Metrics.rowPadX),
                 label.trailingAnchor.constraint(
-                    lessThanOrEqualTo: cell.trailingAnchor, constant: -12
+                    lessThanOrEqualTo: cell.trailingAnchor, constant: -Metrics.rowPadX
                 ),
-                label.topAnchor.constraint(
-                    greaterThanOrEqualTo: cell.topAnchor, constant: Metrics.cellPadding
-                ),
-                label.bottomAnchor.constraint(
-                    lessThanOrEqualTo: cell.bottomAnchor, constant: -Metrics.cellPadding
-                ),
+                label.topAnchor.constraint(equalTo: cell.topAnchor, constant: Metrics.rowPadY),
+                label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -Metrics.rowPadY),
             ])
             cell.textField = label
         }
@@ -327,7 +368,7 @@ final class ShortcutCellView: NSTableCellView {
         static let plateMinWidth: CGFloat = 20
         static let plateRadius: CGFloat = 4
         static let plateGap: CGFloat = 4
-        static let cellPadding: CGFloat = 2
+        static let cellPadding: CGFloat = 6
     }
 
     /// The plates of one action; several combos are separated by « / ».
@@ -348,7 +389,7 @@ final class ShortcutCellView: NSTableCellView {
         addSubview(keysStack)
 
         NSLayoutConstraint.activate([
-            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             keysStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             keysStack.topAnchor.constraint(
                 greaterThanOrEqualTo: topAnchor, constant: Metrics.cellPadding
@@ -382,7 +423,7 @@ final class ShortcutCellView: NSTableCellView {
                 slash.textColor = .secondaryLabelColor
                 keysStack.addArrangedSubview(slash)
             }
-            for key in combo.map({ String($0) }) {
+            for key in HelpSheetController.plates(of: combo) {
                 keysStack.addArrangedSubview(Self.makePlate(key))
             }
         }

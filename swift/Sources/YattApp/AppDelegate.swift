@@ -299,6 +299,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Minimal native menu: the app menu (Quit) and View → «Панель задачи»
     /// (⌘⌥I), which `NSSplitViewController` handles through the responder chain.
     private func installMainMenu() {
+        NSApp.mainMenu = makeMainMenu()
+    }
+
+    /// Separate from installing it, so that the help list can be checked
+    /// against the real menu.
+    func makeMainMenu() -> NSMenu {
         let mainMenu = NSMenu()
 
         let appItem = NSMenuItem()
@@ -385,7 +391,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         taskMenu.addItem(TaskMenu.makeSettingsItem(target: self))
         taskItem.submenu = taskMenu
 
-        NSApp.mainMenu = mainMenu
+        HelpSheetController.markOwn(mainMenu)
+        return mainMenu
     }
 
     // MARK: - App-wide undo/redo (phase 4d)

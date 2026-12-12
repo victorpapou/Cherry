@@ -26,59 +26,84 @@ final class HelpSheetTests: XCTestCase {
 
     // MARK: - Entries from the real menu tree
 
-    func test_entries_come_from_a_real_menu_tree() {
-        let editMenu = NSMenu(title: "Правка")
-        let undo = NSMenuItem(
-            title: "Отменить",
-            action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "z"
-        )
-        editMenu.addItem(undo)
-        let redo = NSMenuItem(
-            title: "Повторить",
-            action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "\t"
-        )
-        redo.keyEquivalentModifierMask = [.shift]
-        editMenu.addItem(redo)
-        editMenu.addItem(.separator())
-        // A keyed item without an action is not a shortcut.
-        editMenu.addItem(NSMenuItem(title: "Мёртвый", action: nil, keyEquivalent: "x"))
-
-        let appMenu = NSMenu(title: "")
-        appMenu.addItem(NSMenuItem(title: "Пустой", action: nil, keyEquivalent: ""))
-
+    private func menu(_ items: [NSMenuItem], title: String = "Меню") -> NSMenu {
+        let sub = NSMenu(title: title)
+        items.forEach(sub.addItem)
+        let root = NSMenuItem()
+        root.submenu = sub
         let main = NSMenu()
-        for submenu in [appMenu, editMenu] {
-            let item = NSMenuItem()
-            item.submenu = submenu
-            main.addItem(item)
-        }
+        main.addItem(root)
+        return main
+    }
 
-        // The untitled menu becomes «Приложение» (its items carry no keys —
-        // no section); «Правка» lists only its live keyed items; the
-        // editor's section closes the list.
-        let entries = HelpSheetController.entries(from: main)
+    private func item(
+        _ title: String, _ key: String, _ mask: NSEvent.ModifierFlags = [.command],
+        _ action: Selector = #selector(NSApplication.terminate(_:))
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = mask
+        return item
+    }
+
+    func test_every_special_key_has_its_symbol() {
+        let cases: [(String, NSEvent.ModifierFlags, String)] = [
+            ("\u{F700}", [], "↑"), ("\u{F701}", [], "↓"), ("\u{F702}", [], "←"), ("\u{F703}", [], "→"),
+            ("\r", [], "↩"), ("\u{3}", [], "↩"), ("\t", [], "⇥"), ("\u{19}", [], "⇧⇥"),
+            ("\u{8}", [], "⌫"), ("\u{7F}", [], "⌫"), ("\u{F728}", [], "⌦"), ("\u{1b}", [], "⎋"),
+            (" ", [], "Пробел"), ("\u{F704}", [], "F1"), ("\u{F70F}", [], "F12"),
+            ("f", [.function], "🌐F"), ("Z", [.command], "⇧⌘Z"),
+            ("a", [.command, .shift, .option, .control], "⌃⌥⇧⌘A"),
+        ]
+        for (key, mask, shown) in cases {
+            XCTAssertEqual(HelpSheetController.keyCombo(for: item("x", key, mask)), shown)
+        }
+        XCTAssertEqual(HelpSheetController.plates(of: "⇧⌘F12"), ["⇧", "⌘", "F12"])
+        XCTAssertEqual(HelpSheetController.plates(of: "Пробел"), ["Пробел"])
+    }
+
+    func test_only_our_visible_items_are_listed() {
+        let hidden = item("Скрытый", "h")
+        hidden.isHidden = true
+        let alternate = item("Другой", "j")
+        alternate.isAlternate = true
+        let main = menu([
+            item("Наш", "a"), hidden, alternate,
+            item("Start Dictation", "d", [], Selector(("startDictation:"))),
+            item("Emoji & Symbols", " ", [.control, .command], Selector(("orderFrontCharacterPalette:"))),
+        ])
+        HelpSheetController.markOwn(main)
+        // What macOS adds later has no mark.
+        main.items[0].submenu!.addItem(item("AutoFill", "k"))
         XCTAssertEqual(
-            entries,
-            [.section("Правка"),
-             .action("Отменить", "⌘Z"),
-             .action("Повторить", "⇧⇥")] + HelpSheetController.editorEntries
+            HelpSheetController.entries(from: main),
+            HelpSheetController.editorEntries + [.section("Меню"), .action("Наш", "⌘A")]
         )
     }
 
-    func test_editor_entries_list_the_shortcuts_outside_the_menus() {
-        // The editor's shortcuts the menus do not carry (owner request:
-        // from one place in the code); the clean notation: one combo per
-        // plate, several combos of an action through « / ».
-        XCTAssertEqual(
-            HelpSheetController.editorEntries,
-            [.section("Редактирование"),
-             .action("Новая задача", "↩"),
-             .action("Удалить пустую задачу", "⌫"),
-             .action("Отметить выполненной", "⌘↩"),
-             .action("Выше / ниже в колонке", "⌘↓ / ⌘↑")]
-        )
+    func test_the_list_matches_the_real_main_menu() {
+        let main = AppDelegate().makeMainMenu()
+        var expected: [String] = []
+        func walk(_ menu: NSMenu) {
+            for item in menu.items {
+                if !item.keyEquivalent.isEmpty { expected.append(item.title) }
+                if let submenu = item.submenu { walk(submenu) }
+            }
+        }
+        walk(main)
+        let entries = HelpSheetController.entries(from: main)
+        XCTAssertEqual(entries.first, .section("Редактирование"))
+        let listed = entries.dropFirst(HelpSheetController.editorEntries.count).compactMap {
+            entry -> String? in
+            if case .action(let name, _) = entry { return name }
+            return nil
+        }
+        XCTAssertEqual(listed, expected)
+        for entry in entries {
+            switch entry {
+            case .section(let name): print("LIST [\(name)]")
+            case .action(let name, let keys): print("LIST \(name) → \(keys)")
+            }
+        }
     }
 
     // MARK: - The reuse bug: no plates of other rows accumulate
@@ -119,6 +144,7 @@ final class HelpSheetTests: XCTestCase {
         root.submenu = menu
         let main = NSMenu()
         main.addItem(root)
+        HelpSheetController.markOwn(main)
 
         let original = NSApp.mainMenu
         NSApp.mainMenu = main
