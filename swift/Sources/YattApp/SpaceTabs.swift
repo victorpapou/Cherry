@@ -514,7 +514,7 @@ private final class BadgeView: NSView {
         var strengths: [CGFloat] = dark ? [0.27, 0.11, 0.08] : [0.04, 0.08, 0.12]
         if tint != nil, dark {
             context.setBlendMode(.plusLighter)
-            strengths = [0.55, 0.3, 0.22]
+            strengths = [0.4, 0.2, 0.15]
         }
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,
