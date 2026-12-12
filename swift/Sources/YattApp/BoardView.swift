@@ -674,7 +674,6 @@ private final class ColumnsContainerView: NSView {
         }
         // The «+» stands right after the last column's title.
         if let last = columnViews.last {
-            last.layoutSubtreeIfNeeded()
             addColumn.frame = NSRect(
                 x: last.frame.minX + last.titleEnd + 6,
                 y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24

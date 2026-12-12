@@ -21,7 +21,11 @@ final class ColumnView: NSView {
     private let presentation: ColumnPresentation
     private let header = NSView()
     /// Where the title ends, for what stands beside it.
-    var titleEnd: CGFloat { titleField.frame.maxX }
+    /// Counted from the string: the header may not be laid out yet.
+    var titleEnd: CGFloat {
+        Self.titleLeft + ceil(titleField.attributedStringValue.size().width)
+    }
+    private static let titleLeft: CGFloat = 48
     /// Right click on the header: rename, move, delete the column.
     var headerMenu: NSMenu? {
         get { header.menu }
