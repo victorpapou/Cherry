@@ -24,9 +24,6 @@ final class SpaceTabs: NSView {
 
     /// Rex's row (measured 2026-12-13).
     private static let height: CGFloat = 30
-    /// «+» is its glyph and no more, this far after the last tab.
-    private static let plusGap: CGFloat = 4
-    private static let plusWidth: CGFloat = 14
     /// A space just made, waiting for its place to pop into.
     private var born: String?
     private static let gap: CGFloat = 2
@@ -53,7 +50,7 @@ final class SpaceTabs: NSView {
 
     override var intrinsicContentSize: NSSize {
         let width = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        return NSSize(width: width + Self.plusGap + Self.plusWidth, height: Self.height)
+        return NSSize(width: width + Self.height, height: Self.height)
     }
 
     private var shown: [SpaceInfo] = []
@@ -148,9 +145,7 @@ final class SpaceTabs: NSView {
             tab.face.frame = tab.button.bounds
             x += width + Self.gap
         }
-        addButton.frame = NSRect(
-            x: x - Self.gap + Self.plusGap, y: 0, width: Self.plusWidth, height: Self.height
-        )
+        addButton.frame = NSRect(x: x, y: 0, width: Self.height, height: Self.height)
         place(animated: false)
         watchBand()
         pop()
