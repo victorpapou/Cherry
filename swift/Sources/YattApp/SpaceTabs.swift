@@ -241,7 +241,12 @@ final class SpaceTabs: NSView {
         )
         band.changed = { [weak self] inside in
             guard let self else { return }
-            Glide.alpha(addButton, to: inside ? 1 : 0, law: Tuning.drag)
+            // As the column's «+» does: quick to come, softer to go.
+            if inside {
+                Glide.alpha(addButton, to: 1, law: Tuning.drag)
+            } else {
+                Glide.alpha(addButton, to: 0)
+            }
         }
         let area = NSTrackingArea(
             rect: rect, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: band

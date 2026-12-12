@@ -67,6 +67,32 @@ final class ColumnMenu: NSObject {
         return menu
     }
 
+    private var iconPopover: GlassMenu?
+
+    /// The icons, in a popover under the column's own.
+    func pickIcon(_ column: ColumnInfo, at anchor: NSView) {
+        if iconPopover?.isOpen == true {
+            iconPopover?.close()
+            return
+        }
+        let grid = IconGrid(Self.icons, current: column.icon) { [weak self] name in
+            self?.iconPopover?.close()
+            self?.perform { try self?.store.updateColumn(column.id, name: column.name, icon: name) }
+        }
+        let popover = GlassMenu(content: grid, width: grid.frame.width, height: grid.frame.height)
+        iconPopover = popover
+        popover.toggle(anchor: anchor)
+    }
+
+    /// The column's settings: still to come (owner 2026-12-13).
+    func settings(_ column: ColumnInfo, in window: NSWindow) {
+        let alert = NSAlert()
+        alert.messageText = "Колонка «\(column.name)»"
+        alert.informativeText = "Настройки в разработке."
+        alert.addButton(withTitle: "Понятно")
+        alert.beginSheetModal(for: window)
+    }
+
     func add(in window: NSWindow) {
         ask("Новая колонка", "", window) { [weak self] in try self?.store.addColumn(name: $0) }
     }

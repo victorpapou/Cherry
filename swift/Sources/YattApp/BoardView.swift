@@ -437,6 +437,13 @@ private final class ColumnsContainerView: NSView {
             columnViews[index].headerMenu = columnMenu.menu(for: column, at: index, of: columns.count)
         }
         columnViews.forEach { $0.footer = Layout.columnFooterHeight }
+        for (column, view) in zip(columns, columnViews) {
+            view.onTitle = { [weak self] in
+                guard let window = self?.window else { return }
+                self?.columnMenu.settings(column, in: window)
+            }
+            view.onIcon = { [weak self] anchor in self?.columnMenu.pickIcon(column, at: anchor) }
+        }
         addColumn.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новая колонка")
         addColumn.isBordered = false
         addColumn.contentTintColor = Palette.textSecondary
@@ -464,10 +471,12 @@ private final class ColumnsContainerView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         Glide.alpha(addColumn, to: 1, law: Tuning.drag)
+        columnViews.last?.plusShown = true
     }
 
     override func mouseExited(with event: NSEvent) {
         Glide.alpha(addColumn, to: 0)
+        columnViews.last?.plusShown = false
     }
 
     @objc private func askColumn() {
@@ -525,10 +534,10 @@ private final class ColumnsContainerView: NSView {
             )
             if view.frame != frame { view.frame = frame }
         }
-        // The «+» stands right after the last column's title.
+        // The «+» stands at the header's right edge, its ink on the margin.
         if let last = columnViews.last {
             addColumn.frame = NSRect(
-                x: last.frame.minX + last.titleEnd + 6,
+                x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5,
                 y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
             )
         }

@@ -1,0 +1,92 @@
+import AppKit
+import YattUI
+
+/// A clickable part of a column's header, drawn by what lies under it. Right
+/// clicks go on to the header's menu.
+final class HeaderControl: NSView {
+    var onClick: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
+    /// A soft fill under the mouse, for a part that shows no other sign.
+    var fills = false
+
+    private var hovered = false {
+        didSet {
+            needsDisplay = fills
+            onHover?(hovered)
+        }
+    }
+
+    init(_ label: String) {
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(label)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard fills, hovered else { return }
+        NSColor.labelColor.withAlphaComponent(0.08).setFill()
+        NSBezierPath.smooth(bounds, radius: 6).fill()
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
+}
+
+/// The column's icons to choose from, six in a row.
+final class IconGrid: NSView {
+    private static let cell: CGFloat = 30
+    private static let inset: CGFloat = 8
+    private static let perRow = 6
+    private let pick: (String) -> Void
+    private let names: [String]
+
+    init(_ names: [String], current: String, pick: @escaping (String) -> Void) {
+        self.names = names
+        self.pick = pick
+        let rows = (names.count + Self.perRow - 1) / Self.perRow
+        super.init(frame: NSRect(
+            x: 0, y: 0,
+            width: CGFloat(Self.perRow) * Self.cell + 2 * Self.inset,
+            height: CGFloat(rows) * Self.cell + 2 * Self.inset
+        ))
+        for (index, name) in names.enumerated() {
+            let control = HeaderControl(name)
+            control.fills = true
+            control.frame = NSRect(
+                x: Self.inset + CGFloat(index % Self.perRow) * Self.cell,
+                y: Self.inset + CGFloat(index / Self.perRow) * Self.cell,
+                width: Self.cell, height: Self.cell
+            )
+            control.onClick = { [weak self] in self?.pick(name) }
+            let icon = NSImageView(frame: control.bounds)
+            icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+            icon.contentTintColor = name == current ? .controlAccentColor : Palette.textPrimary
+            control.addSubview(icon)
+            addSubview(control)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+}

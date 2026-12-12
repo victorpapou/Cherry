@@ -20,12 +20,22 @@ final class ColumnView: NSView {
     private let store: BoardStore
     private let presentation: ColumnPresentation
     private let header = NSView()
-    /// Where the title ends, for what stands beside it.
     /// Counted from the string: the header may not be laid out yet.
-    var titleEnd: CGFloat {
-        Self.titleLeft + ceil(titleField.attributedStringValue.size().width)
-    }
+    private var titleWidth: CGFloat { ceil(titleField.attributedStringValue.size().width) + 1 }
     private static let titleLeft: CGFloat = 48
+    /// The room «+» takes at the header's right edge, when it shows there.
+    static let plusRoom: CGFloat = 24
+    var plusShown = false {
+        didSet { if plusShown != oldValue { fadeTitle() } }
+    }
+    var onTitle: (() -> Void)?
+    /// A click on the icon; the view is where to open the choice.
+    var onIcon: ((NSView) -> Void)?
+    private let iconControl = HeaderControl("Значок колонки")
+    private let titleControl = HeaderControl("Настройки колонки")
+    private let pencil = NSImageView()
+    private var pencilShown = false
+    private let titleFade = CAGradientLayer()
     /// Right click on the header: rename, move, delete the column.
     var headerMenu: NSMenu? {
         get { header.menu }
@@ -92,7 +102,32 @@ final class ColumnView: NSView {
                 }(),
             ]
         )
+        titleField.wantsLayer = true
         header.addSubview(titleField)
+
+        pencil.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular))
+        pencil.contentTintColor = Palette.textSecondary
+        pencil.alphaValue = 0
+        header.addSubview(pencil)
+        iconControl.fills = true
+        iconControl.onClick = { [weak self] in
+            guard let self else { return }
+            onIcon?(iconControl)
+        }
+        titleControl.onClick = { [weak self] in self?.onTitle?() }
+        titleControl.onHover = { [weak self] over in
+            guard let self else { return }
+            pencilShown = over
+            if over {
+                Glide.alpha(pencil, to: 1, law: Tuning.drag)
+            } else {
+                Glide.alpha(pencil, to: 0)
+            }
+            fadeTitle()
+        }
+        header.addSubview(iconControl)
+        header.addSubview(titleControl)
 
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -109,6 +144,37 @@ final class ColumnView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+
+    /// The name runs as far as the header lets it and melts away before what
+    /// stands there: the «+», the pencil. A name that fits is left alone.
+    private func fadeTitle() {
+        guard bounds.width > 0 else { return }
+        let length: CGFloat = 32
+        let limit = bounds.width - Layout.columnHeaderPadX - (plusShown ? Self.plusRoom + 4 : 0)
+        let room = max(0, limit - Self.titleLeft - (pencilShown ? 18 : 0))
+        let width = titleWidth
+        let shown = min(width, room)
+        let pencilX = Self.titleLeft + shown + 4
+        pencil.frame = NSRect(x: pencilX, y: (Layout.columnHeaderHeight - 16) / 2, width: 14, height: 16)
+        titleControl.frame = NSRect(
+            x: Self.titleLeft - 4, y: (Layout.columnHeaderHeight - 24) / 2,
+            width: shown + 4 + 20, height: 24
+        )
+        let wide = width + length
+        let end = width > room ? room : wide
+        let fresh = titleField.layer?.mask !== titleFade
+        CATransaction.begin()
+        CATransaction.setDisableActions(fresh || window == nil)
+        CATransaction.setAnimationDuration(0.2)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        titleFade.startPoint = CGPoint(x: 0, y: 0.5)
+        titleFade.endPoint = CGPoint(x: 1, y: 0.5)
+        titleFade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        titleFade.locations = [0, NSNumber(value: Double(width / wide)), 1]
+        titleFade.frame = CGRect(x: end - wide, y: 0, width: wide, height: Typography.columnTitleLineHeight)
+        titleField.layer?.mask = titleFade
+        CATransaction.commit()
+    }
 
     func apply(snapshot: [TaskRow]) {
         editor.apply(rows: snapshot)
@@ -153,9 +219,11 @@ final class ColumnView: NSView {
             x: Layout.columnHeaderPadX + iconSize + Layout.columnIconGap,
             y: (Layout.columnHeaderHeight - Typography.columnTitleLineHeight) / 2
                 + Typography.columnTitleInkLift,
-            width: bounds.width - 48,
+            width: titleWidth,
             height: Typography.columnTitleLineHeight
         )
+        iconControl.frame = iconSlot.frame.insetBy(dx: -4, dy: -4)
+        fadeTitle()
 
         let viewport = scrollView.contentView.bounds.size
         editor.updateSize(width: viewport.width, viewportHeight: viewport.height)
