@@ -40,9 +40,11 @@ final class TimerBar: NSView {
         start.set(symbol: "play.fill", title: nil, tip: "Секундомер")
         tomato.set(symbol: nil, title: SymbolName.tomato, tip: "Помидор")
         chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
-        chevron.fixedWidth = 18
+        chevron.fixedWidth = 20
+        chevron.padding.right = 2
         chevron.tint = Palette.textSecondary
-        tomato.fixedWidth = TimerBar.height - 8
+        tomato.fixedWidth = TimerBar.height - 6
+        tomato.padding.left = 2
         skip.set(symbol: "forward.end.fill", title: nil, tip: "Пропустить перерыв")
         stop.set(symbol: "stop.fill", title: nil, tip: "Стоп")
         show(nil)
@@ -98,6 +100,8 @@ private final class CapsuleButton: NSView {
     var isHovered: Bool { hovered }
     /// The fill's width, when the glyph does not set it.
     var fixedWidth: CGFloat?
+    /// Room beside the glyph, inside the fill.
+    var padding = NSEdgeInsets()
     var tint = Palette.textPrimary {
         didSet { icon.contentTintColor = tint }
     }
@@ -159,7 +163,8 @@ private final class CapsuleButton: NSView {
         super.layout()
         fill.frame = face
         fill.inner = partner.map { $0.frame.minX > frame.minX ? .right : .left }
-        var x = (face.midX - (iconWidth + between + labelWidth) / 2).rounded()
+        var x = (face.midX + (padding.left - padding.right) / 2
+            - (iconWidth + between + labelWidth) / 2).rounded()
         icon.frame = NSRect(x: x, y: face.minY, width: iconWidth, height: face.height)
         x += iconWidth + between
         let height = label.fittingSize.height
@@ -234,7 +239,7 @@ private final class FillView: NSView {
 /// glass, not inside it: nothing of the glass stands between them and a click.
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
-    private static let ruleRoom: CGFloat = 5
+    private static let ruleRoom: CGFloat = 1
     private static let split: CGFloat = 1
     private let surface: NSView
     private let buttons = NSView()
@@ -317,7 +322,7 @@ private final class Capsule: NSView {
                 width: item.width, height: bounds.height - 2 * Self.inset
             )
             if item === divided {
-                rule.frame = NSRect(x: x + zone - Self.ruleRoom / 2 - 0.5, y: 10, width: 1, height: bounds.height - 20)
+                rule.frame = NSRect(x: x + zone - Self.ruleRoom, y: 10, width: 1, height: bounds.height - 20)
             }
             x += zone
         }
