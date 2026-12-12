@@ -509,12 +509,12 @@ private final class BadgeView: NSView {
         let rim = round(1.25).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
         context.addPath(rim)
         context.clip()
-        // On a colour a plain white film is lost: it is added to the colour,
-        // and more of it.
+        // On a colour a plain white film is lost: it is laid over (overlay),
+        // so it stays the colour's own.
         var strengths: [CGFloat] = dark ? [0.27, 0.11, 0.08] : [0.04, 0.08, 0.12]
         if tint != nil, dark {
-            context.setBlendMode(.plusLighter)
-            strengths = [0.4, 0.2, 0.15]
+            context.setBlendMode(.overlay)
+            strengths = [0.55, 0.35, 0.25]
         }
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,
