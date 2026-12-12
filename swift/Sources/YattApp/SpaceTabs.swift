@@ -301,6 +301,7 @@ private final class TabFace: NSView {
         didSet {
             guard isHovered != oldValue else { return }
             Glide.alpha(more, to: isHovered ? 1 : 0, law: Tuning.drag)
+            tint()
             needsLayout = true
         }
     }
@@ -325,11 +326,31 @@ private final class TabFace: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private var rest = Palette.textPrimary
+
     func show(_ name: String, _ color: NSColor) {
         label.stringValue = name
-        label.textColor = color
+        rest = color
+        tint()
         needsLayout = true
     }
+
+    /// Under the mouse the name lights up, crossfading as Rex's does.
+    private func tint() {
+        let color = isHovered ? Palette.textPrimary : rest
+        guard color != label.textColor else { return }
+        if window != nil {
+            let transition = CATransition()
+            transition.duration = Self.glide
+            label.layer?.add(transition, forKey: "tint")
+        }
+        label.textColor = color
+    }
+
+    /// Rex's fade, measured 2026-12-13: 22 pt long, sliding in from the
+    /// right edge to stop at the button.
+    private static let fadeLength: CGFloat = 22
+    private static let glide: CFTimeInterval = 0.2
 
     override func layout() {
         super.layout()
@@ -343,20 +364,25 @@ private final class TabFace: NSView {
             width: textWidth, height: height
         )
         more.frame = NSRect(x: bounds.width - 24, y: (bounds.height - 20) / 2, width: 20, height: 20)
-        guard isHovered else {
-            label.layer?.mask = nil
-            return
-        }
-        // Gone by where the dots begin.
-        let end = max(0, more.frame.minX - label.frame.minX + 2)
+        slideFade()
+    }
+
+    /// The mask is always on: black over the whole name, its fade parked past
+    /// the end, so it can slide in and out instead of jumping.
+    private func slideFade() {
+        let wide = textWidth + Self.fadeLength
+        let end = isHovered ? max(0, more.frame.minX - label.frame.minX + 2) : wide
+        let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
+        let fresh = label.layer?.mask !== fade
         CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fade.frame = label.bounds
+        CATransaction.setDisableActions(fresh || window == nil)
+        CATransaction.setAnimationDuration(Self.glide)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
         fade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-        fade.locations = [0, NSNumber(value: Double(max(0, end - 14) / textWidth)),
-                          NSNumber(value: Double(min(1, end / textWidth)))]
+        fade.locations = [0, NSNumber(value: Double(textWidth / wide)), 1]
+        fade.frame = frame
         label.layer?.mask = fade
         CATransaction.commit()
     }
