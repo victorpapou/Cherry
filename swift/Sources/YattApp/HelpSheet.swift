@@ -122,8 +122,9 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         static let margin: CGFloat = 20
         static let gap: CGFloat = 16
         static let rowPadY: CGFloat = 6
-        static let rowPadX: CGFloat = 12
-        static let sectionExtra: CGFloat = 8
+        /// The inset style keeps 10 pt at the sides and 6 more in the cell.
+        static let styleInset: CGFloat = 10
+        static let rowPadX: CGFloat = 6
     }
 
     /// The sheet window: presented on the main window through
@@ -179,7 +180,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         table.allowsColumnResizing = false
         table.focusRingType = .none
         table.usesAlternatingRowBackgroundColors = true
-        table.style = .plain
+        // The Finder's list: rounded stripes, inset from the edges.
+        table.style = .inset
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
 
         let scroll = NSScrollView()
@@ -217,8 +219,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
             title.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin),
 
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.margin),
+            scroll.leadingAnchor.constraint(
+                equalTo: root.leadingAnchor, constant: Metrics.margin - Metrics.styleInset
+            ),
+            scroll.trailingAnchor.constraint(
+                equalTo: root.trailingAnchor, constant: -(Metrics.margin - Metrics.styleInset)
+            ),
             scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap),
             // The list's own height: more rows scroll.
             listHeight,
@@ -249,10 +255,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         // The whole list at once, as far as the screen allows: a section
         // below the fold reads as an empty one.
         root.layoutSubtreeIfNeeded()
+        table.sizeLastColumnToFit()
         table.layoutSubtreeIfNeeded()
         let content = table.numberOfRows > 0 ? table.rect(ofRow: table.numberOfRows - 1).maxY : 0
         let chrome = root.frame.height - Metrics.scrollHeight
-        let room = (NSScreen.main?.visibleFrame.height ?? 800) - chrome - 80
+        let room = (NSScreen.main?.visibleFrame.height ?? 800) - chrome - 24
         listHeight.constant = max(200, min(content, room))
         root.frame.size.height = chrome + listHeight.constant
     }
@@ -301,7 +308,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
                 NSLayoutConstraint.activate([
                     label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Metrics.rowPadX),
                     label.topAnchor.constraint(
-                        equalTo: cell.topAnchor, constant: Metrics.rowPadY + Metrics.sectionExtra
+                        // The inset style already sets sections apart.
+                        equalTo: cell.topAnchor, constant: Metrics.rowPadY
                     ),
                     label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -Metrics.rowPadY),
                 ])
@@ -389,7 +397,7 @@ final class ShortcutCellView: NSTableCellView {
         addSubview(keysStack)
 
         NSLayoutConstraint.activate([
-            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             keysStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             keysStack.topAnchor.constraint(
                 greaterThanOrEqualTo: topAnchor, constant: Metrics.cellPadding
