@@ -42,7 +42,6 @@ final class TimerBar: NSView {
         chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
         chevron.fixedWidth = 20
         chevron.padding.right = 2
-        chevron.lightsPartner = false
         chevron.tint = Palette.textSecondary
         tomato.fixedWidth = TimerBar.height - 6
         tomato.padding.left = 2
@@ -83,7 +82,7 @@ final class TimerBar: NSView {
 
     /// The chevron points back while its menu is open.
     var menuOpen = false {
-        didSet { chevron.turn(to: menuOpen ? "chevron.up" : "chevron.down", size: 9) }
+        didSet { chevron.turn(menuOpen) }
     }
 
     /// The width the content asks for.
@@ -98,6 +97,36 @@ final class TimerBar: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 }
 
+/// A symbol drawn in the middle, which can turn about it.
+private final class GlyphView: NSView {
+    var image: NSImage? {
+        didSet { needsDisplay = true }
+    }
+    var tint = NSColor.labelColor {
+        didSet { needsDisplay = true }
+    }
+    /// Degrees; animatable.
+    @objc dynamic var angle: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
+        key == "angle" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let glyph = image?.withSymbolConfiguration(.init(hierarchicalColor: tint)) else { return }
+        let turn = NSAffineTransform()
+        turn.translateX(by: bounds.midX, yBy: bounds.midY)
+        turn.rotate(byDegrees: angle)
+        turn.concat()
+        glyph.draw(in: NSRect(
+            x: -glyph.size.width / 2, y: -glyph.size.height / 2,
+            width: glyph.size.width, height: glyph.size.height
+        ))
+    }
+}
+
 /// A button of its own: the whole tile takes the click, the hover fill stands
 /// 4 pt inside the island (owner 2026-12-12).
 private final class CapsuleButton: NSView {
@@ -109,7 +138,7 @@ private final class CapsuleButton: NSView {
     /// Room beside the glyph, inside the fill.
     var padding = NSEdgeInsets()
     var tint = Palette.textPrimary {
-        didSet { icon.contentTintColor = tint }
+        didSet { icon.tint = tint }
     }
     /// Where the fill and the glyph go inside the zone.
     var face = NSRect.zero {
@@ -117,10 +146,8 @@ private final class CapsuleButton: NSView {
     }
 
     private(set) weak var partner: CapsuleButton?
-    /// A hover here shows on the other half too.
-    var lightsPartner = true
     private let fill = FillView()
-    private let icon = NSImageView()
+    private let icon = GlyphView()
     private let label = NSTextField(labelWithString: "")
     private var hovered = false { didSet { paint(); partner?.paint(); onHover?() } }
     private var pressed = false { didSet { paint() } }
@@ -149,7 +176,7 @@ private final class CapsuleButton: NSView {
             NSImage(systemSymbolName: $0, accessibilityDescription: tip)?
                 .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
         }
-        icon.contentTintColor = tint
+        icon.tint = tint
         label.attributedStringValue = NSAttributedString(string: title ?? "", attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
             .foregroundColor: Palette.textPrimary,
@@ -159,11 +186,13 @@ private final class CapsuleButton: NSView {
         needsLayout = true
     }
 
-    /// Swaps the glyph in place, one turning into the other.
-    func turn(to symbol: String, size: CGFloat) {
-        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: toolTip)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold)) else { return }
-        icon.setSymbolImage(image, contentTransition: .replace.downUp)
+    /// Turns the glyph round, or back.
+    func turn(_ over: Bool) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            icon.animator().angle = over ? 180 : 0
+        }
     }
 
     private var iconWidth: CGFloat { icon.image.map { ceil($0.size.width) } ?? 0 }
@@ -187,7 +216,7 @@ private final class CapsuleButton: NSView {
     }
 
     fileprivate func paint() {
-        let shared: CGFloat = partner.map { $0.hovered && $0.lightsPartner } == true ? 0.06 : 0
+        let shared: CGFloat = partner?.hovered == true ? 0.06 : 0
         Glide.alpha(fill, to: pressed ? 0.18 : hovered ? 0.12 : shared, law: Tuning.drag)
     }
 
