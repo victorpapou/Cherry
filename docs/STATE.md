@@ -699,3 +699,11 @@ uniffi-bindgen generate --library target/aarch64-apple-darwin/release/libyatt_ff
 - HANDOFF «убрать emoji» — смягчено: 🍅 разрешён, т.к. есть в макете.
 - HANDOFF «snapshot» пишет в `snapshots/` (в git-ignored) — в коде так и
   есть; противоречия нет, просто зафиксировано.
+
+## Спейсы (2026-12-12)
+
+Спейсы и свои колонки сделаны, см. `plan-spaces.md`. Данные: `spaces.json`,
+`spaces/<id>/columns/`; прежняя `columns/` перенесена в `spaces/main/` с копией
+в `backup/pre-spaces-*`. Код: `yatt-core/src/{spaces,space_ops,timer_space}.rs`,
+`SpaceTabs.swift`, `ColumnMenu.swift`. На живом окне мышью не проверялись:
+вкладки, меню колонок, перетаскивание на вкладку.

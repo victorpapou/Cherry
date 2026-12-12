@@ -47,6 +47,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         .action("Вложить / вынести", "⇥ / ⇧⇥"),
         .action("Выше / ниже в колонке", "⌘↑ / ⌘↓"),
         .action("В соседнюю колонку", "⌘← / ⌘→"),
+        .action("Открыть спейс по номеру", "⌘1…⌘9"),
     ]
 
     private static let ownPrefix = "yatt."
