@@ -342,8 +342,8 @@ private final class BadgeView: NSView {
         }
         func round(_ inset: CGFloat) -> CGPath {
             let radius = Self.radius - inset
-            return CGPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
-                          cornerWidth: radius, cornerHeight: radius, transform: nil)
+            // Continuous corners, as Rex's.
+            return TaskImages.continuous(bounds.insetBy(dx: inset, dy: inset), radius).cgPath
         }
         let top = isFlipped ? bounds.minY : bounds.maxY
         let bottom = isFlipped ? bounds.maxY : bounds.minY
