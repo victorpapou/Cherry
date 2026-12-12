@@ -248,7 +248,7 @@ private final class TabFace: NSView {
     private let fade = CAGradientLayer()
 
     private static let leading: CGFloat = 5
-    private static let badgeSize = NSSize(width: 20, height: 16)
+    private static let badgeSize = NSSize(width: 18, height: 15)
     private static let spacing: CGFloat = 6
     private static let trailing: CGFloat = 10
 
@@ -326,29 +326,50 @@ private final class TabFace: NSView {
 }
 
 /// The plate the board's miniature will sit in (the owner draws the icon),
-/// copied from Rex's tab plate: a dark tile lit from above, with a bright rim
-/// on top and a hairline of shade round it.
+/// measured off Rex's tab plate at 2x (owner 2026-12-13), in three parts:
+/// a flat dark face, a radial glow hanging from the top edge's middle, wider
+/// than tall, and a 1 pt rim inside the edge, brightest along the top.
 private final class BadgeView: NSView {
-    override var isFlipped: Bool { false }
+    private static let radius: CGFloat = 5
 
     override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        func grey(_ value: CGFloat) -> NSColor {
-            // Rex's greys lean a little to violet.
-            NSColor(srgbRed: value / 255, green: value / 255, blue: (value + 5) / 255, alpha: 1)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        func grey(_ value: CGFloat, _ alpha: CGFloat = 1) -> CGColor {
+            CGColor(srgbRed: value / 255, green: value / 255, blue: (value + 3) / 255, alpha: alpha)
         }
-        func round(_ inset: CGFloat) -> NSBezierPath {
-            NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
-                         xRadius: 6 - inset, yRadius: 6 - inset)
-        }
-        // Shade, rim, face: each lies inside the one before.
-        NSColor.black.withAlphaComponent(dark ? 0.25 : 0.08).setFill()
-        round(0).fill()
-        // Angle -90 runs from the top down.
-        NSGradient(colorsAndLocations: (grey(dark ? 92 : 255), 0), (grey(dark ? 60 : 214), 0.3),
-                   (grey(dark ? 62 : 205), 1))?.draw(in: round(0.5), angle: -90)
-        NSGradient(colorsAndLocations: (grey(dark ? 66 : 250), 0), (grey(dark ? 46 : 236), 0.55),
-                   (grey(dark ? 43 : 232), 1))?.draw(in: round(1.5), angle: -90)
+        let face = CGPath(roundedRect: bounds, cornerWidth: Self.radius, cornerHeight: Self.radius,
+                          transform: nil)
+        context.saveGState()
+        context.addPath(face)
+        context.clip()
+        // 1. The face: Rex's 44–46 on its 22 sidebar.
+        context.setFillColor(grey(dark ? 45 : 226))
+        context.fill(bounds)
+        // 2. The glow: 100 under the top edge, gone 7.5 pt down, twice as wide.
+        let top = isFlipped ? bounds.minY : bounds.maxY
+        context.saveGState()
+        context.translateBy(x: bounds.midX, y: top)
+        context.scaleBy(x: 2, y: 1)
+        let glow = CGGradient(colorsSpace: space, colors: [grey(dark ? 104 : 252), grey(dark ? 104 : 252, 0)] as CFArray,
+                              locations: [0, 1])!
+        context.drawRadialGradient(glow, startCenter: .zero, startRadius: 0, endCenter: .zero,
+                                   endRadius: 7.5, options: [])
+        context.restoreGState()
+        // 3. The rim: white 20 % along the top, 6 % from a third down.
+        let rim = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                         cornerWidth: Self.radius - 0.5, cornerHeight: Self.radius - 0.5, transform: nil)
+            .copy(strokingWithWidth: 1, lineCap: .butt, lineJoin: .round, miterLimit: 1)
+        context.addPath(rim)
+        context.clip()
+        let white = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
+        let edge = CGGradient(colorsSpace: space,
+                              colors: [white(dark ? 0.2 : 0.06), white(dark ? 0.06 : 0.1), white(dark ? 0.06 : 0.14)] as CFArray,
+                              locations: [0, 0.3, 1])!
+        let bottom = isFlipped ? bounds.maxY : bounds.minY
+        context.drawLinearGradient(edge, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
+        context.restoreGState()
     }
 }
 
