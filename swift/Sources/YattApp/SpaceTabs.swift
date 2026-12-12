@@ -509,9 +509,16 @@ private final class BadgeView: NSView {
         let rim = round(1.25).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
         context.addPath(rim)
         context.clip()
+        // On a colour a plain white film is lost: it is added to the colour,
+        // and more of it.
+        var strengths: [CGFloat] = dark ? [0.27, 0.11, 0.08] : [0.04, 0.08, 0.12]
+        if tint != nil, dark {
+            context.setBlendMode(.plusLighter)
+            strengths = [0.55, 0.3, 0.22]
+        }
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,
-                              colors: [ink(dark ? 0.27 : 0.04), ink(dark ? 0.11 : 0.08), ink(dark ? 0.08 : 0.12)] as CFArray,
+                              colors: strengths.map(ink) as CFArray,
                               locations: [0, 0.35, 1])!
         context.drawLinearGradient(edge, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
         context.restoreGState()
@@ -597,12 +604,14 @@ final class TabMenu: NSView {
 
     private static let inset: CGFloat = 6
     private static let row: CGFloat = 30
+    /// The circles with the same 10 pt over and under them.
+    private static let paletteRow: CGFloat = 36
     private let shut: () -> Void
     private var swatches: [Swatch] = []
 
     init(_ rows: [Row], color: UInt8, pick: @escaping (UInt8) -> Void, shut: @escaping () -> Void) {
         self.shut = shut
-        let size = NSSize(width: 184, height: CGFloat(rows.count + 1) * Self.row + 2 * Self.inset)
+        let size = NSSize(width: 184, height: CGFloat(rows.count) * Self.row + Self.paletteRow + 2 * Self.inset)
         super.init(frame: NSRect(origin: .zero, size: size))
         for (index, row) in rows.enumerated() {
             let view = TabMenuRow(row) { [weak self] in
@@ -610,7 +619,7 @@ final class TabMenu: NSView {
                 row.action()
             }
             view.frame = NSRect(
-                x: Self.inset, y: Self.inset + CGFloat(index + 1) * Self.row,
+                x: Self.inset, y: Self.inset + Self.paletteRow + CGFloat(index) * Self.row,
                 width: size.width - 2 * Self.inset, height: Self.row
             )
             addSubview(view)
@@ -627,7 +636,7 @@ final class TabMenu: NSView {
                 pick(number)
             }
             swatch.frame = NSRect(
-                x: left + CGFloat(number) * step, y: Self.inset + (Self.row - side) / 2,
+                x: left + CGFloat(number) * step, y: Self.inset + 4,
                 width: side, height: side
             )
             swatch.chosen = number == color
