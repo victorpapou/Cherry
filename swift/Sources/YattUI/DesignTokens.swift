@@ -128,6 +128,9 @@ public enum Layout {
 
     public static let titlebarItemTop: CGFloat = 8
     public static let titlebarItemSize: CGFloat = 36
+    /// The native help button («?») sits this far from the main area's
+    /// bottom-right corner (owner request 2026-12-12).
+    public static let helpButtonInset: CGFloat = 12
     public static let titlebarTrailing: CGFloat = 8
     public static let paneToggleLeft: CGFloat = 8
     public static let paneCloseRight: CGFloat = 8

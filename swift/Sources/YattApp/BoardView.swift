@@ -59,16 +59,26 @@ final class BoardView: NSView {
     )
     /// The v1 search glass: the folded button that stretches into the field
     /// (its `onText` narrows the board — the search is the filter, as in v1).
-    private let searchGlass = SearchGlass()
+    /// Hosted by the window's native toolbar (`yatt.search` item).
+    let searchGlass = SearchGlass()
 
-    private let titlebarRow = NSStackView()
+    /// The header's own controls (title, play, 🍅) — the row under the
+    /// toolbar, in the board (mock: the header comes after the titlebar
+    /// strip; owner 2026-12-12).
     private let headerRow = NSStackView()
+
+    /// The native help button (owner request 2026-12-12): a plain, borderless
+    /// round «?» — no bezel, no glass (owner feedback on the first try).
+    private let helpButton = NSButton(image: NSImage(), target: nil, action: nil)
 
     /// Tap on any task row — the host opens the inspector (phase-1 fixture).
     var onTaskTap: ((String) -> Void)? {
         didSet { columnsContainer.onTaskTap = onTaskTap }
     }
     var onSearchText: ((String) -> Void)?
+    /// The native «?» button at the bottom-right corner (owner request
+    /// 2026-12-12): the host opens the help sheet.
+    var onHelp: (() -> Void)?
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
     /// Tap on the pill's chevron — the durations popover (phase 4c/4d).
@@ -207,9 +217,10 @@ final class BoardView: NSView {
             object: nil
         )
 
-        configureTitlebarRow()
+        configureToolbarViews()
         configureHeaderRow()
         configureColumns()
+        configureHelpButton()
 
         store.onChange = { [weak self] changed in
             self?.applySnapshots(columns: changed)
@@ -321,31 +332,11 @@ final class BoardView: NSView {
 
     // MARK: - Build
 
-    private func configureTitlebarRow() {
-        // The search lives at the top of the titlebar strip, trailing aligned
-        // to the main area (window width − pane): mock §3. Its host is as wide
-        // as the open field, the glass at its right — the v1 toolbar layout,
-        // the reserved space folds with the glass into the right edge.
-        // The avatar of the mock is removed (owner decision 2026-12-12:
-        // «пока что можно вообще убрать аватарку»).
-        searchGlass.host.translatesAutoresizingMaskIntoConstraints = false
+    /// The search glass is hosted by the toolbar's `yatt.search` item; the
+    /// host keeps the full open-field size so the glass folds from the right.
+    private func configureToolbarViews() {        searchGlass.host.translatesAutoresizingMaskIntoConstraints = false
         searchGlass.host.widthAnchor.constraint(equalToConstant: SearchGlass.open).isActive = true
         searchGlass.host.heightAnchor.constraint(equalToConstant: SearchGlass.height).isActive = true
-
-        titlebarRow.orientation = .horizontal
-        titlebarRow.alignment = .centerY
-        titlebarRow.spacing = Layout.buttonGap
-        titlebarRow.addArrangedSubview(searchGlass.host)
-        titlebarRow.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(titlebarRow)
-
-        NSLayoutConstraint.activate([
-            titlebarRow.topAnchor.constraint(equalTo: topAnchor, constant: Layout.titlebarItemTop),
-            titlebarRow.trailingAnchor.constraint(
-                equalTo: safeAreaLayoutGuide.trailingAnchor,
-                constant: -Layout.titlebarTrailing
-            ),
-        ])
     }
 
     private func configureHeaderRow() {
@@ -376,9 +367,9 @@ final class BoardView: NSView {
 
         NSLayoutConstraint.activate([
             headerRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.titleLeft),
-            // The mock's 52 pt titlebar is replaced by the window's safe area
-            // (owner requirement: no literal titlebar inset).
-            // DESIGN-TODO: fullscreen has no titlebar, so the safe area top is
+            // The header comes after the toolbar (owner 2026-12-12: «он в
+            // макете идет ПОСЛЕ тулбара»): the bar's safe area, then the row.
+            // DESIGN-TODO: fullscreen has no toolbar, so the safe area top is
             // 0 and the header sits at the screen edge; the mock has no
             // fullscreen state to copy.
             headerRow.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
@@ -412,6 +403,40 @@ final class BoardView: NSView {
             // the interactive columns keep the safe (main) area.
             columnsScroll.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
         ])
+    }
+
+    /// The small glass («LG») button with a plain «?» at the bottom-right
+    /// corner (owner request 2026-12-12: a filled button, the system's
+    /// Liquid Glass bezel — not the bare circle glyph).
+    private func configureHelpButton() {
+        helpButton.image = NSImage(
+            systemSymbolName: "questionmark",
+            accessibilityDescription: "Справка"
+        )?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        helpButton.bezelStyle = .glass
+        helpButton.controlSize = .small
+        helpButton.imagePosition = .imageOnly
+        helpButton.setAccessibilityLabel("Справка")
+        helpButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(helpButton)
+
+        NSLayoutConstraint.activate([
+            helpButton.trailingAnchor.constraint(
+                equalTo: safeAreaLayoutGuide.trailingAnchor,
+                constant: -Layout.helpButtonInset
+            ),
+            helpButton.bottomAnchor.constraint(
+                equalTo: safeAreaLayoutGuide.bottomAnchor,
+                constant: -Layout.helpButtonInset
+            ),
+        ])
+
+        helpButton.target = self
+        helpButton.action = #selector(helpTapped)
+    }
+
+    @objc private func helpTapped() {
+        onHelp?()
     }
 
     // MARK: - Layout

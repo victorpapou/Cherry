@@ -12,40 +12,12 @@ import YattUI
 /// the root is therefore deliberately transparent. This controller places
 /// the pane's titlebar buttons and the detail content with Auto Layout.
 ///
-/// The titlebar buttons sit in the same 52 pt strip as the board's search and
-/// avatar (mock §3): pane toggle at the leading edge, close at the trailing
-/// edge, 36 × 36 capsules.
+/// The titlebar buttons (pane toggle, close) live in the window's native
+/// toolbar, in the inspector's own section after the inspector tracking
+/// separator (see `MainWindowFactory`); this controller is only the detail
+/// content.
 @MainActor
 final class InspectorViewController: NSViewController {
-    /// Collapse / expand the pane.
-    var onToggle: (() -> Void)?
-    /// Collapse the pane.
-    var onClose: (() -> Void)?
-
-    private let toggleButton = GlassButton(
-        frame: .zero,
-        glyphs: [
-            .init(
-                content: .symbol(SymbolName.sidebar),
-                size: Typography.toolbarPaneIconSize,
-                color: Palette.headerGlyph,
-                frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
-            ),
-        ],
-        style: .glass
-    )
-    private let closeButton = GlassButton(
-        frame: .zero,
-        glyphs: [
-            .init(
-                content: .symbol(SymbolName.xmark),
-                size: Typography.toolbarCloseIconSize,
-                color: Palette.headerGlyph,
-                frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
-            ),
-        ],
-        style: .glass
-    )
     private let content = DetailPaneView()
 
     /// Shows a task's page (or nothing when `taskId` is `nil`).
@@ -68,46 +40,16 @@ final class InspectorViewController: NSViewController {
         let root = NSView()
         view = root
 
-        toggleButton.translatesAutoresizingMaskIntoConstraints = false
-        closeButton.translatesAutoresizingMaskIntoConstraints = false
         content.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(content)
-        root.addSubview(toggleButton)
-        root.addSubview(closeButton)
 
         NSLayoutConstraint.activate([
-            toggleButton.leadingAnchor.constraint(
-                equalTo: root.leadingAnchor,
-                constant: Layout.paneToggleLeft
-            ),
-            toggleButton.topAnchor.constraint(
-                equalTo: root.topAnchor,
-                constant: Layout.titlebarItemTop
-            ),
-            toggleButton.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-            toggleButton.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-
-            closeButton.trailingAnchor.constraint(
-                equalTo: root.trailingAnchor,
-                constant: -Layout.paneCloseRight
-            ),
-            closeButton.topAnchor.constraint(
-                equalTo: root.topAnchor,
-                constant: Layout.titlebarItemTop
-            ),
-            closeButton.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-            closeButton.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-
-            // The scroll view fills the whole pane, under the titlebar
-            // buttons; the paddings live inside it, so content scrolls to the
-            // pane's edges instead of being cut at an inset line.
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.topAnchor.constraint(equalTo: root.topAnchor),
+            // The toolbar's glass covers the strip above; the page starts at
+            // the safe area, the pane's material runs under the bar.
+            content.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
-
-        toggleButton.setAction { [weak self] in self?.onToggle?() }
-        closeButton.setAction { [weak self] in self?.onClose?() }
     }
 }

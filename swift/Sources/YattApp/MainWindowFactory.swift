@@ -40,6 +40,10 @@ final class MainWindowFactory {
 
         private var resizeObserver: NSObjectProtocol?
         private var collapsedObservation: NSKeyValueObservation?
+        /// Retains the toolbar's delegate (the window holds it weakly) and
+        /// the observation that hides the pane's section when it collapses.
+        fileprivate var toolbarDelegate: BoardToolbarDelegate?
+        fileprivate var toolbarObservation: NSKeyValueObservation?
 
         init(
             window: NSWindow,
@@ -93,6 +97,14 @@ final class MainWindowFactory {
             split.toggleInspector(nil)
         }
 
+        /// The help sheet (owner request 2026-12-12): a native sheet —
+        /// presented on the window through `NSWindow.beginSheet`, the file
+        /// dialogs' API. One sheet at a time.
+        func showHelp() {
+            guard window.sheets.isEmpty else { return }
+            window.beginSheet(HelpSheetController().makeSheetWindow()) { _ in }
+        }
+
         // MARK: - Persistence
 
         /// Pane geometry is restored by seeding the split view's autosave
@@ -100,6 +112,12 @@ final class MainWindowFactory {
         /// from the split view's resize notification and the collapsed state
         /// from KVO.
         private func observeState() {
+            // The pane's section of the toolbar follows the pane from the
+            // first moment (the window is on screen by now, the toolbar
+            // exists, the section takes effect).
+            if let toolbar = window.toolbar {
+                toolbarDelegate?.setPaneSection(!inspectorItem.isCollapsed, in: toolbar)
+            }
             if collapsedObservation == nil {
                 collapsedObservation = inspectorItem.observe(
                     \.isCollapsed,
@@ -264,6 +282,56 @@ final class MainWindowFactory {
 
         split.addSplitViewItem(mainItem)
         split.addSplitViewItem(inspectorItem)
+
+        // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
+        // The system's unified bar carries the search glass at the trailing
+        // edge of the main area and the pane's toggle/close in its own
+        // section after the system's inspector tracking separator. The bar,
+        // its height and the traffic-light insets are the system's — the
+        // lights sit in the bar, not pressed to the board's corner. The
+        // header (title, play, 🍅) stays in the board, below the bar, as in
+        // the mock («он в макете идет ПОСЛЕ тулбара»).
+        let paneToggle = GlassButton(
+            frame: .zero,
+            glyphs: [
+                .init(
+                    content: .symbol(SymbolName.sidebar),
+                    size: Typography.toolbarPaneIconSize,
+                    color: Palette.headerGlyph,
+                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
+                ),
+            ],
+            style: .glass
+        )
+        let paneClose = GlassButton(
+            frame: .zero,
+            glyphs: [
+                .init(
+                    content: .symbol(SymbolName.xmark),
+                    size: Typography.toolbarCloseIconSize,
+                    color: Palette.headerGlyph,
+                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
+                ),
+            ],
+            style: .glass
+        )
+        paneToggle.setAction { [weak split] in split?.toggleInspector(nil) }
+        // While the pane is open the close button closes it; when shut, the
+        // whole section hides (the menu's ⌘⌥I brings the pane back).
+        paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
+
+        let delegate = BoardToolbarDelegate(
+            searchHost: board.searchGlass.host,
+            paneToggle: paneToggle,
+            paneClose: paneClose
+        )
+        let toolbar = NSToolbar(identifier: "yatt.toolbar")
+        toolbar.delegate = delegate
+        toolbar.displayMode = .iconOnly
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+
         window.contentViewController = split
         // Assigning the content controller can adopt the controller's fitting
         // size; restore the design size (owner: 1280 × 800).
@@ -279,11 +347,169 @@ final class MainWindowFactory {
             pane: pane
         )
 
-        pane.onToggle = { [weak split] in split?.toggleInspector(nil) }
-        // The close button only exists while the pane is open, so a toggle is
-        // a close here; `toggleInspector` also runs the system animation.
-        pane.onClose = { [weak split] in split?.toggleInspector(nil) }
+        scene.toolbarDelegate = delegate
+        // The pane's section exists only while the pane is open (v1 «Hidden
+        // while it is shut»); the tracking separator the system manages
+        // itself. `.initial` covers a launch with a shut pane.
+        scene.toolbarObservation = inspectorItem.observe(
+            \.isCollapsed,
+            options: [.initial, .new]
+        ) { [weak scene] _, change in
+            let collapsed = change.newValue ?? false
+            MainActor.assumeIsolated {
+                guard let scene, let toolbar = scene.window.toolbar else { return }
+                delegate.setPaneSection(!collapsed, in: toolbar)
+            }
+        }
+
+        board.onHelp = { [weak scene] in scene?.showHelp() }
 
         return scene
+    }
+}
+
+/// The window's toolbar items: a plain view item hosting the board's search
+/// glass, and the pane's toggle/close — v1's `PlainToolbarItem` layout
+/// (owner decision 2026-12-12: «да, nstoolbar»; the header lives below the
+/// bar in the board, as in the mock: «он в макете идет ПОСЛЕ тулбара»).
+/// The system's inspector tracking separator between the search and the
+/// pane's section is supplied and shown/hidden by the split view controller
+/// (the window's content controller), as in Finder.
+@MainActor
+fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
+    private static let searchID = NSToolbarItem.Identifier("yatt.search")
+    private static let paneToggleID = NSToolbarItem.Identifier("yatt.paneToggle")
+    private static let paneCloseID = NSToolbarItem.Identifier("yatt.paneClose")
+    /// The system's inspector tracking separator (its identifier is a stable
+    /// string constant; the split view controller manages the item itself).
+    private static let inspectorSeparatorID = NSToolbarItem.Identifier(
+        rawValue: "NSToolbarInspectorTrackingSeparatorItemIdentifier"
+    )
+
+    /// The pane's own section: the separator, the toggle at the pane's
+    /// leading edge, a flexible space across the pane's width, the close at
+    /// the pane's trailing edge (mock §3; v1's order — the two buttons do
+    /// not sit together, each keeps its own corner).
+    private static let sectionIDs: [NSToolbarItem.Identifier] = [
+        inspectorSeparatorID, paneToggleID, .flexibleSpace, paneCloseID,
+    ]
+
+    private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
+
+    init(searchHost: NSView, paneToggle: GlassButton, paneClose: GlassButton) {
+        super.init()
+
+        // The mock's 8 pt insets: the toolbar adds its own ~4 pt inset at the
+        // edges (measured: search 4, toggle 5, close 4), so the missing
+        // padding lives inside the hosts — v1's padded hosts.
+        items[Self.searchID] = Self.plain(
+            Self.searchID,
+            view: Self.hosted(
+                searchHost,
+                size: NSSize(width: SearchGlass.open + 4, height: SearchGlass.height),
+                padTrailing: 4
+            )
+        )
+        let paneSize = NSSize(width: Layout.titlebarItemSize, height: Layout.titlebarItemSize)
+        items[Self.paneToggleID] = Self.plain(
+            Self.paneToggleID,
+            view: Self.hosted(
+                paneToggle,
+                size: NSSize(width: Layout.titlebarItemSize + 3, height: Layout.titlebarItemSize),
+                padLeading: 3
+            )
+        )
+        items[Self.paneCloseID] = Self.plain(
+            Self.paneCloseID,
+            view: Self.hosted(
+                paneClose,
+                size: NSSize(width: Layout.titlebarItemSize + 4, height: Layout.titlebarItemSize),
+                padTrailing: 4
+            )
+        )
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        // The system's space and tracking separator come from the system.
+        items[identifier]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        // The design's strip: only the search at the trailing edge of the
+        // main area (v1's order).
+        [.flexibleSpace, Self.searchID]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar) + Self.sectionIDs
+    }
+
+    /// The pane's section exists only while the pane is open (v1 «Hidden
+    /// while it is shut» — and its flexible space must go with it, so the
+    /// whole section is inserted and removed rather than hidden): inserted
+    /// after the base items when the pane opens, taken off when it shuts.
+    func setPaneSection(_ present: Bool, in toolbar: NSToolbar) {
+        let base = toolbarDefaultItemIdentifiers(toolbar).count
+        if present {
+            guard toolbar.items.count == base else { return }
+            for id in Self.sectionIDs {
+                toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
+            }
+        } else {
+            while toolbar.items.count > base {
+                toolbar.removeItem(at: toolbar.items.count - 1)
+            }
+        }
+    }
+
+    /// A bordered = false item: no bubble around the view, the bar measures
+    /// the view by its constraints (v1's plain items of a fixed size).
+    private static func plain(
+        _ id: NSToolbarItem.Identifier,
+        view: NSView
+    ) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.view = view
+        item.isBordered = false
+        return item
+    }
+
+    private static func hosted(
+        _ view: NSView,
+        size: NSSize,
+        padLeading: CGFloat = 0,
+        padTrailing: CGFloat = 0
+    ) -> NSView {
+        let host = NSView(frame: .zero)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        view.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(view)
+        var constraints = [
+            host.widthAnchor.constraint(equalToConstant: size.width),
+            host.heightAnchor.constraint(equalToConstant: size.height),
+            view.topAnchor.constraint(equalTo: host.topAnchor),
+            view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+            view.leadingAnchor.constraint(
+                equalTo: host.leadingAnchor, constant: padLeading
+            ),
+        ]
+        if padTrailing > 0 {
+            // Empty strip at the host's right (the view keeps its own width).
+            constraints.append(
+                host.trailingAnchor.constraint(
+                    equalTo: view.trailingAnchor, constant: padTrailing
+                )
+            )
+        } else {
+            constraints.append(
+                view.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+            )
+        }
+        NSLayoutConstraint.activate(constraints)
+        return host
     }
 }
