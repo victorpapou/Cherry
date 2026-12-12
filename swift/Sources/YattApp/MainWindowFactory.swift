@@ -209,8 +209,7 @@ final class MainWindowFactory {
         )
         window.title = "Yatt"
         window.titleVisibility = .hidden
-        // An opaque titlebar, or the system draws no scroll edge effect.
-        window.titlebarAppearsTransparent = false
+        window.titlebarAppearsTransparent = true
         window.isRestorable = false
         window.tabbingMode = .disallowed
         window.minSize = NSSize(width: Layout.windowMinWidth, height: Layout.windowMinHeight)
