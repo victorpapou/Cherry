@@ -27,6 +27,29 @@ final class SwipeScrollView: NSScrollView {
     private var atStart = false
     private var atEnd = false
     private var sign = SwipeSign()
+    private var watch: [Any] = []
+
+    /// A click, a key or another app in the middle of a pull takes the
+    /// gesture's end away from us: the pull is off, not left hanging.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        watch.forEach { NotificationCenter.default.removeObserver($0) }
+        watch = []
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard let window else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        ) { [weak self] event in
+            self?.letGo(cancelled: true)
+            return event
+        }
+        watch = [NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.letGo(cancelled: true) } }]
+    }
+
+    private var monitor: Any?
 
     override func scrollWheel(with event: NSEvent) {
         guard Self.enabled else { return super.scrollWheel(with: event) }

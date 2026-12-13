@@ -20,10 +20,13 @@ final class SwipeDemoView: NSView {
     private var start = Date()
     private var armed = false
     private var shift: CGFloat = 0
+    /// Which of the two pretend spaces stands first.
+    private var count = 0
     private static let beat = 3.2
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        clipsToBounds = true
         addSubview(sign)
         sign.show(SwipeTarget(icon: "house.fill", color: .systemOrange), part: 0, appear: 0)
     }
@@ -42,6 +45,7 @@ final class SwipeDemoView: NSView {
         timer?.invalidate()
         timer = nil
         shift = 0
+        count = 0
         armed = false
         sign.show(SwipeTarget(icon: "house.fill", color: .systemOrange), part: 0, appear: 0)
         needsDisplay = true
@@ -62,7 +66,10 @@ final class SwipeDemoView: NSView {
         let part: CGFloat = t < 0.4 ? 0 : t < 1.6 ? ease((t - 0.4) / 1.2) : 1
         let gone: CGFloat = t < 2.2 ? 0 : ease(min((t - 2.2) / 0.3, 1))
         let appear = min(part / 0.3, 1) * (1 - gone)
-        shift = -28 * part * (1 - gone)
+        // Pulled, the board gives; let go, it leaves and the next comes in.
+        let turn: CGFloat = t < 2.2 ? 0 : ease(min((t - 2.2) / 0.55, 1))
+        shift = t < 2.2 ? -28 * part : -28 - (bounds.width - 28) * turn
+        if t < 0.4 { count = Int(Date().timeIntervalSince(start) / Self.beat) }
         let size = SwipeSign.size
         sign.frame = NSRect(
             x: bounds.maxX - size - 8 - 8 * min(part / 0.3, 1), y: bounds.midY - size / 2, width: size, height: size
@@ -76,34 +83,32 @@ final class SwipeDemoView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.05).setStroke()
-        let grid = NSBezierPath()
-        for x in stride(from: bounds.minX, through: bounds.maxX, by: 16) {
-            grid.move(to: NSPoint(x: x, y: 0))
-            grid.line(to: NSPoint(x: x, y: bounds.maxY))
-        }
-        for y in stride(from: bounds.minY, through: bounds.maxY, by: 16) {
-            grid.move(to: NSPoint(x: 0, y: y))
-            grid.line(to: NSPoint(x: bounds.maxX, y: y))
-        }
-        grid.stroke()
-        // Three little columns with their tasks.
-        let column = NSSize(width: 74, height: 76)
-        let left = bounds.midX - column.width * 1.5 - 8 + shift
-        for index in 0..<3 {
-            let frame = NSRect(
-                x: left + CGFloat(index) * (column.width + 8), y: bounds.midY - column.height / 2,
-                width: column.width, height: column.height
-            )
-            NSColor.labelColor.withAlphaComponent(0.06).setFill()
-            NSBezierPath.smooth(frame, radius: 8).fill()
-            NSColor.labelColor.withAlphaComponent(0.18).setFill()
-            for line in 0..<(3 - index % 2) {
-                let y = frame.maxY - 16 - CGFloat(line) * 16
-                NSBezierPath.smooth(NSRect(x: frame.minX + 8, y: y, width: 8, height: 8), radius: 2).fill()
-                NSBezierPath.smooth(
-                    NSRect(x: frame.minX + 22, y: y + 1, width: CGFloat(40 - line * 7), height: 6), radius: 3
-                ).fill()
+        board(count % 2, at: shift)
+        // The next space follows the one leaving, from the right.
+        board((count + 1) % 2, at: shift + bounds.width)
+    }
+
+    /// Columns as the board draws them: a rule under the heads, rules
+    /// between, rows of a box and a line.
+    private func board(_ kind: Int, at x: CGFloat) {
+        let column = bounds.width / 3, head = bounds.maxY - 30
+        NSColor.separatorColor.setFill()
+        NSRect(x: x, y: head, width: bounds.width, height: 1).fill()
+        let rows = kind == 0 ? [[46, 34, 40], [52, 30], [38]] : [[30], [44, 50, 28], [48, 36]]
+        for (index, lengths) in rows.enumerated() {
+            let left = x + CGFloat(index) * column
+            NSColor.separatorColor.setFill()
+            if index > 0 { NSRect(x: left, y: 0, width: 1, height: head).fill() }
+            NSColor.labelColor.withAlphaComponent(0.22).setFill()
+            NSBezierPath.smooth(NSRect(x: left + 14, y: head + 12, width: kind == 0 ? 40 : 30, height: 6), radius: 3)
+                .fill()
+            for (row, length) in lengths.enumerated() {
+                let y = head - 22 - CGFloat(row) * 20
+                NSColor.labelColor.withAlphaComponent(0.12).setFill()
+                NSBezierPath.smooth(NSRect(x: left + 14, y: y, width: 10, height: 10), radius: 3).fill()
+                NSColor.labelColor.withAlphaComponent(0.2).setFill()
+                NSBezierPath.smooth(NSRect(x: left + 30, y: y + 2, width: CGFloat(length), height: 6), radius: 3)
+                    .fill()
             }
         }
     }

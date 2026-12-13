@@ -130,10 +130,10 @@ final class BoardStore {
         onSpaceChange?()
     }
 
+    /// The tabs have already taken their places: nothing is drawn anew.
     func moveSpace(_ id: String, to index: Int) throws {
         try core.moveSpace(space: id, to: UInt32(max(0, index)))
         spaces = core.spaces()
-        onSpaceChange?()
     }
 
     func deleteSpace(_ id: String) throws {

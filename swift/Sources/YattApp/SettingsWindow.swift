@@ -697,12 +697,15 @@ private struct SettingsView: View {
                 }
             }
             Titled("Спейсы") {
-                SwipeDemo(on: swipeSpaces)
-                    .frame(height: 120)
-                    .background(Radian.card)
-                    .clipShape(RoundedRectangle(cornerRadius: Radian.radius, style: .continuous))
-                    .opacity(swipeSpaces ? 1 : 0.4)
-                Card { toggle("Листать спейсы свайпом за край", $swipeSpaces) }
+                Card {
+                    SwipeDemo(on: swipeSpaces)
+                        .frame(height: 120)
+                        .clipShape(UnevenRoundedRectangle(
+                            topLeadingRadius: Radian.radius, topTrailingRadius: Radian.radius, style: .continuous
+                        ))
+                        .opacity(swipeSpaces ? 1 : 0.4)
+                    toggle("Листать спейсы свайпом за край", $swipeSpaces)
+                }
             }
             Titled("Задачи") {
                 Card {

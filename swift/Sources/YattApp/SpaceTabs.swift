@@ -268,6 +268,7 @@ final class SpaceTabs: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        watchClicks()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
         if let window {
             NotificationCenter.default.addObserver(
@@ -319,13 +320,32 @@ final class SpaceTabs: NSView {
     }
 
     private var pull: Pull?
+    /// Which landing the pending tidy-up belongs to.
+    private var landing = 0
+    private var clicks: Any?
+
+    private func watchClicks() {
+        clicks.map(NSEvent.removeMonitor)
+        clicks = nil
+        guard window != nil else { return }
+        // A second button while carrying sets the tab down where it is.
+        clicks = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .otherMouseDown]) {
+            [weak self] event in
+            guard let self, pull?.moving == true else { return event }
+            _ = release()
+            return nil
+        }
+    }
+
 
     private func press(_ id: String, _ event: NSEvent) {
         guard doomed[id] == nil, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
         touch(id == current ? plate : tabs[from].button, true)
+        // Its own place, wherever it happens to be flying just now.
+        let home = tabs.prefix(from).reduce(0) { $0 + $1.face.width + Self.gap }
         pull = Pull(
             id: id, start: convert(event.locationInWindow, from: nil).x,
-            home: tabs[from].button.frame.minX, to: from
+            home: home, to: from
         )
     }
 
@@ -338,6 +358,10 @@ final class SpaceTabs: NSView {
             now.moving = true
             pull = now
             lifted = now.id
+            // A landing still under way is over: this carry takes it from here.
+            landing += 1
+            tabs.forEach { raise($0.button, false) }
+            addSubview(plate, positioned: .below, relativeTo: strip)
             dropdown?.close()
             setHovered(nil)
             // Carrying a tab does not open it. The glass stays on the open
@@ -398,16 +422,18 @@ final class SpaceTabs: NSView {
         // The open tab's name rides with its glass until both have landed:
         // left standing at its new place, it got there before the glass.
         plate.held = tabs.firstIndex { $0.id == current }
+        // Kept at once: a carry begun before the landing must find this order.
+        if now.to != from { onMove?(now.id, now.to) }
+        landing += 1
+        let this = landing
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
-            // Already carrying again: it stays on top.
-            guard let self, pull?.moving != true else { return }
+            guard let self, this == landing else { return }
             addSubview(plate, positioned: .below, relativeTo: strip)
             tabs.forEach { self.raise($0.button, false) }
             plate.held = nil
             lifted = nil
             tabs.forEach { $0.twin.alphaValue = 1 }
             needsLayout = true
-            if now.to != from { onMove?(now.id, now.to) }
         }
         return true
     }
