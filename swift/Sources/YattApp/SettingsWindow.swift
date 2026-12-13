@@ -350,10 +350,10 @@ private struct PageIcon: View {
 
     var body: some View {
         Image(systemName: page.symbol)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(width: 24, height: 24)
+            .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 
@@ -375,7 +375,7 @@ private enum Radian {
 
     static let ground = dynamic(0.902, 0.13)
     static let card = dynamic(0.965, 0.175)
-    static let tab = NSSize(width: 80, height: 52)
+    static let tab = NSSize(width: 80, height: 60)
 }
 
 private struct Card<Content: View>: View {
@@ -509,6 +509,8 @@ private struct SettingsView: View {
                     .font(.system(size: 11, weight: chosen ? .semibold : .medium))
                     .foregroundStyle(chosen ? .primary : .secondary)
             }
+            // More air over the icon than under the name.
+            .padding(.top, 3)
             .frame(width: Radian.tab.width, height: Radian.tab.height)
             // The one under the pointer is grey.
             .background(
