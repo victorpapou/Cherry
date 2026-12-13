@@ -7,6 +7,7 @@ import YattUI
 @MainActor
 enum PageLists {
     static let bullet = "•  "
+    static let bulletInset: CGFloat = 5
     /// Width of one level of nesting; shown as a tab, stored as two spaces.
     static let indentStep: CGFloat = 24
 

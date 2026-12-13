@@ -262,7 +262,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let store else { return }
         settingsWindow?.show(
             settings: store.settings.timer,
-            workingColumn: store.settings.workingColumn
+            workingColumn: store.settings.workingColumn,
+            locked: scene?.board.inPomodoro ?? false
         )
     }
 

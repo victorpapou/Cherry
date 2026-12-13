@@ -52,6 +52,9 @@ final class BoardView: NSView {
         timerBar.menuOpen = open
     }
 
+    /// A cycle under way, running or paused.
+    var inPomodoro: Bool { timerState.map { $0.phase != .idle && $0.mode == .pomodoro } ?? false }
+
     func updateTimerState(_ state: TimerState) {
         timerState = state
         refreshTimerBars()

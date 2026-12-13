@@ -75,8 +75,13 @@ final class SettingsWindow {
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
-    func show(settings: TimerSettings, workingColumn: ColumnId) {
+    func show(settings: TimerSettings, workingColumn: ColumnId, locked: Bool = false) {
         current = settings
+        // A cycle under way is not to be set up.
+        for control in [workPopup, shortBreakPopup, longBreakPopup, everyPopup, autoBreakSwitch, autoWorkSwitch] as [NSControl] {
+            control.isEnabled = !locked
+            control.toolTip = locked ? "Идёт помидор: остановите его, чтобы настроить" : nil
+        }
         fill(
             popup: workPopup,
             minutes: Self.workMinutes,

@@ -459,21 +459,45 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         let text = textStorage.string as NSString
         var start = 0
         textStorage.beginEditing()
+        // A marker that is gone takes its spacing with it.
+        textStorage.removeAttribute(.kern, range: NSRange(location: 0, length: textStorage.length))
         while start < text.length {
             let line = text.lineRange(for: NSRange(location: start, length: 0))
             if !(textStorage.attribute(.attachment, at: start, effectiveRange: nil) is PictureAttachment),
                let base = Self.textAttributes[.paragraphStyle] as? NSParagraphStyle,
                let style = base.mutableCopy() as? NSMutableParagraphStyle
             {
+                var bulletAt: Int?
                 if let marker = PageLists.marker(textStorage, at: start) {
                     style.headIndent = CGFloat(marker.indent) * PageLists.indentStep
                         + textStorage.attributedSubstring(from: NSRange(
                             location: start + marker.indent, length: marker.length - marker.indent
                         )).size().width
                     style.paragraphSpacing = 4
+                    if marker.next == PageLists.bullet { bulletAt = start + marker.indent }
                 }
                 style.tabStops = []
                 style.defaultTabInterval = PageLists.indentStep
+                // A bullet stands a little in, and its words start where a
+                // task's do (one step).
+                if let bulletAt {
+                    let indent = CGFloat(bulletAt - start) * PageLists.indentStep
+                    let font = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: Typography.taskSize)]
+                    let marker = (PageLists.bullet as NSString).size(withAttributes: font).width
+                    style.firstLineHeadIndent = PageLists.bulletInset
+                    style.tabStops = (1...8).map {
+                        NSTextTab(textAlignment: .left, location: CGFloat($0) * PageLists.indentStep + PageLists.bulletInset)
+                    }
+                    style.headIndent = indent + PageLists.indentStep
+                    textStorage.addAttribute(
+                        .kern, value: PageLists.indentStep - PageLists.bulletInset - marker,
+                        range: NSRange(location: bulletAt + PageLists.bullet.utf16.count - 1, length: 1)
+                    )
+                    textStorage.addAttribute(
+                        .foregroundColor, value: NSColor.secondaryLabelColor,
+                        range: NSRange(location: bulletAt, length: 1)
+                    )
+                }
                 textStorage.addAttribute(.paragraphStyle, value: style, range: line)
             }
             start = NSMaxRange(line)
