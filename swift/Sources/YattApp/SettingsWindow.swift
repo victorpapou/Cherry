@@ -457,6 +457,8 @@ private struct BlockingSettings: View {
                 .transition(.opacity)
             }
         }
+        .animation(Self.grow, value: blocker.rules)
+        .animation(Self.grow, value: trusted)
         .onReceive(look) { _ in
             let now = AccessibilityEnforcer.trusted
             if now != trusted { withAnimation(Self.grow) { trusted = now } }
@@ -622,6 +624,8 @@ private struct SettingsView: View {
                 case .look: look
                 }
             }
+            // Islands grow and give way, never jump.
+            .animation(.smooth(duration: Motion.Time.normal), value: agents)
             .padding(.horizontal, Self.side)
             .padding(.top, Self.header)
             .padding(.bottom, Self.tail)
@@ -742,7 +746,7 @@ private struct SettingsView: View {
     @AppStorage(FocusMode.key) private var focusOn = false
     @AppStorage(FocusMode.autoKey) private var focusAuto = false
     @AppStorage(SwipeScrollView.key) private var swipeSpaces = true
-    @AppStorage(AgentSocket.key) private var agents = false
+    @State private var agents = UserDefaults.standard.bool(forKey: AgentSocket.key)
     @State private var copied = ""
 
     private func copy(_ text: String, shown: String = "") -> some View {
@@ -762,13 +766,11 @@ private struct SettingsView: View {
 
     private var general: some View {
         Group {
-            Titled("Фокус (ADHD)") {
+            Titled("Задачи") {
                 Card {
-                    toggle("Маленькое окно с одной задачей", Binding(get: { focusOn }, set: {
-                                focusOn = $0
-                                NotificationCenter.default.post(name: FocusMode.changed, object: nil)
-                            }))
-                    toggle("Включать на помидоре", $focusAuto)
+                    toggle("Отмеченная задача уезжает в «Готово»", Binding(
+                        get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
+                    ))
                 }
             }
             Titled("Спейсы") {
@@ -783,11 +785,21 @@ private struct SettingsView: View {
                     .opacity(swipeSpaces ? 1 : 0.4)
                 Card { toggle("Листать спейсы свайпом за край", $swipeSpaces) }
             }
+            Titled("Фокус (ADHD)") {
+                Card {
+                    toggle("Маленькое окно с одной задачей", Binding(get: { focusOn }, set: {
+                                focusOn = $0
+                                NotificationCenter.default.post(name: FocusMode.changed, object: nil)
+                            }))
+                    toggle("Включать на помидоре", $focusAuto)
+                }
+            }
             Titled("Агенты") {
                 Card {
                     toggle("Доступ для агентов (MCP)", Binding(get: { agents }, set: {
                         let on = $0
-                        withAnimation(.smooth(duration: Motion.Time.normal)) { agents = on }
+                        agents = on
+                        UserDefaults.standard.set(on, forKey: AgentSocket.key)
                         copied = ""
                         NotificationCenter.default.post(name: AgentSocket.changed, object: nil)
                     }))
@@ -799,17 +811,14 @@ private struct SettingsView: View {
                     }
                 }
             }
-            Titled("Задачи") {
-                Card {
-                    toggle("Отмеченная задача уезжает в «Готово»", Binding(
-                            get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
-                        ))
-                }
-            }
         }
     }
 
     @ViewBuilder private var pomodoro: some View {
+        // The main thing on this page comes first.
+        if let blocker = Blocker.current {
+            BlockingSettings(blocker: blocker, locked: model.locked)
+        }
         Group {
             Titled("Длительность") {
                 Card {
@@ -837,11 +846,8 @@ private struct SettingsView: View {
                     "Рабочая колонка",
                     Binding(get: { model.column }, set: { model.column = $0; model.onColumn($0) }),
                     model.columns.map(\.id)
-                ) { id in model.columns.first { $0.id == id }?.title ?? id }
+                ) { id in model.columns.first { $0.id == id }?.title ?? "—" }
             }
-        }
-        if let blocker = Blocker.current {
-            BlockingSettings(blocker: blocker, locked: model.locked)
         }
         if model.locked {
             Text("Идёт помидор: остановите его, чтобы настроить")

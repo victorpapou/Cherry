@@ -354,7 +354,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let store else { return }
         settingsWindow?.show(
             settings: store.settings.timer,
-            workingColumn: store.settings.workingColumn,
+            // The open space's own counted column: the general setting may
+            // name a column of another space.
+            workingColumn: store.spaces.first { $0.id == store.currentSpace }?.tracked ?? store.settings.workingColumn,
             autoMoveDone: store.settings.autoMoveDone,
             locked: scene?.board.inPomodoro ?? false
         )

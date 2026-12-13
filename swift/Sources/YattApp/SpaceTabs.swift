@@ -360,7 +360,6 @@ final class SpaceTabs: NSView {
             lifted = now.id
             // A landing still under way is over: this carry takes it from here.
             landing += 1
-            tabs.forEach { raise($0.button, false) }
             addSubview(plate, positioned: .below, relativeTo: strip)
             dropdown?.close()
             setHovered(nil)
@@ -370,7 +369,7 @@ final class SpaceTabs: NSView {
             tabs.forEach { $0.twin.alphaValue = $0.id == current ? 1 : 0 }
             plate.held = tabs.firstIndex { $0.id == current }
             // What is carried goes over the rest.
-            raise(tabs[from].button, true)
+            drawVeil(now.id)
             if now.id == current { addSubview(plate, positioned: .above, relativeTo: strip) }
         }
         let button = tabs[from].button
@@ -426,7 +425,6 @@ final class SpaceTabs: NSView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             guard let self, this == landing else { return }
             addSubview(plate, positioned: .below, relativeTo: strip)
-            tabs.forEach { self.raise($0.button, false) }
             plate.held = nil
             lifted = nil
             tabs.forEach { $0.twin.alphaValue = 1 }
@@ -435,31 +433,70 @@ final class SpaceTabs: NSView {
         return true
     }
 
-    /// What is carried stands on a patch of the board's colour that melts
-    /// away at its sides, so the names under it fade out and are not cut.
-    private func raise(_ button: NSView, _ on: Bool) {
-        button.wantsLayer = true
-        guard let layer = button.layer else { return }
-        layer.sublayers?.filter { $0.name == Self.back }.forEach { $0.removeFromSuperlayer() }
-        guard on else { return }
-        let soft = CAGradientLayer()
-        soft.name = Self.back
-        soft.frame = button.bounds.insetBy(dx: -Self.melt, dy: 0)
-        soft.startPoint = CGPoint(x: 0, y: 0.5)
-        soft.endPoint = CGPoint(x: 1, y: 0.5)
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let full = Palette.contentBG.cgColor, gone = Palette.contentBG.withAlphaComponent(0).cgColor
-            soft.colors = [gone, full, full, gone]
-        }
-        let edge = Self.melt / soft.frame.width
-        soft.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
-        layer.masksToBounds = false
-        layer.insertSublayer(soft, at: 0)
-    }
+    // MARK: - The names under a carried tab
 
-    private static let back = "carried.back"
+    private var veiled: String?
+    private var veil: CGFloat = 0
+    private var veilTimer: Timer?
     /// As long as the fade by the dots.
     private static let melt: CGFloat = 32
+
+    private func drawVeil(_ id: String) {
+        veiled = id
+        guard veilTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepVeil() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        veilTimer = timer
+    }
+
+    /// The other names fade out towards what is carried, by their own mask,
+    /// which follows it every frame and comes and goes softly.
+    private func stepVeil() {
+        veil += ((lifted == nil ? 0 : 1) - veil) * 0.16
+        let over = lifted == nil && veil < 0.02
+        let carried = tabs.first { $0.id == veiled }?.button.frame
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for tab in tabs {
+            // The open one's name is drawn by the glass, the rest by buttons.
+            let view: NSView = tab.id == current ? tab.twin : tab.button
+            view.wantsLayer = true
+            guard !over, tab.id != veiled, let carried, let layer = view.layer else {
+                view.layer?.mask = nil
+                continue
+            }
+            let mask = layer.mask as? CAGradientLayer ?? CAGradientLayer()
+            let wide = max(strip.bounds.width, 1)
+            let at = tab.button.frame.minX
+            mask.frame = CGRect(x: -at, y: -8, width: wide, height: tab.button.frame.height + 16)
+            mask.startPoint = CGPoint(x: 0, y: 0.5)
+            mask.endPoint = CGPoint(x: 1, y: 0.5)
+            func alpha(_ a: CGFloat) -> CGColor { CGColor(gray: 0, alpha: 1 - veil * (1 - a)) }
+            // Eased, not straight: no line where the fade begins or ends.
+            let steps: [(CGFloat, CGFloat)] = [(1, 1), (0.75, 0.85), (0.5, 0.5), (0.25, 0.15), (0, 0)]
+            var colors: [CGColor] = [], places: [NSNumber] = []
+            for (far, a) in steps {
+                colors.append(alpha(a))
+                places.append(NSNumber(value: Double(min(max((carried.minX - far * Self.melt) / wide, 0), 1))))
+            }
+            for (far, a) in steps.reversed() {
+                colors.append(alpha(a))
+                places.append(NSNumber(value: Double(min(max((carried.maxX + far * Self.melt) / wide, 0), 1))))
+            }
+            mask.colors = colors
+            mask.locations = places
+            layer.mask = mask
+        }
+        CATransaction.commit()
+        if over {
+            veilTimer?.invalidate()
+            veilTimer = nil
+            veil = 0
+            veiled = nil
+        }
+    }
 
     private func settle(from: Int, to: Int, held: Bool) {
         var order = Array(tabs.indices)
@@ -1011,7 +1048,12 @@ private final class DotsButton: NSButton {
     /// Whether the mouse is over the dots: the icon's tint is labelColor on
     /// hover, secondaryLabelColor without (owner 2026-12-13).
     private var hovered = false {
-        didSet { tint() }
+        didSet {
+            var view = superview
+            while let next = view, !(next is TabPlate) { view = next.superview }
+            (view as? TabPlate)?.liquid = hovered
+            tint()
+        }
     }
 
     init() {
@@ -1417,6 +1459,16 @@ private final class TabPlate: NSView {
     func place(_ spots: [NSRect]) {
         self.spots = spots
         pin()
+    }
+
+    /// The glass answers a press only while the pointer is on the dots: the
+    /// open tab itself must not swell under a click.
+    var liquid = false {
+        didSet {
+            if #available(macOS 27.0, *), let glass = surface as? NSGlassEffectView {
+                glass.effectIsInteractive = liquid
+            }
+        }
     }
 
     /// The face that travels with the glass instead of standing still under it.
