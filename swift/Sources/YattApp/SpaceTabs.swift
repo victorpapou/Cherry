@@ -1808,7 +1808,7 @@ final class TabScroller: NSScrollView {
     private let fade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
     /// The «+» that stays put beside the search while the row scrolls.
-    let pin = NSButton()
+    let pin: NSButton = BareButton(symbol: "plus")
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
     static let spill: CGFloat = 8
@@ -1826,9 +1826,7 @@ final class TabScroller: NSScrollView {
         hasVerticalScroller = false
         verticalScrollElasticity = .none
         borderType = .noBorder
-        pin.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
-        pin.isBordered = false
-        pin.contentTintColor = Palette.textSecondary
+        pin.setAccessibilityLabel("Новый спейс")
         pin.toolTip = "Новый спейс"
         pin.translatesAutoresizingMaskIntoConstraints = false
         pin.isHidden = true

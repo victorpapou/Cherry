@@ -565,7 +565,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 }
 
 /// A sign to click with nothing around it, darker under the pointer.
-private final class BareButton: NSButton {
+final class BareButton: NSButton {
     var press: (() -> Void)?
 
     init(symbol: String) {
@@ -575,7 +575,9 @@ private final class BareButton: NSButton {
             .withSymbolConfiguration(size)
         imagePosition = .imageOnly
         isBordered = false
-        contentTintColor = Palette.textSecondary
+        contentTintColor = Palette.textPrimary
+        alphaValue = Self.rest
+        wantsLayer = true
         target = self
         action = #selector(pressed)
         addTrackingArea(NSTrackingArea(
@@ -593,6 +595,8 @@ private final class BareButton: NSButton {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 
     @objc private func pressed() { press?() }
-    override func mouseEntered(with event: NSEvent) { contentTintColor = Palette.textPrimary }
-    override func mouseExited(with event: NSEvent) { contentTintColor = Palette.textSecondary }
+    private static let rest: CGFloat = 0.55
+    // Quick to come, softer to go, as the «+».
+    override func mouseEntered(with event: NSEvent) { Glide.alpha(self, to: 1, law: Motion.faster.eased) }
+    override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
 }
