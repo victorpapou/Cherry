@@ -61,7 +61,8 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 124, height: 88)
+    static let size = NSSize(width: 156, height: 134)
+    private static let radius = Radian.radius - Radian.padding
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -77,25 +78,34 @@ final class TreeTile: NSButton {
     override var isFlipped: Bool { true }
 
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 12).fill()
+        TaskImages.continuous(picture, Self.radius).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 62) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 104) }
 
     override func draw(_ dirtyRect: NSRect) {
+        let plate = TaskImages.continuous(picture, Self.radius)
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 12).fill()
+        plate.fill()
+        NSGraphicsContext.saveGraphicsState()
+        plate.addClip()
+        drawList()
+        // The list goes on below: it fades into the plate.
+        let fade = NSRect(x: picture.minX, y: picture.maxY - 40, width: picture.width, height: 40)
+        NSGradient(colors: [
+            NSColor.controlBackgroundColor.withAlphaComponent(0), NSColor.controlBackgroundColor,
+        ])?.draw(in: fade, angle: 90)
+        NSGraphicsContext.restoreGraphicsState()
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 11.5).stroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
         if chosen {
             NSColor.controlAccentColor.setStroke()
-            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 15)
+            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), Self.radius + 3)
             ring.lineWidth = 2
             ring.stroke()
         }
-        drawList()
 
         let name = NSAttributedString(string: style.title, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
@@ -106,46 +116,62 @@ final class TreeTile: NSButton {
 
     /// Opaque: the pieces of a line overlap.
     private static let lineInk = NSColor(name: nil) {
-        NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.42 : 0.74, alpha: 1)
+        NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.48 : 0.7, alpha: 1)
     }
 
-    /// A task with two under it and one more under the first, without words:
-    /// the board's own box, step and line shapes, shrunk together.
+    /// A list with subtasks, without words: the board's own proportions
+    /// (box, step, row pitch, line shapes), shrunk together and drawn bold
+    /// like a cartoon. It runs past the bottom of the plate.
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let depths = [0, 1, 2, 1]
-        let widths: [CGFloat] = [50, 38, 28, 34]
-        let side: CGFloat = 8
-        let k = side / Layout.checkboxSize
+        let depths = [0, 1, 2, 1, 0, 1]
+        let widths: [CGFloat] = [112, 84, 62, 92, 100, 70]
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 14 / k
+        let pitch = Typography.taskLineHeight + Layout.rowSpacing
+        let k: CGFloat = 0.58
         context.saveGState()
         defer { context.restoreGState() }
-        // Centred: two steps in, a box, a gap and the longest word.
-        let width = (step * 2 + box) * k + 6 + widths[2]
-        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 6)
+        // Centred: two steps in, a box, its gap and the second level's word.
+        let width = (step * 2 + box + 8 + widths[2]) * k
+        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 7)
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
         let lines = CGMutablePath()
         defer {
             context.setStrokeColor(Self.lineInk.cgColor)
-            // One point on screen, whatever the shrink.
-            context.setLineWidth(1 / k)
+            // A point and a half on screen, whatever the shrink.
+            context.setLineWidth(1.5 / k)
             context.setLineCap(.round)
             context.addPath(lines)
             context.strokePath()
         }
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
-            NSColor.tertiaryLabelColor.setStroke()
-            let border = TaskImages.continuous(frame.insetBy(dx: 0.5 / k, dy: 0.5 / k), Layout.checkboxRadius - 0.5 / k)
-            border.lineWidth = 1 / k
-            border.stroke()
-            NSColor.labelColor.withAlphaComponent(0.14).setFill()
-            let bar = NSRect(x: frame.maxX + 6 / k, y: centre(row) - 2.5 / k, width: widths[row] / k, height: 5 / k)
-            NSBezierPath(roundedRect: bar, xRadius: 2.5 / k, yRadius: 2.5 / k).fill()
+            // The first subtask is done, to show the list alive.
+            let done = row == 1
+            if done {
+                NSColor.controlAccentColor.setFill()
+                TaskImages.continuous(frame, Layout.checkboxRadius).fill()
+                let tick = NSBezierPath()
+                tick.move(to: NSPoint(x: frame.minX + 4, y: frame.midY + 0.5))
+                tick.line(to: NSPoint(x: frame.minX + 7, y: frame.midY + 3.5))
+                tick.line(to: NSPoint(x: frame.minX + 12, y: frame.midY - 3))
+                tick.lineWidth = 2.2
+                tick.lineCapStyle = .round
+                tick.lineJoinStyle = .round
+                NSColor.white.setStroke()
+                tick.stroke()
+            } else {
+                NSColor.tertiaryLabelColor.setStroke()
+                let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
+                border.lineWidth = 1.5 / k
+                border.stroke()
+            }
+            NSColor.labelColor.withAlphaComponent(done ? 0.09 : 0.17).setFill()
+            let bar = NSRect(x: frame.maxX + 8, y: centre(row) - 4.5, width: widths[row], height: 9)
+            NSBezierPath(roundedRect: bar, xRadius: 4.5, yRadius: 4.5).fill()
             guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
                   let path = ColumnTextView.treePath(
                       style,
@@ -170,10 +196,10 @@ final class TileStrip: NSScrollView {
         super.init(frame: .zero)
         let row = NSView(frame: NSRect(
             x: 0, y: 0,
-            width: CGFloat(tiles.count) * (TreeTile.size.width + 6) + 14, height: TreeTile.size.height
+            width: CGFloat(tiles.count) * (TreeTile.size.width + 4) + 4, height: TreeTile.size.height
         ))
         for (index, tile) in tiles.enumerated() {
-            tile.frame.origin = NSPoint(x: 10 + CGFloat(index) * (TreeTile.size.width + 6), y: 0)
+            tile.frame.origin = NSPoint(x: 4 + CGFloat(index) * (TreeTile.size.width + 4), y: 0)
             row.addSubview(tile)
         }
         documentView = row
@@ -322,7 +348,9 @@ private struct PageIcon: View {
 private enum Radian {
     static let row: CGFloat = 42
     static let inset: CGFloat = 12
-    static let radius: CGFloat = 14
+    static let radius: CGFloat = 18
+    /// Round the tiles: the card's radius less their padding.
+    static let padding: CGFloat = 8
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
@@ -331,7 +359,10 @@ private enum Radian {
     }
 
     static let ground = dynamic(0.933, 0.13)
-    static let card = dynamic(1, 0.19)
+    /// Translucent, a shade over the ground, as Radian's.
+    static let card = Color(nsColor: NSColor(name: nil) {
+        NSColor(white: 1, alpha: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.05 : 0.5)
+    })
     static let tab = NSSize(width: 80, height: 52)
 }
 
@@ -557,8 +588,8 @@ private struct SettingsView: View {
                 NSApp.windows.compactMap(\.contentView).forEach(redraw)
             }
             .frame(height: TreeTile.size.height)
-            .padding(.vertical, 10)
-            .padding(.horizontal, 2)
+            .padding(.top, Radian.padding - 4)
+            .padding(.bottom, Radian.padding)
         }
     }
 }
