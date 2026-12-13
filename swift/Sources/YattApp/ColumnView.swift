@@ -2510,7 +2510,51 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         didSet { if needsDisplay { overlay?.needsDisplay = true } }
     }
 
+    /// Where the empty line after the last "\n" starts, in the text
+    /// container: below the previous paragraph's text and its spacing. It
+    /// has no layout fragment of its own.
+    private func emptyLastLineTop() -> CGFloat? {
+        guard !string.isEmpty, string.hasSuffix("\n"), let layoutManager = textLayoutManager else { return nil }
+        var last: NSTextLayoutFragment?
+        layoutManager.enumerateTextLayoutFragments(
+            from: layoutManager.documentRange.endLocation, options: [.reverse]
+        ) { fragment in
+            last = fragment
+            return false
+        }
+        let paragraph = paragraphIndex(atOffset: (string as NSString).length)
+        guard let last, paragraphIndex(for: last.rangeInElement.location) != paragraph else { return nil }
+        let previousRow = paragraph - 1 - firstRowParagraph
+        let spacing: CGFloat = previousRow >= 0 && previousRow < rows.count
+            ? spacingAfter(previousRow, in: rows)
+            : Layout.rowSpacing
+        return last.layoutFragmentFrame.minY + last.textHeight + spacing
+    }
+
+    /// TextKit 2 puts the caret of that empty line by the typing attributes
+    /// of the moment it laid it out: after a launch it stood between two
+    /// rows (owner 2026-12-13). Hold it where the row's box is drawn.
+    private func pinEmptyLineCaret() {
+        guard selectedRange().length == 0, selectedRange().location == (string as NSString).length,
+              let lineTop = emptyLastLineTop(),
+              let caret = subviews.first(where: { $0 is NSTextInsertionIndicator })
+        else { return }
+        let y = textContainerOrigin.y + lineTop
+        if abs(caret.frame.minY - y) > 0.5 { caret.frame.origin.y = y }
+    }
+
+    override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+        super.updateInsertionPointStateAndRestartTimer(restartFlag)
+        pinEmptyLineCaret()
+    }
+
+    override func layout() {
+        super.layout()
+        pinEmptyLineCaret()
+    }
+
     override func becomeFirstResponder() -> Bool {
+        DispatchQueue.main.async { [weak self] in self?.pinEmptyLineCaret() }
         let ok = super.becomeFirstResponder()
         overlay?.needsDisplay = true
         return ok
@@ -2610,6 +2654,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         overlay?.needsDisplay = true
         needsDisplay = true
         syncTypingAttributes()
+        pinEmptyLineCaret()
+        DispatchQueue.main.async { [weak self] in self?.pinEmptyLineCaret() }
     }
 
     /// Typing into an empty task (a new subtask after Return) must use that
@@ -2644,46 +2690,28 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // баг»). Draw that line from the extra line fragment: the row's own
         // decoration when it is a task, a plain checkbox under the caret
         // when it is not one yet.
-        if !string.isEmpty, string.hasSuffix("\n"), let layoutManager = textLayoutManager {
-            var last: NSTextLayoutFragment?
-            layoutManager.enumerateTextLayoutFragments(
-                from: layoutManager.documentRange.endLocation, options: [.reverse]
-            ) { fragment in
-                last = fragment
-                return false
-            }
+        if let lineTop = emptyLastLineTop() {
             let length = (string as NSString).length
             let paragraph = paragraphIndex(atOffset: length)
-            let alreadyDrawn = last.flatMap { paragraphIndex(for: $0.rangeInElement.location) } == paragraph
-            if let last, !alreadyDrawn {
-                let origin = textContainerOrigin
-                // Below the previous paragraph's text lines and its spacing
-                // after (the extra line itself ignores that spacing).
-                let textHeight = last.textHeight
-                let previousRow = paragraph - 1 - firstRowParagraph
-                let spacing: CGFloat = previousRow >= 0 && previousRow < rows.count
-                    ? spacingAfter(previousRow, in: rows)
-                    : Layout.rowSpacing
-                let lineTop = last.layoutFragmentFrame.minY + textHeight + spacing
-                let rowIndex = paragraph - firstRowParagraph
-                if rowIndex >= 0, rowIndex < rows.count {
-                    drawTaskDecoration(
-                        paragraph: paragraph,
-                        origin: CGPoint(x: origin.x, y: origin.y + lineTop),
-                        textHeight: Typography.taskLineHeight,
-                        in: context
-                    )
-                } else if window?.firstResponder === self,
-                          selectedRange().location == length, selectedRange().length == 0
-                {
-                    let rect = CGRect(
-                        x: origin.x + checkboxLead,
-                        y: origin.y + lineTop + (Typography.taskLineHeight - Layout.checkboxSize) / 2,
-                        width: Layout.checkboxSize, height: Layout.checkboxSize
-                    )
-                    drawCheckbox(rect, state: .placeholder, in: context)
-                    drawEmptyHint(x: origin.x + textLead, lineTop: origin.y + lineTop)
-                }
+            let origin = textContainerOrigin
+            let rowIndex = paragraph - firstRowParagraph
+            if rowIndex >= 0, rowIndex < rows.count {
+                drawTaskDecoration(
+                    paragraph: paragraph,
+                    origin: CGPoint(x: origin.x, y: origin.y + lineTop),
+                    textHeight: Typography.taskLineHeight,
+                    in: context
+                )
+            } else if window?.firstResponder === self,
+                      selectedRange().location == length, selectedRange().length == 0
+            {
+                let rect = CGRect(
+                    x: origin.x + checkboxLead,
+                    y: origin.y + lineTop + (Typography.taskLineHeight - Layout.checkboxSize) / 2,
+                    width: Layout.checkboxSize, height: Layout.checkboxSize
+                )
+                drawCheckbox(rect, state: .placeholder, in: context)
+                drawEmptyHint(x: origin.x + textLead, lineTop: origin.y + lineTop)
             }
         }
         // An empty column has no layout fragment at all: the caret's line
