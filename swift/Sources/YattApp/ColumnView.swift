@@ -623,6 +623,30 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         rendersAll ? bounds : super.viewportBounds(for: controller)
     }
 
+    /// Where the text and pictures of these rows end, in the editor's
+    /// coordinates: the dragged card is no wider than that.
+    func contentRight(of rowIds: Set<String>) -> CGFloat {
+        guard let manager = textLayoutManager, let content = manager.textContentManager else { return bounds.width }
+        var right: CGFloat = 0
+        for (index, row) in rows.enumerated() where rowIds.contains(row.id) {
+            let paragraph = index + firstRowParagraph
+            guard paragraph < paragraphStarts.count,
+                  let location = content.location(
+                      content.documentRange.location, offsetBy: paragraphStarts[paragraph]
+                  ),
+                  let fragment = manager.textLayoutFragment(for: location)
+            else { continue }
+            if !row.images.isEmpty { return bounds.width - Layout.listPadX }
+            let start = textContainerOrigin.x + fragment.layoutFragmentFrame.minX
+            for line in fragment.textLineFragments {
+                right = max(right, start + line.typographicBounds.maxX)
+            }
+            // Room for the note badge.
+            if row.hasNote { right += 26 }
+        }
+        return right
+    }
+
     /// Every row on its own, subtasks too, for dragging. `lastDepth` is the
     /// row's own depth. Edges sit on half points, so neighbours leave no
     /// hairline between their pictures.

@@ -63,6 +63,8 @@ final class TaskDrag {
     private var depth = 0
     /// The level the task was lifted from.
     private var home = 0
+    /// The card's left edge, right of its block's: it starts at its level.
+    private var shift: CGFloat = 0
     private var origin: (lane: Int, index: Int) = (0, 0)
     private var rowId = ""
     /// The space tabs: a task dropped on one moves to that space.
@@ -116,6 +118,7 @@ final class TaskDrag {
     private func lift(taskId: String, from column: ColumnId, event: NSEvent, root: NSView) -> Bool {
         var lifted: (image: NSImage, frame: NSRect, editor: ColumnTextView)?
         var checkbox = NSRect.zero
+        var right: CGFloat = 0
         func picture(_ frame: NSRect, of editor: ColumnTextView) -> NSImage? {
             guard frame.width > 0, frame.height > 0,
                   let rep = editor.bitmapImageRepForCachingDisplay(in: frame)
@@ -148,6 +151,7 @@ final class TaskDrag {
                     box.image = picture(around, of: editor)
                     box.imageScaling = .scaleNone
                 }
+                right = editor.contentRight(of: Set(rows[start..<end].map(\.rowId)))
                 editor.liftedRow = rowId
                 editor.display()
                 if let image = picture(frame, of: editor) { lifted = (image, frame, editor) }
@@ -195,7 +199,7 @@ final class TaskDrag {
             x: mouse.x - inRoot.minX,
             y: root.isFlipped ? mouse.y - inRoot.minY : inRoot.maxY - mouse.y
         )
-        makeCard(lifted.image, frame: inRoot, checkbox: checkbox, in: lifted.editor, root: root)
+        makeCard(lifted.image, frame: inRoot, checkbox: checkbox, right: right, in: lifted.editor, root: root)
 
         // The stages start where the columns are now: its place still open.
         target = origin
@@ -219,9 +223,16 @@ final class TaskDrag {
 
     /// Sketch «Item that being dragged»: radius 12, the window's fill, a 1 pt
     /// rim inside at 10%, three soft shadows, a handle for the checkbox.
-    private func makeCard(_ image: NSImage, frame: NSRect, checkbox: NSRect, in editor: ColumnTextView, root: NSView) {
+    private func makeCard(_ image: NSImage, frame: NSRect, checkbox: NSRect, right: CGFloat, in editor: ColumnTextView, root: NSView) {
         let inset = Self.inset
-        card = DragStage(frame: frame.insetBy(dx: inset.width, dy: inset.height))
+        shift = inset.width + CGFloat(home) * Layout.nestingStep
+        var bounds = frame.insetBy(dx: inset.width, dy: inset.height)
+        // As wide as what it carries, with the same room right of the text as
+        // left of the checkbox.
+        let end = min(right + max(checkbox.minX - shift, 0), frame.width - inset.width)
+        bounds.origin.x = frame.minX + shift
+        bounds.size.width = max(end - shift, 64)
+        card = DragStage(frame: bounds)
         card.wantsLayer = true
         card.layer?.masksToBounds = false
         let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
@@ -242,13 +253,13 @@ final class TaskDrag {
         editor.effectiveAppearance.performAsCurrentDrawingAppearance {
             let fill = Palette.contentBG.cgColor
             skin.backgroundColor = fill
-            skin.borderColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+            skin.borderColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
             for (y, blur) in [(CGFloat(4), CGFloat(16)), (2, 8), (0, 4)] {
                 let shadow = CALayer()
                 shadow.frame = self.card.bounds
                 shadow.shadowPath = shape
                 shadow.shadowColor = NSColor.black.cgColor
-                shadow.shadowOpacity = 0.05
+                shadow.shadowOpacity = 0.025
                 shadow.shadowRadius = blur / 2
                 // The card is flipped: a positive offset falls downwards.
                 shadow.shadowOffset = CGSize(width: 0, height: y)
@@ -257,18 +268,18 @@ final class TaskDrag {
         }
         chrome.layer?.addSublayer(skin)
         let picture = NSImageView(frame: NSRect(
-            x: -inset.width, y: -inset.height, width: frame.width, height: frame.height
+            x: -shift, y: -inset.height, width: frame.width, height: frame.height
         ))
         picture.image = image
         picture.imageScaling = .scaleNone
         face.addSubview(picture)
 
         // Over the task's own checkbox.
-        handle = DragHandle(frame: checkbox.offsetBy(dx: -inset.width, dy: -inset.height))
+        handle = DragHandle(frame: checkbox.offsetBy(dx: -shift, dy: -inset.height))
         handle.wantsLayer = true
         handle.alphaValue = 0
         box.wantsLayer = true
-        box.frame = box.frame.offsetBy(dx: -inset.width, dy: -inset.height)
+        box.frame = box.frame.offsetBy(dx: -shift, dy: -inset.height)
         face.addSubview(box)
         face.addSubview(handle)
         card.addSubview(chrome)
@@ -345,7 +356,7 @@ final class TaskDrag {
     private func follow(_ mouse: NSPoint, root: NSView) {
         let point = root.convert(mouse, from: nil)
         card.setFrameOrigin(NSPoint(
-            x: point.x - grab.x + Self.inset.width,
+            x: point.x - grab.x + shift,
             y: (root.isFlipped ? point.y - grab.y : point.y + grab.y - height) + Self.inset.height
         ))
 
@@ -416,7 +427,7 @@ final class TaskDrag {
         let top = lane.blocks.prefix(place.index).reduce(0) { $0 + $1.block.frame.height }
         let landing = lane.stage.convert(
             NSRect(
-                x: Self.inset.width - 1 + CGFloat(depth - home) * Layout.nestingStep, y: top + Self.inset.height,
+                x: Self.inset.width - 1 + CGFloat(depth) * Layout.nestingStep, y: top + Self.inset.height,
                 width: card.frame.width, height: card.frame.height
             ), to: root
         )

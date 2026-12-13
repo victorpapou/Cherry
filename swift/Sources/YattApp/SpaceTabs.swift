@@ -697,15 +697,17 @@ private final class BadgeView: NSView {
         context.addPath(round(lip))
         context.clip()
         // 2. The face: 44, 46, 50.
-        let shade = tint?.blended(withFraction: dark ? 0.3 : 0.05, of: .black)
-        context.setFillColor(shade?.cgColor ?? (dark ? rgb(44, 46, 50) : rgb(232, 233, 236)))
+        // No colour is the picker's grey, as it looks on white, in both themes
+        // (owner 2026-12-13).
+        let shade = tint?.blended(withFraction: 0.3, of: .black)
+        context.setFillColor(shade?.cgColor ?? rgb(142, 142, 147))
         context.fill(bounds)
         // 3. The glow: ~100 under the top edge, gone exactly at the middle (owner 2026-12-13).
         context.saveGState()
         context.translateBy(x: bounds.midX, y: top)
         context.scaleBy(x: 2, y: 1)
         let light = dark ? (100.0, 102.0, 106.0) : (255.0, 255.0, 255.0)
-        let lit = tint?.blended(withFraction: 0.3, of: .white)?.cgColor
+        let lit = (tint ?? NSColor(cgColor: rgb(142, 142, 147)))?.blended(withFraction: 0.3, of: .white)?.cgColor
         let glow = CGGradient(colorsSpace: space,
                               colors: [lit ?? rgb(light.0, light.1, light.2),
                                        lit?.copy(alpha: 0) ?? rgb(light.0, light.1, light.2, 0)] as CFArray,
