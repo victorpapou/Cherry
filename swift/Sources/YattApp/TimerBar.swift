@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 import YattFFIBindings
 import YattUI
@@ -140,6 +141,19 @@ private final class CapsuleButton: NSView {
     func join(_ other: CapsuleButton?) {
         partner = other
         needsLayout = true
+        paint()
+    }
+
+    /// Where the pointer is now: a button that moved, left or came back gets
+    /// no exit event of its own.
+    func refreshHover() {
+        var over = false
+        if !leaving, NSApp.isActive, let window, superview != nil {
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            over = window.isVisible && bounds.contains(point)
+        }
+        if over != hovered { hovered = over }
+        if !over { pressed = false }
     }
 
     override init(frame: NSRect) {
@@ -197,6 +211,7 @@ private final class CapsuleButton: NSView {
         fill.frame = face
         fill.inner = partner.map { $0.frame.minX > frame.minX ? .right : .left }
         content.frame = face.offsetBy(dx: (padding.left - padding.right) / 2, dy: 0)
+        refreshHover()
     }
 
     fileprivate func paint() {
@@ -217,6 +232,7 @@ private final class CapsuleButton: NSView {
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self
         ))
+        refreshHover()
     }
 
     override func mouseEntered(with event: NSEvent) { hovered = true }
@@ -279,26 +295,42 @@ private final class Capsule: NSView {
             // The clock shows every second: a button put back under the
             // mouse would lose its click.
             guard items != oldValue else { return }
-            let moving = window != nil
+            let moving = window != nil && !oldValue.isEmpty
+            if moving {
+                for item in oldValue where items.contains(item) {
+                    places[ObjectIdentifier(item)] = item.frame.midX - bounds.width / 2
+                }
+                // The rules come back once the buttons are on their way.
+                rules.forEach { $0.alphaValue = 0 }
+            }
             // Those that leave melt where they stood, those that come appear.
             for item in oldValue where !items.contains(item) {
                 item.leaving = true
+                item.refreshHover()
                 guard moving else {
                     item.removeFromSuperview()
                     continue
                 }
-                Glide.alpha(item, to: 0, law: Tuning.drag) { [weak item] in
-                    if item?.leaving == true { item?.removeFromSuperview() }
+                PillMotion.pop(item, out: true)
+                Glide.alpha(item, to: 0, law: PillMotion.swap) { [weak item] in
+                    guard let item, item.leaving else { return }
+                    PillMotion.settle(item)
+                    item.removeFromSuperview()
                 }
             }
             for item in items {
                 let fresh = item.superview == nil || item.leaving
                 item.leaving = false
+                PillMotion.settle(item)
                 buttons.addSubview(item)
                 item.onHover = { [weak self] in self?.fadeRule() }
-                if fresh, moving, !oldValue.isEmpty {
+                if fresh, moving {
                     if !Glide.isMoving(item) { item.alphaValue = 0 }
-                    Glide.alpha(item, to: 1)
+                    Glide.alpha(item, to: 1, law: PillMotion.swap)
+                    // After layout has given it a frame to grow in.
+                    DispatchQueue.main.async { [weak item] in
+                        if let item, !item.leaving { PillMotion.pop(item, out: false) }
+                    }
                 } else {
                     item.alphaValue = 1
                 }
@@ -321,6 +353,7 @@ private final class Capsule: NSView {
     /// A rule gives way to a fill that comes up beside it.
     private func fadeRule() {
         for (rule, pair) in zip(rules, ruledPairs) {
+            // No rule beside a fill, however the fill got there.
             let near = pair.0.isHovered || pair.1.isHovered
             Glide.alpha(rule, to: near ? 0 : 1, law: Tuning.drag)
         }
@@ -397,10 +430,24 @@ private final class Capsule: NSView {
             if ruled(index) {
                 let rule = rules[drawn]
                 drawn += 1
-                Glide.alpha(rule, to: 1)
                 rule.frame = NSRect(x: x + zone - Self.ruleRoom / 2 - 0.5, y: 10, width: 1, height: bounds.height - 20)
             }
             x += zone
         }
+        fadeRule()
+        travel()
+    }
+
+    /// Where the buttons stood about the island's middle before they changed.
+    private var places: [ObjectIdentifier: CGFloat] = [:]
+
+    private func travel() {
+        guard !places.isEmpty else { return }
+        for item in items {
+            if let was = places[ObjectIdentifier(item)] {
+                PillMotion.slide(item, from: was - (item.frame.midX - bounds.width / 2))
+            }
+        }
+        places = [:]
     }
 }
