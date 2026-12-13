@@ -2068,12 +2068,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
-        Palette.textPrimary.withAlphaComponent(0.16).setStroke()
+        NSColor.tertiaryLabelColor.setStroke()
         let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
         rim.stroke()
         let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
-            .applying(.init(paletteColors: [Palette.textPrimary.withAlphaComponent(0.7)]))
+            .applying(.init(paletteColors: [.tertiaryLabelColor]))
         guard let glyph = NSImage(systemSymbolName: "text.menu", accessibilityDescription: "Заметка")?
             .withSymbolConfiguration(configuration)
         else { return }
