@@ -15,65 +15,39 @@ final class DetailPaneView: NSView {
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
-    let emptyHint: NSTextField = {
-        let field = NSTextField(wrappingLabelWithString: "")
-        field.isSelectable = false
-        field.attributedStringValue = DetailPaneView.hint()
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return field
-    }()
-    /// The key on a plate, as the help sheet shows it.
-    private static func hint(pressed: Bool = false) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineSpacing = 4
-        let text: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: Typography.taskSize),
-            .foregroundColor: Palette.textSecondary,
-            .paragraphStyle: paragraph,
-        ]
-        let size = NSSize(width: Keycap.width("⌥"), height: Keycap.height)
-        let plate = NSImage(size: size, flipped: false) { rect in
-            MainActor.assumeIsolated { Keycap.draw("⌥", in: rect, pressed: pressed) }
-            return true
+    let emptyHint: NSView = {
+        func line(_ text: String) -> NSTextField {
+            let label = NSTextField(labelWithString: text)
+            label.font = .systemFont(ofSize: Typography.taskSize)
+            label.textColor = Palette.textSecondary
+            return label
         }
-        let attachment = NSTextAttachment()
-        attachment.image = plate
-        attachment.bounds = NSRect(x: 0, y: -5, width: size.width, height: size.height)
-        let result = NSMutableAttributedString(attachment: attachment)
-        result.addAttributes(text, range: NSRange(location: 0, length: result.length))
-        result.append(NSAttributedString(string: " + клик по задаче,\nчтобы открыть её здесь", attributes: text))
-        return result
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        Keyboard.watch()
-        NotificationCenter.default.removeObserver(self, name: Keyboard.changed, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(keysChanged), name: Keyboard.changed, object: nil)
-    }
-
-    @objc private func keysChanged() {
-        emptyHint.attributedStringValue = Self.hint(pressed: Keyboard.down.contains("⌥"))
-    }
-
-    /// Time counted on the task, as a property under its page.
+        let first = NSStackView(views: [KeycapView("⌥"), line("+ клик по задаче,")])
+        first.spacing = 6
+        let stack = NSStackView(views: [first, line("чтобы открыть её здесь")])
+        stack.orientation = .vertical
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        return stack
+    }()
+    /// How far into the titlebar's strip the page starts.
+    var topTrim: CGFloat = 10
+    /// Time counted on the task, as a property under its title.
     private func showTime(_ taskId: String, _ store: BoardStore) {
         let time = store.core.taskTime(taskId: taskId)
-        guard time.totalMs >= 60_000 else { return }
+        guard time.totalMs >= 60_000 else {
+            page?.editor.props = nil
+            return
+        }
         let today = DayLog.text(DayLog.minutes(Int(time.todayMs), step: 0))
         let total = DayLog.text(DayLog.minutes(Int(time.totalMs), step: 0))
-        let row = NSHostingView(rootView: HStack {
+        page?.editor.props = NSHostingView(rootView: HStack {
             VStack(alignment: .leading, spacing: 0) {
                 PropertyRow(symbol: "clock", name: "Сегодня", value: today, nameWidth: 110)
                 PropertyRow(symbol: "sum", name: "Всего", value: total, nameWidth: 110)
             }
-            CopyButton { "Сегодня: \(today), всего: \(total)" }.labelStyle(.iconOnly).buttonStyle(.borderless)
+            CopyButton { "Сегодня: \\(today), всего: \\(total)" }.labelStyle(.iconOnly).buttonStyle(.borderless)
         })
-        row.translatesAutoresizingMaskIntoConstraints = false
-        contentStack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
     }
 
     /// ⌘↩ anywhere in a line of the note starts the next one.
@@ -99,7 +73,7 @@ final class DetailPaneView: NSView {
     /// The page starts a little inside the titlebar's strip, so its big
     /// checkbox stands level with the column headers.
     override func layout() {
-        let top = max(safeAreaInsets.top - 10, 0)
+        let top = max(safeAreaInsets.top - topTrim, 0)
         if scrollView.contentInsets.top != top {
             let atTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top + 0.5
             scrollView.contentInsets.top = top
@@ -205,6 +179,7 @@ final class DetailPaneView: NSView {
             contentStack.insertArrangedSubview(host, at: 0)
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
+        showTime(taskId, store)
         host.reload()
         // The body is its own section after the subtasks.
         contentStack.setCustomSpacing(24, after: host)
@@ -234,7 +209,6 @@ final class DetailPaneView: NSView {
             onTick(taskId, change)
         }
         bodyHost.text.onEscape = { [weak self] in self?.onEscape?() }
-        showTime(taskId, store)
         if !sameTask { scrollToTop() }
     }
 

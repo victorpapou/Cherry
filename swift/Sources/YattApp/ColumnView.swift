@@ -986,8 +986,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     required init?(coder: NSCoder) { fatalError() }
 
     /// A page's title checkbox is its icon, above the title as in Notion.
-    static let iconSize: CGFloat = 28
-    private static let iconArea: CGFloat = 44
+    static let iconSize: CGFloat = 32
+    private static let iconArea: CGFloat = 48
 
     /// The whole icon area sits above the text, none below it.
     override var textContainerOrigin: NSPoint {
@@ -1110,6 +1110,36 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         (isPage && index > 0 ? 8 : Layout.rowSpacing)
             + TaskImages.blockHeight(list[index].images)
             + (isTitleRow(index) && list.count > 1 ? Self.subtasksHeaderHeight : 0)
+            + (isTitleRow(index) && props != nil ? Self.propsHeight : 0)
+    }
+
+    static let propsHeight: CGFloat = 64
+
+    /// The task's properties, in a room of their own between the page's
+    /// title and «Подзадачи».
+    var props: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let props { addSubview(props) }
+            needsLayout = true
+            guard (oldValue == nil) != (props == nil), !rows.isEmpty, let textStorage,
+                  let range = titleRange(0) else { return }
+            textStorage.setAttributes(
+                rowAttributes(0, in: rows), range: (string as NSString).paragraphRange(for: range)
+            )
+            needsDisplay = true
+        }
+    }
+
+    private func placeProps() {
+        guard let props, let manager = textLayoutManager, let content = manager.textContentManager,
+              let fragment = manager.textLayoutFragment(for: content.documentRange.location)
+        else { return }
+        props.frame = NSRect(
+            x: textContainerOrigin.x,
+            y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + 6,
+            width: bounds.width - textContainerOrigin.x, height: Self.propsHeight - 8
+        )
     }
 
     private static let subtasksHeaderHeight: CGFloat = 54
@@ -1433,6 +1463,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 return false
             }
             var bottom = last?.layoutFragmentFrame.maxY ?? 0
+            if rows.count <= 1, props != nil { bottom += Self.propsHeight }
             // The room kept after the last row for its pictures is not part
             // of its frame: without it the note below ran under them.
             if rows.count > 1, let row = rows.last {
@@ -2514,7 +2545,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if rowIndex >= 0 { drawNoteBadge(rowIndex) }
         if rowIndex >= 0, isTitleRow(rowIndex), rows.count > 1 {
             drawSubtasksHeader(
-                top: origin.y + max(textHeight, lineHeight(rowIndex)) + Layout.rowSpacing,
+                top: origin.y + max(textHeight + (props == nil ? 0 : Self.propsHeight), lineHeight(rowIndex)) + Layout.rowSpacing,
                 originX: origin.x
             )
         }
@@ -2842,6 +2873,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func layout() {
         super.layout()
         pinEmptyLineCaret()
+        placeProps()
     }
 
     override func becomeFirstResponder() -> Bool {

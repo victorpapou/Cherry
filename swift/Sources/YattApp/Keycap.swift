@@ -53,38 +53,40 @@ enum Keyboard {
     }
 }
 
-/// A key with a body under its face; held, the face goes down into it.
+/// A key the size of a space's plate, a little thicker underneath; held, the
+/// face goes down into that edge.
+@MainActor
 enum Keycap {
-    static let height: CGFloat = 19
-    private static let travel: CGFloat = 2.5
-    private static var font: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium) }
+    private static let face: CGFloat = 17
+    private static let travel: CGFloat = 1.5
+    static let height = face + travel
+    private static var font: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
 
     static func width(_ text: String) -> CGFloat {
-        max(20, ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width) + 10)
+        max(21, ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width) + 10)
     }
 
     /// Draws into an unflipped `rect`.
     static func draw(_ text: String, in rect: NSRect, pressed: Bool) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let body = NSRect(x: rect.minX + 0.5, y: rect.minY + 0.5, width: rect.width - 1, height: rect.height - 1)
-        // The side of the key.
-        NSColor(white: dark ? 0.05 : 0.68, alpha: 1).setFill()
-        NSBezierPath.smooth(NSRect(x: body.minX, y: body.minY, width: body.width, height: body.height - travel), radius: 5).fill()
-        let lift = pressed ? 0.5 : travel
-        let face = NSRect(x: body.minX, y: body.minY + lift, width: body.width, height: body.height - travel)
-        let path = NSBezierPath.smooth(face, radius: 5)
-        NSGradient(
-            starting: NSColor(white: dark ? (pressed ? 0.24 : 0.30) : (pressed ? 0.90 : 0.96), alpha: 1),
-            ending: NSColor(white: dark ? (pressed ? 0.28 : 0.38) : (pressed ? 0.93 : 1), alpha: 1)
-        )?.draw(in: path, angle: 90)
-        NSColor(white: dark ? 1 : 0, alpha: dark ? 0.14 : 0.14).setStroke()
-        path.lineWidth = 0.5
-        path.stroke()
+        // The edge under the face.
+        NSColor(white: dark ? 0.06 : 0.74, alpha: 1).setFill()
+        TaskImages.continuous(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face), 5).fill()
+        let top = NSRect(
+            x: rect.minX, y: rect.minY + (pressed ? 0.25 : travel), width: rect.width, height: face
+        )
+        let path = TaskImages.continuous(top, 5)
+        NSColor(white: dark ? (pressed ? 0.22 : 0.27) : (pressed ? 0.92 : 1), alpha: 1).setFill()
+        path.fill()
+        let rim = TaskImages.continuous(top.insetBy(dx: 0.25, dy: 0.25), 4.75)
+        NSColor(white: dark ? 1 : 0, alpha: 0.14).setStroke()
+        rim.lineWidth = 0.5
+        rim.stroke()
         let label = NSAttributedString(string: text, attributes: [
             .font: font, .foregroundColor: pressed ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
         let size = label.size()
-        label.draw(at: NSPoint(x: face.midX - size.width / 2, y: face.midY - size.height / 2))
+        label.draw(at: NSPoint(x: top.midX - size.width / 2, y: top.midY - size.height / 2))
     }
 }
 

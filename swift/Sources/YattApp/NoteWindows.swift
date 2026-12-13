@@ -1,5 +1,6 @@
 import AppKit
 import YattFFIBindings
+import YattUI
 
 /// A task's page in a window of its own (owner 2026-12-13): the panel's page,
 /// one window a task.
@@ -31,11 +32,17 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         guard let (column, row) = found(taskId) else { return NSSound.beep() }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 440, height: 560),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false
+            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
         window.title = row.title
+        // No bar of its own under the traffic lights: the page is the window.
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = Palette.contentBG
         let pane = DetailPaneView()
+        pane.topTrim = 0
         window.contentView = pane
         window.setContentSize(NSSize(width: 440, height: 560))
         // Each one a step down from the last.
