@@ -282,14 +282,9 @@ final class MainWindowFactory {
 
         split.addSplitViewItem(mainItem)
         split.addSplitViewItem(inspectorItem)
-        // The system's soft scroll edge over the page (WWDC25, session 310):
-        // a split item accessory with the soft style.
-        if #available(macOS 26.1, *) {
-            let accessory = NSSplitViewItemAccessoryViewController()
-            accessory.view = NSView()
-            accessory.preferredScrollEdgeEffectStyle = .soft
-            inspectorItem.addTopAlignedAccessoryViewController(accessory)
-        }
+        // The page melts under the bar as in a note window. The system's
+        // scroll edge stood over the page as a flat plate that cut the big
+        // checkbox (owner 2026-12-14).
 
         // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
         // The system's unified bar carries the search glass at the trailing
