@@ -424,11 +424,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for item in TaskMenu.makeTaskItems(target: nil) {
             taskMenu.addItem(item)
         }
-        let sweep = NSMenuItem(
-            title: "Убрать готовое в «Готово»", action: #selector(ColumnsContainerView.sweepDoneTasks(_:)), keyEquivalent: "d"
-        )
-        sweep.keyEquivalentModifierMask = [.command, .shift]
-        taskMenu.addItem(sweep)
+        taskMenu.addItem(NSMenuItem(
+            title: "Дублировать", action: #selector(ColumnTextView.menuDuplicate(_:)), keyEquivalent: "d"
+        ))
         taskMenu.addItem(.separator())
         taskMenu.addItem(TaskMenu.makeSettingsItem(target: self))
         taskItem.submenu = taskMenu

@@ -216,6 +216,8 @@ extension ColumnTextView {
         redrawPick()
     }
 
+    @objc func menuDuplicate(_ sender: Any?) { duplicatePicked() }
+
     /// ⌘D: copies of the picked tasks, or of the one with the caret, right
     /// below them, each in its own column.
     func duplicatePicked() {

@@ -1714,11 +1714,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let key = Int(event.keyCode)
         let character = event.charactersIgnoringModifiers?.lowercased()
 
-        // By the key's place, so it works in any layout.
-        if key == 2, flags.intersection([.command, .shift, .option, .control]) == .command {
-            duplicatePicked()
-            return
-        }
         if flags.contains(.command), character == "z" {
             performUndo(redo: flags.contains(.shift))
             return
@@ -2076,6 +2071,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             #selector(menuMoveToNeighbor(_:)),
             #selector(menuAddImage(_:)),
             #selector(menuDelete(_:)),
+            #selector(menuDuplicate(_:)),
         ]
         // The menu asks here, not `validateUserInterfaceItem`.
         if menuItem.action == #selector(paste(_:)),
