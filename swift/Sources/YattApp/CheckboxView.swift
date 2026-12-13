@@ -100,7 +100,7 @@ final class CheckboxView: NSView {
 
     /// The tick measured off the owner's picture (2026-12-13): a white
     /// 2 pt round stroke in the 16 pt box.
-    static func drawTick(in rect: NSRect, flipped: Bool, progress: CGFloat = 1) {
+    static func drawTick(in rect: NSRect, flipped: Bool, progress: CGFloat = 1, width: CGFloat? = nil) {
         guard progress > 0 else { return }
         let k = rect.width / 16
         func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
@@ -117,7 +117,7 @@ final class CheckboxView: NSView {
             let second = (drawn - short) / long
             tick.line(to: point(7 + 4.8 * second, 11.4 - 6.7 * second))
         }
-        tick.lineWidth = 2 * k
+        tick.lineWidth = width ?? 2 * k
         tick.lineCapStyle = .round
         tick.lineJoinStyle = .round
         Palette.checkmark.setStroke()

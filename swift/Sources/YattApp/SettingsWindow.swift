@@ -61,7 +61,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 132, height: 98)
+    static let size = NSSize(width: 144, height: 112)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -77,26 +77,26 @@ final class TreeTile: NSButton {
     override var isFlipped: Bool { true }
 
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 12).fill()
+        TaskImages.continuous(picture, 16).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 72) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 86) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 12).fill()
+        TaskImages.continuous(picture, 16).fill()
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 11.5).stroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 15.5).stroke()
         if chosen {
             NSColor.controlAccentColor.setStroke()
-            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 15)
+            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 19)
             ring.lineWidth = 2
             ring.stroke()
         }
         NSGraphicsContext.saveGraphicsState()
-        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 11).addClip()
+        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 15).addClip()
         drawList()
         // The list goes on below: it fades into the plate.
         let fade = NSRect(x: picture.minX, y: picture.maxY - 20, width: picture.width, height: 20)
@@ -122,16 +122,16 @@ final class TreeTile: NSButton {
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1, 0, 1]
-        let side: CGFloat = 9
+        let side: CGFloat = 11
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 13 / k
+        let pitch = 15.5 / k
         context.saveGState()
         defer { context.restoreGState() }
         // The first box sits in the plate's corner, concentric with it: the
-        // plate's 12 less the box's own corner.
-        let inset = (12 - Layout.checkboxRadius * k).rounded()
+        // plate's 16 less the box's own corner.
+        let inset = (16 - Layout.checkboxRadius * k).rounded()
         context.translateBy(x: picture.minX + inset, y: picture.minY + inset)
         // Every word ends on one line, as far in from the right.
         let right = (picture.width - 2 * inset) / k
@@ -153,7 +153,8 @@ final class TreeTile: NSButton {
             if chosen, depth > 0, row < 3 {
                 NSColor.controlAccentColor.setFill()
                 TaskImages.continuous(frame, Layout.checkboxRadius).fill()
-                CheckboxView.drawTick(in: frame, flipped: true)
+                // The tick is the lines' own weight.
+                CheckboxView.drawTick(in: frame, flipped: true, width: 1.5 / k)
             } else {
                 NSColor.tertiaryLabelColor.setStroke()
                 let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
