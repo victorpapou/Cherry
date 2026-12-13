@@ -14,10 +14,11 @@ enum TaskImages {
     /// edit-mode shake), `nil` at rest.
     static func draw(
         paths: [String], at point: CGPoint, background: NSColor, wiggle: Double? = nil,
-        shuffle: (from: [String], progress: CGFloat)? = nil, in context: CGContext
+        shuffle: (from: [String], progress: CGFloat)? = nil, lift: [String: CGFloat] = [:],
+        in context: CGContext
     ) {
-        // The outer ring is a cut-out, not a colour: everything is drawn in
-        // a transparency layer and the ring clears the images behind it, so
+        // The halo is a cut-out, not a colour: everything is drawn in a
+        // transparency layer and it thins the images behind it softly, so
         // it shows whatever is under the block (window, selection active or
         // inactive, light theme). Owner 2026-12-12: «пробуй маски».
         context.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -28,10 +29,13 @@ enum TaskImages {
             context.translateBy(x: point.x + item.rect.midX, y: point.y + item.rect.midY)
             // Sketch turns counter-clockwise for positive angles; the view is flipped.
             context.rotate(by: -item.degrees * .pi / 180 + shake(wiggle, index))
+            // Under the pointer it comes up a little, its outline heavier.
+            let up = lift[item.path] ?? 0
+            context.scaleBy(x: 1 + 0.05 * up, y: 1 + 0.05 * up)
             drawImage(
                 item.path, in: item.rect.offsetBy(dx: -item.rect.midX, dy: -item.rect.midY),
                 radius: paths.count == 1 ? Layout.imageRadius : Layout.imageStackRadius,
-                background: background, context: context
+                background: background, weight: up, context: context
             )
             context.restoreGState()
         }
@@ -143,9 +147,18 @@ enum TaskImages {
     }
 
     private static func drawImage(
-        _ path: String, in rect: CGRect, radius: CGFloat, background: NSColor, context: CGContext
+        _ path: String, in rect: CGRect, radius: CGFloat, background: NSColor, weight: CGFloat,
+        context: CGContext
     ) {
         let shape = continuous(rect, radius)
+        // Sketch «Картинка»: three shadows of blur 4 in the window's colour.
+        // Here a mask: they erase what lies behind, and the window shows.
+        context.saveGState()
+        context.setBlendMode(.destinationOut)
+        context.setShadow(offset: .zero, blur: Layout.imageHaloBlur, color: NSColor.black.cgColor)
+        NSColor.black.setFill()
+        for _ in 0..<3 { shape.fill() }
+        context.restoreGState()
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         if let image = thumbnail(path) {
@@ -161,19 +174,15 @@ enum TaskImages {
             rect.fill()
         }
         NSGraphicsContext.restoreGraphicsState()
-        // Sketch «Картинка»: the rings sit Outside the image (it keeps its
-        // whole frame): 2 pt in the window fill, then 0.5 pt #121212 on top,
-        // and a 1 pt rim Inside in white 25%.
-        context.saveGState()
-        context.setBlendMode(.clear)
-        ring(rect, radius: radius, width: Layout.imageBorderWidth, color: .black)
-        context.restoreGState()
-        ring(rect, radius: radius, width: Layout.imageHairWidth, color: Palette.imageHair)
+        // A hair just outside the image (it keeps its whole frame) and a rim
+        // inside; both thicken under the pointer.
+        ring(rect, radius: radius, width: Layout.imageHairWidth + weight, color: Palette.imageHair)
+        let rimWidth = Layout.imageRimWidth + weight
         let rim = continuous(
-            rect.insetBy(dx: Layout.imageRimWidth / 2, dy: Layout.imageRimWidth / 2),
-            radius - Layout.imageRimWidth / 2
+            rect.insetBy(dx: rimWidth / 2, dy: rimWidth / 2),
+            radius - rimWidth / 2
         )
-        rim.lineWidth = Layout.imageRimWidth
+        rim.lineWidth = rimWidth
         Palette.imageRim.setStroke()
         rim.stroke()
     }

@@ -566,8 +566,26 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         ))
     }
 
+    /// The picture under the pointer, and how far each has come up.
+    private(set) var hoveredPicture: String?
+    private var pictureLift: [String: CGFloat] = [:]
+
+    func hoverPicture(_ path: String?) {
+        guard path != hoveredPicture else { return }
+        for (id, to) in [(hoveredPicture, CGFloat(0)), (path, 1)] {
+            guard let id else { continue }
+            Glide.value(self, "pic-\(id)", from: pictureLift[id] ?? 0, to: to, law: Motion.fast.eased) { [weak self] value in
+                self?.pictureLift[id] = value
+                self?.overlay?.needsDisplay = true
+            }
+        }
+        hoveredPicture = path
+    }
+
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        let picture = pictureSet(at: convert(event.locationInWindow, from: nil))
+        hoverPicture(picture.map { $0.paths[$0.index] })
         updateCommandHover(flags: event.modifierFlags)
         pointAtCheckbox(event)
     }
@@ -578,7 +596,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private func pointAtCheckbox(_ event: NSEvent) {
-        if checkboxRow(at: convert(event.locationInWindow, from: nil)) != nil {
+        let point = convert(event.locationInWindow, from: nil)
+        if checkboxRow(at: point) != nil || pictureSet(at: point) != nil {
             NSCursor.pointingHand.set()
         }
     }
@@ -586,6 +605,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         commandHover = nil
+        hoverPicture(nil)
     }
 
     override func viewDidMoveToWindow() {
@@ -2399,6 +2419,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 background: Palette.windowBG,
                 wiggle: selected ? CACurrentMediaTime() : nil,
                 shuffle: dealing,
+                lift: pictureLift,
                 in: context
             )
         }
