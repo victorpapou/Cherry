@@ -384,6 +384,8 @@ private struct PageIcon: View {
 /// tabs, an icon over its name.
 private enum Radian {
     static let row: CGFloat = 40
+    /// Between islands, as in Radian (21 pt off the owner's picture).
+    static let gap: CGFloat = 21
     /// A row is 12 in from the card, its labels 4 more (owner 2026-12-13).
     static let inset: CGFloat = 12
     static let labelInset: CGFloat = 4
@@ -416,7 +418,7 @@ private struct BlockingSettings: View {
     private static let grow = Animation.smooth(duration: Motion.Time.normal)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Radian.gap) {
             Titled("Блокировка на время работы") {
                 Card {
                     row("Не пускать на сайты и в приложения") {
@@ -588,7 +590,7 @@ private struct Titled<Content: View>: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.leading, Radian.inset + Radian.labelInset)
-            content
+            VStack(alignment: .leading, spacing: Radian.gap) { content }
         }
     }
 }
@@ -629,7 +631,7 @@ private struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Radian.gap) {
                 switch model.page {
                 case .general: general
                 case .pomodoro: pomodoro
