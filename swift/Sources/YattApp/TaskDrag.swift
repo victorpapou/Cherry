@@ -308,6 +308,9 @@ final class TaskDrag {
         }
         if let board = sequence(first: lifted.editor as NSView, next: \.superview).first(where: { $0 is BoardView }) {
             edge = board.convert(board.safeAreaRect, to: root).maxX
+            if let board = board as? BoardView {
+                header = root.convert(NSPoint(x: 0, y: board.headerLine), from: board).y
+            }
         }
         root.addSubview(card)
         makeSheets(in: lifted.editor, root: root)
@@ -422,32 +425,55 @@ final class TaskDrag {
 
     /// Where the columns end and the inspector begins, in the root.
     private var edge: CGFloat = .greatestFiniteMagnitude
+    /// The line under the column headers, in the root.
+    private var header: CGFloat = 0
     /// How far the part over the inspector has been taken away: 0 while
     /// carried, 1 once let go.
     private var shut: CGFloat = 0
 
-    /// Let go, what hangs over the inspector leaves softly: the column under
-    /// it ends at that edge, and would have cut it all at once.
+    /// Let go, what hangs over the inspector or over the header leaves
+    /// softly: the column under it ends there, and would have cut it all at
+    /// once.
     private func veil() {
-        guard shut > 0 else { return }
-        let soft: CGFloat = 24
+        guard shut > 0, let root = card.superview else { return }
+        let soft: CGFloat = 24, band: CGFloat = 16, spare: CGFloat = 40
         for view in [card] + sheets.map(\.view) {
-            let whole = view.frame.width + soft + 40
-            let kept = edge - view.frame.minX
-            let cut = whole + (kept - whole) * shut
-            guard cut < whole else {
+            let size = view.frame.size
+            let whole = size.width + soft + spare
+            let cut = whole + (edge - view.frame.minX - whole) * shut
+            // How far down its own face the header's line runs; rows stand
+            // well over half the band below it, so a settled card is whole.
+            let line = view.convert(NSPoint(x: 0, y: header), from: root).y
+            let top = -spare + (line - band / 2 + spare) * shut
+            let aside = cut < whole, under = top > -spare + 0.5 && line + band / 2 > -spare
+            guard aside || under else {
                 view.layer?.mask = nil
                 continue
             }
             let mask = view.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
+            let down = mask.mask as? CAGradientLayer ?? CAGradientLayer()
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            // Room for the shadows on the other sides.
-            mask.frame = CGRect(x: -40, y: -40, width: max(cut + 40, 0), height: view.frame.height + 80)
+            // Room for the shadows on the free sides.
+            let width = max(min(cut, whole) + spare, 1), height = size.height + 2 * spare
+            mask.frame = CGRect(x: -spare, y: -spare, width: width, height: height)
             mask.startPoint = CGPoint(x: 0, y: 0.5)
             mask.endPoint = CGPoint(x: 1, y: 0.5)
-            mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-            mask.locations = [0, NSNumber(value: Double(max(0, 1 - soft / max(cut + 40, 1)))), 1]
+            mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor,
+                           aside ? NSColor.clear.cgColor : NSColor.black.cgColor]
+            mask.locations = [0, NSNumber(value: Double(max(0, 1 - soft / width))), 1]
+            let from = under ? min(max((top + spare) / height, 0), 1) : 0
+            let to = under ? min(max((top + band + spare) / height, from), 1) : 0
+            down.frame = mask.bounds
+            // The card is flipped; its layer's unit space runs downwards too.
+            let flipped = view.layer?.contentsAreFlipped() ?? true
+            down.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+            down.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+            down.colors = [under ? NSColor.clear.cgColor : NSColor.black.cgColor,
+                           under ? NSColor.clear.cgColor : NSColor.black.cgColor,
+                           NSColor.black.cgColor, NSColor.black.cgColor]
+            down.locations = [0, NSNumber(value: Double(from)), NSNumber(value: Double(to)), 1]
+            mask.mask = down
             view.layer?.mask = mask
             CATransaction.commit()
         }

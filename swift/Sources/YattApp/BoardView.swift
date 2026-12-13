@@ -102,6 +102,9 @@ final class BoardView: NSView {
         refreshTimerBars()
     }
 
+    /// Where the columns' headers end.
+    var headerLine: CGFloat { columnsScroll.frame.minY + Layout.columnHeaderHeight }
+
     private func layoutTimerBar() {
         let area = columnsScroll.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
