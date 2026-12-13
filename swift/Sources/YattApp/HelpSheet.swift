@@ -651,20 +651,26 @@ final class ShortcutCellView: NSTableCellView {
                 keysStack.addArrangedSubview(slash)
             }
             for key in HelpSheetController.plates(of: combo) {
-                keysStack.addArrangedSubview(Self.makePlate(key))
+                keysStack.addArrangedSubview(makePlate(key))
             }
         }
     }
 
-    private static func makePlate(_ text: String) -> NSView {
+    private func makePlate(_ text: String) -> NSView {
         let plate = NSView()
         plate.wantsLayer = true
-        plate.layer?.backgroundColor = NSColor.quaternarySystemFill.cgColor
+        // White in the light, a faint lift in the dark (owner 2026-12-13).
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        plate.layer?.backgroundColor = NSColor(white: 1, alpha: dark ? 0.1 : 1).cgColor
         plate.layer?.borderColor = NSColor.separatorColor.cgColor
         plate.layer?.borderWidth = 1
         plate.layer?.cornerRadius = Metrics.plateRadius
         plate.layer?.cornerCurve = .continuous
-        plate.layer?.masksToBounds = true
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.05)
+        shadow.shadowBlurRadius = 1
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        plate.shadow = shadow
         plate.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: text)
