@@ -67,8 +67,12 @@ echo "==> stripping local symbols"
 cp "$BIN" "$APP/Contents/MacOS/${APP_NAME}"
 strip -x "$APP/Contents/MacOS/${APP_NAME}"
 
-echo "==> ad-hoc signing"
-codesign --force --sign - "$APP"
+# A steady certificate keeps macOS remembering the permissions given to the
+# app; without it the signature is ad-hoc and new on every build.
+IDENTITY="${YATT_SIGN_IDENTITY:-No Ink Inc.}"
+security find-certificate -c "$IDENTITY" >/dev/null 2>&1 || IDENTITY="-"
+echo "==> signing ($IDENTITY)"
+codesign --force --sign "$IDENTITY" "$APP"
 
 echo "==> sizes"
 du -sh "$APP" | awk '{print "app:  " $1}'

@@ -18,7 +18,7 @@ final class SwipeScrollView: NSScrollView {
     static let key = "yatt.swipeSpaces"
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     /// How far past the end it takes.
-    static let pull: CGFloat = 200
+    static let pull: CGFloat = 300
 
     private var over: CGFloat = 0
     private var armed = false
@@ -199,7 +199,7 @@ final class SwipeSign: NSView {
     /// Armed: the disc pops lightly and then the icon hops.
     func pop() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        Glide.value(self, "swell", from: 1.16, to: 1, law: Motion.fast.bouncy2, apply: { [weak self] in
+        Glide.value(self, "swell", from: 1.1, to: 1, law: Motion.normal.bouncy1, apply: { [weak self] in
             self?.swell = $0
             self?.pose()
         })

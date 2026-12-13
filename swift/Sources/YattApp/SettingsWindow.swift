@@ -571,8 +571,39 @@ private struct SettingsView: View {
     @State private var hovered: SettingsModel.Page?
     @State private var picks: [SettingsModel.Page: Int] = [:]
 
+    /// Over the tabs, down to the page, and the soft foot.
+    private static let above: CGFloat = 16
+    private static var header: CGFloat { above + Radian.tab.height + 12 }
+    private static let foot: CGFloat = 24
+
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch model.page {
+                case .general: general
+                case .pomodoro: pomodoro
+                case .look: look
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, Self.header)
+            .padding(.bottom, Self.foot)
+        }
+        .scrollIndicators(.never)
+        // Each page starts at its top.
+        .id(model.page)
+        // The soft edges of the note: the page melts under the tabs and at
+        // the foot.
+        .mask {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: Self.header - 24)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.foot)
+            }
+        }
+        .overlay(alignment: .top) {
             HStack(spacing: 4) {
                 ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
             }
@@ -590,17 +621,7 @@ private struct SettingsView: View {
                         value: model.page
                     )
             }
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-            VStack(alignment: .leading, spacing: 16) {
-                switch model.page {
-                case .general: general
-                case .pomodoro: pomodoro
-                case .look: look
-                }
-            }
-            .padding(.horizontal, 16)
-            Spacer(minLength: 0)
+            .padding(.top, Self.above)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Radian.ground)
@@ -697,15 +718,16 @@ private struct SettingsView: View {
                 }
             }
             Titled("Спейсы") {
-                Card {
-                    SwipeDemo(on: swipeSpaces)
-                        .frame(height: 120)
-                        .clipShape(UnevenRoundedRectangle(
-                            topLeadingRadius: Radian.radius, topTrailingRadius: Radian.radius, style: .continuous
-                        ))
-                        .opacity(swipeSpaces ? 1 : 0.4)
-                    toggle("Листать спейсы свайпом за край", $swipeSpaces)
-                }
+                SwipeDemo(on: swipeSpaces)
+                    .frame(height: 120)
+                    .background(Radian.ground)
+                    .clipShape(RoundedRectangle(cornerRadius: Radian.radius, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    }
+                    .opacity(swipeSpaces ? 1 : 0.4)
+                Card { toggle("Листать спейсы свайпом за край", $swipeSpaces) }
             }
             Titled("Задачи") {
                 Card {
