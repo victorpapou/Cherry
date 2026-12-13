@@ -38,18 +38,35 @@ final class DetailPaneView: NSView {
     var fadeTop: CGFloat = 0
     private let topFade = CAGradientLayer()
 
+    private var watching = false
+
+    @objc private func scrolledPage() { fadeHead() }
+
     private func fadeHead() {
         guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
         scrollView.wantsLayer = true
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         topFade.frame = scrollView.bounds
+        // At rest nothing that stands on the page is touched; the fade
+        // grows to its full depth as the page goes up under the lights.
+        let inset = scrollView.contentInsets.top
+        let scrolled = max(0, scrollView.contentView.bounds.minY + inset)
+        let solid = min(fadeTop, inset + scrolled)
+        if !watching {
+            watching = true
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(scrolledPage),
+                name: NSView.boundsDidChangeNotification, object: scrollView.contentView
+            )
+        }
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
         topFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
         let height = scrollView.bounds.height
-        topFade.locations = [0, NSNumber(value: Double(fadeTop * 0.5 / height)), NSNumber(value: Double(fadeTop / height)), 1]
+        topFade.locations = [0, NSNumber(value: Double(solid * 0.25 / height)), NSNumber(value: Double(solid / height)), 1]
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }
@@ -67,7 +84,7 @@ final class DetailPaneView: NSView {
                 PropertyRow(symbol: "clock", name: "Сегодня", value: today, nameWidth: 110)
                 PropertyRow(symbol: "sum", name: "Всего", value: total, nameWidth: 110)
             }
-            CopyButton { "Сегодня: \\(today), всего: \\(total)" }.labelStyle(.iconOnly).buttonStyle(.borderless)
+            CopyButton { "Сегодня: \(today), всего: \(total)" }.labelStyle(.iconOnly).buttonStyle(.borderless)
         })
     }
 
@@ -247,6 +264,7 @@ final class DetailPaneView: NSView {
 /// markdown document. Saved after a short pause.
 final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     private var store: BoardStore?
+    private var lit = ""
     private var taskId = ""
     private var timer: Timer?
     private let overlay = PictureOverlay()
@@ -763,6 +781,14 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
             for hit in SoftSelection.matches(self, query) {
                 SoftSelection.fill(SoftSelection.rects(self, hit), SoftSelection.found)
             }
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let query = store?.filterText?.trimmingCharacters(in: .whitespaces) ?? ""
+            let key = query.isEmpty ? "" : query + "\u{1}" + string
+            guard key != lit else { return }
+            lit = key
+            SoftSelection.light(self, query)
         }
     }
 

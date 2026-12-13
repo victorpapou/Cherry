@@ -25,5 +25,8 @@ struct SwapIcon: View {
                 ))
         }
         .animation(.spring(duration: 0.28, bounce: 0.5), value: symbol)
+        // Flattened first: fading and blurring under a button's blend made
+        // the sign blink.
+        .compositingGroup()
     }
 }

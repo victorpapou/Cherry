@@ -77,8 +77,27 @@ enum SoftSelection {
     /// Under what a search found: solid, so the words stand out on it.
     static let found = NSColor(name: nil) {
         $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.56, green: 0.42, blue: 0, alpha: 1)
-            : NSColor(srgbRed: 1, green: 0.86, blue: 0.3, alpha: 1)
+            ? NSColor(srgbRed: 1, green: 0.8, blue: 0, alpha: 0.24)
+            : NSColor(srgbRed: 1, green: 0.84, blue: 0, alpha: 0.38)
+    }
+
+    /// Paints the found letters in the strongest ink, leaving the text's own
+    /// colours as they were everywhere else and once the search is gone.
+    static func light(_ view: NSTextView, _ query: String) {
+        guard let manager = view.textLayoutManager, let content = manager.textContentManager
+        else { return }
+        manager.removeRenderingAttribute(.foregroundColor, for: manager.documentRange)
+        let strong = NSColor(name: nil) {
+            $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .white : .black
+        }
+        for hit in query.isEmpty ? [] : matches(view, query) {
+            guard let start = content.location(content.documentRange.location, offsetBy: hit.location),
+                  let end = content.location(start, offsetBy: hit.length),
+                  let range = NSTextRange(location: start, end: end)
+            else { continue }
+            manager.addRenderingAttribute(.foregroundColor, value: strong, for: range)
+        }
+        view.needsDisplay = true
     }
 
     /// Every place `query` stands in `view`'s text.

@@ -509,7 +509,7 @@ private final class ColumnScrollView: NSScrollView {
             // points of way, and sideways only when plainly so.
             travel.width += dx
             travel.height += dy
-            if travel.width + travel.height >= 6 { sideways = travel.width > travel.height * 2 }
+            if travel.width + travel.height >= 12 { sideways = travel.width > travel.height * 3 }
         }
         if sideways == true {
             nextResponder?.scrollWheel(with: event)
@@ -1597,7 +1597,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // from the measured row strides plus an estimate for the rows
         // TextKit has not laid out yet; scrolling refines it.
         let viewport = max(
-            viewportHeight ?? enclosingScrollView?.contentView.bounds.height ?? 0, 1
+            viewportHeight ?? enclosingScrollView.map {
+                $0.contentView.bounds.height - $0.contentInsets.bottom
+            } ?? 0, 1
         )
         var measured = documentHeightEstimate()
         // A board of ordinary size is laid out whole: guessed heights stopped
@@ -1609,7 +1611,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             ) { fragment in
                 measured = fragment.layoutFragmentFrame.maxY
                     + TaskImages.blockHeight(rows.last?.images ?? [])
-                    + Layout.rowSpacing + Typography.taskLineHeight
+                    + Layout.rowSpacing
                 return false
             }
         }
@@ -3126,6 +3128,19 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
         }
         drawFound()
+        DispatchQueue.main.async { [weak self] in self?.lightFound() }
+    }
+
+    private var lit = ""
+
+    /// The found letters go full white (black on a light window), so they
+    /// read over the thin yellow.
+    private func lightFound() {
+        let query = store.filterText?.trimmingCharacters(in: .whitespaces) ?? ""
+        let key = query.isEmpty ? "" : query + "\u{1}" + string
+        guard key != lit else { return }
+        lit = key
+        SoftSelection.light(self, query)
     }
 
     /// What a search matched: its letters in yellow, the whole plate only

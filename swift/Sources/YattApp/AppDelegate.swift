@@ -75,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene.board.onPopOut = { [weak self] in
             guard let taskId = self?.paneTaskId else { return NSSound.beep() }
             self?.noteWindows?.show(taskId)
+            // It stands in its own window now.
+            self?.scene?.inspectorItem.animator().isCollapsed = true
         }
         scene.board.onSpaceSwitch = { [weak self] in
             self?.paneTaskId = nil

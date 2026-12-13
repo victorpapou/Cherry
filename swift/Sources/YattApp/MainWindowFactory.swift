@@ -303,7 +303,7 @@ final class MainWindowFactory {
             frame: .zero,
             glyphs: [
                 .init(
-                    content: .symbol("pip.exit"),
+                    content: .symbol("interface.window.on.rectangle.dashed"),
                     size: Typography.toolbarPaneIconSize,
                     color: Palette.headerGlyph,
                     frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)

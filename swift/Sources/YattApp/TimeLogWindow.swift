@@ -143,8 +143,8 @@ struct CopyButton: View {
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text(), forType: .string)
-            withAnimation { copied = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation { copied = false } }
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
         } label: {
             Label {
                 Text("Скопировать")

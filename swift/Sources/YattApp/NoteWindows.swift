@@ -51,7 +51,7 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         let pane = DetailPaneView()
         // As far under the lights as the page stands from the side.
         pane.topTrim = -11
-        pane.fadeTop = 44
+        pane.fadeTop = 76
         window.contentView = pane
         window.setContentSize(NSSize(width: 440, height: 560))
         // Each one a step down from the last.
