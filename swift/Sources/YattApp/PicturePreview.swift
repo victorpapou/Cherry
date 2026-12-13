@@ -27,6 +27,10 @@ final class PicturePreview: NSObject, @preconcurrency QLPreviewPanelDataSource,
     /// typing, so a mouse resting on a picture does not swallow spaces.
     private var pointerArmed = false
     private var monitor: Any?
+    /// The frame the panel stays at while open. Quick Look would otherwise
+    /// resize it to every picture (owner 2026-12-13).
+    private var locked: NSRect?
+    private var observers: [any NSObjectProtocol] = []
 
     func install() {
         guard monitor == nil else { return }
@@ -88,8 +92,51 @@ final class PicturePreview: NSObject, @preconcurrency QLPreviewPanelDataSource,
             attach(panel)
             panel.reloadData()
             panel.currentPreviewItemIndex = start
+            lock(panel, over: host.window)
             panel.makeKeyAndOrderFront(nil)
         }
+    }
+
+    /// A modest panel over the middle of the app window. The user's own
+    /// resizing and moving replace it.
+    private func lock(_ panel: QLPreviewPanel, over window: NSWindow?) {
+        guard let area = (window?.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let size = NSSize(width: min(760, area.width * 0.6), height: min(540, area.height * 0.65))
+        let middle = window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
+            ?? NSPoint(x: area.midX, y: area.midY)
+        let frame = NSRect(
+            x: min(max(middle.x - size.width / 2, area.minX), area.maxX - size.width).rounded(),
+            y: min(max(middle.y - size.height / 2, area.minY), area.maxY - size.height).rounded(),
+            width: size.width, height: size.height
+        )
+        locked = frame
+        watch(panel)
+        panel.setFrame(frame, display: false)
+    }
+
+    private func watch(_ panel: QLPreviewPanel) {
+        guard observers.isEmpty else { return }
+        let on = { [weak self] (name: Notification.Name, act: @escaping @MainActor (PicturePreview, NSWindow) -> Void) in
+            NotificationCenter.default.addObserver(forName: name, object: panel, queue: nil) { _ in
+                MainActor.assumeIsolated {
+                    guard let self, let window = QLPreviewPanel.shared() else { return }
+                    act(self, window)
+                }
+            }
+        }
+        observers = [
+            on(NSWindow.didResizeNotification) { preview, window in
+                guard let frame = preview.locked, window.frame != frame, !window.inLiveResize,
+                      !window.styleMask.contains(.fullScreen)
+                else { return }
+                window.setFrame(frame, display: true)
+            },
+            on(NSWindow.didEndLiveResizeNotification) { preview, window in preview.locked = window.frame },
+            on(NSWindow.didMoveNotification) { preview, window in
+                if window.frame.size == preview.locked?.size { preview.locked = window.frame }
+            },
+            on(NSWindow.willEnterFullScreenNotification) { preview, _ in preview.locked = nil },
+        ]
     }
 
     func attach(_ panel: QLPreviewPanel) {
