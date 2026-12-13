@@ -62,7 +62,7 @@ final class TreeTile: NSButton {
     }
 
     static let size = NSSize(width: 90, height: 96)
-    /// How much the board's own sizes, taken 11 pt to the box, shrink here.
+    /// How much the board's own sizes, taken 12 pt to the box, shrink here.
     /// The lines are 1.5 pt whatever this is (owner 2026-12-13).
     private static let shrink: CGFloat = 0.8
     /// The plate's corner (owner 2026-12-13).
@@ -122,7 +122,7 @@ final class TreeTile: NSButton {
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1]
-        let side: CGFloat = 11
+        let side: CGFloat = 12
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
@@ -131,7 +131,7 @@ final class TreeTile: NSButton {
         defer { context.restoreGState() }
         let inset: CGFloat = 11
         // More room on the left than on top (owner 2026-12-13).
-        let lead: CGFloat = 23
+        let lead: CGFloat = 28
         context.translateBy(x: picture.minX, y: picture.minY)
         context.scaleBy(x: Self.shrink, y: Self.shrink)
         context.translateBy(x: lead, y: inset)
@@ -177,9 +177,9 @@ final class TreeTile: NSButton {
             let ink = NSColor.labelColor
             NSGradient(colorsAndLocations:
                 // Down to 30 %, not to nothing.
-                (ink.withAlphaComponent(0.08), 0), (ink.withAlphaComponent(0.071), 0.25),
-                (ink.withAlphaComponent(0.052), 0.5), (ink.withAlphaComponent(0.033), 0.75),
-                (ink.withAlphaComponent(0.024), 1)
+                (ink.withAlphaComponent(0.05), 0), (ink.withAlphaComponent(0.044), 0.25),
+                (ink.withAlphaComponent(0.033), 0.5), (ink.withAlphaComponent(0.021), 0.75),
+                (ink.withAlphaComponent(0.015), 1)
             )?.draw(
                 // From the foot of the box furthest right to the plate's edge.
                 from: NSPoint(x: step * 2 + box, y: 0), to: NSPoint(x: right - lead / k, y: 0),
