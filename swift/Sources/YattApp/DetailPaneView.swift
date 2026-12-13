@@ -589,6 +589,18 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         insertNewline(nil)
     }
 
+    /// ⇧↩: a plain new line, without the list carrying on.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .shift,
+           !hasMarkedText()
+        {
+            insertText("\n", replacementRange: selectedRange())
+            typingAttributes = Self.textAttributes
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     override func insertNewline(_ sender: Any?) {
         guard let textStorage, selectedRange().length == 0,
               let marker = PageLists.marker(textStorage, at: caretLine.location)

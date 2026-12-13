@@ -303,7 +303,7 @@ final class MainWindowFactory {
             frame: .zero,
             glyphs: [
                 .init(
-                    content: .symbol(SymbolName.sidebar),
+                    content: .symbol("pip.exit"),
                     size: Typography.toolbarPaneIconSize,
                     color: Palette.headerGlyph,
                     frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
@@ -340,7 +340,11 @@ final class MainWindowFactory {
         help.setAccessibilityLabel("Справка")
         help.toolTip = "Справка"
         help.setAction { [weak board] in board?.onHelp?() }
-        paneToggle.setAction { [weak split] in split?.toggleInspector(nil) }
+        paneToggle.setAccessibilityElement(true)
+        paneToggle.setAccessibilityRole(.button)
+        paneToggle.setAccessibilityLabel("Открыть в отдельном окне")
+        paneToggle.toolTip = "Открыть в отдельном окне"
+        paneToggle.setAction { [weak board] in board?.onPopOut?() }
         // While the pane is open the close button closes it; when shut, the
         // whole section hides (the menu's ⌘⌥I brings the pane back).
         paneClose.setAction { [weak split] in split?.toggleInspector(nil) }

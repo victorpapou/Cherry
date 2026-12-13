@@ -71,6 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             scene?.showInspector()
         }
         self.scene = scene
+        scene.board.onPopOut = { [weak self] in
+            guard let taskId = self?.paneTaskId else { return NSSound.beep() }
+            self?.noteWindows?.show(taskId)
+        }
         scene.board.onSpaceSwitch = { [weak self] in
             self?.paneTaskId = nil
             self?.refreshPane()

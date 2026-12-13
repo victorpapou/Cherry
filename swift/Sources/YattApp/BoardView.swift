@@ -29,6 +29,8 @@ final class BoardView: NSView {
     let searchGlass = SearchGlass()
 
     /// Tap on any task row — the host opens the inspector (phase-1 fixture).
+    /// The pane's task goes into a window of its own.
+    var onPopOut: (() -> Void)?
     var onTaskTap: ((String) -> Void)? {
         didSet { columnsContainer.onTaskTap = onTaskTap }
     }
@@ -295,11 +297,25 @@ final class BoardView: NSView {
         spaceTabs.translatesAutoresizingMaskIntoConstraints = false
         spaceTabs.onSelect = { [weak self] id in self?.selectSpace(id) }
         spaceTabs.onAdd = { [weak self] in
-            self?.askName("Новый спейс", "", symbol: "square.stack.3d.up.fill") { try self?.store.createSpace(name: $0) }
+            guard let self, let window else { return }
+            SpaceSheet.ask(
+                "Новый спейс", name: "", icon: SpaceIcons.standard, color: .systemGray, in: window
+            ) { name, icon in
+                do {
+                    try self.store.createSpace(name: name)
+                    self.setIcon(icon, for: self.store.currentSpace)
+                } catch { NSSound.beep() }
+            }
         }
         spaceTabs.onRename = { [weak self] id in
             guard let self, let space = store.spaces.first(where: { $0.id == id }) else { return }
-            askName("Название спейса", space.name) { try self.store.renameSpace(id, name: $0) }
+            guard let window else { return }
+            SpaceSheet.ask(
+                "Спейс", name: space.name, icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray, in: window
+            ) { name, icon in
+                do { try self.store.renameSpace(id, name: name) } catch { NSSound.beep() }
+                self.setIcon(icon, for: id)
+            }
         }
         spaceTabs.onDelete = { [weak self] id in self?.deleteSpace(id) }
         spaceTabs.onColor = { [weak self] id, color in
@@ -336,6 +352,11 @@ final class BoardView: NSView {
         NamePrompt.ask(title, value, in: window, symbol: symbol) { name in
             do { try done(name) } catch { NSSound.beep() }
         }
+    }
+
+    private func setIcon(_ icon: String, for id: String) {
+        SpaceIcons.set(icon, for: id)
+        spaceTabs.showIcon(icon, for: id)
     }
 
     private func deleteSpace(_ id: String) {
@@ -377,6 +398,8 @@ final class BoardView: NSView {
         // овершут, сейчас плотно замыкается»): the board may overflow under
         // the inspector (below the 300 pt minimums) and springs back.
         columnsScroll.horizontalScrollElasticity = .allowed
+        // Sideways only: the whole board must not pull up or down.
+        columnsScroll.verticalScrollElasticity = .none
         columnsScroll.drawsBackground = false
         columnsScroll.borderType = .noBorder
         columnsScroll.documentView = columnsContainer

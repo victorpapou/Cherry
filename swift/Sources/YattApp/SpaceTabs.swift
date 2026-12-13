@@ -367,6 +367,10 @@ final class SpaceTabs: NSView {
     }
 
     /// The tab's own dropdown, under its dots.
+    func showIcon(_ name: String, for id: String) {
+        faces(of: id).forEach { $0.plateIcon(name) }
+    }
+
     private func popUp(_ id: String) {
         if dropdown?.isOpen == true {
             dropdown?.close()
@@ -1069,6 +1073,8 @@ private final class TabMenuRow: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 172, height: 30))
         let color: NSColor = row.role == .destructive ? .systemRed : Palette.textPrimary
         fill.frame = bounds
+        // The row is widened to the menu after this.
+        fill.autoresizingMask = [.width, .height]
         fill.radius = GlassMenu.radius - 6
         addSubview(fill)
         let icon = NSImageView(frame: NSRect(x: Self.lead + 3, y: 7, width: 16, height: 16))

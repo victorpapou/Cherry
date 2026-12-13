@@ -62,12 +62,12 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 90, height: 96)
+    static let size = NSSize(width: 90, height: 82)
     /// How much the board's own sizes, taken 12 pt to the box, shrink here.
     /// The lines are 1.5 pt whatever this is (owner 2026-12-13).
     private static let shrink: CGFloat = 0.8
     /// The plate's corner (owner 2026-12-13).
-    static let radius: CGFloat = 8
+    static let radius: CGFloat = 10
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -88,7 +88,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 70) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 56) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -122,7 +122,7 @@ final class TreeTile: NSButton {
     /// the board's own box, step and line shapes, shrunk together.
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let depths = [0, 1, 2, 1]
+        let depths = [0, 1, 1]
         let side: CGFloat = 12
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
@@ -158,7 +158,7 @@ final class TreeTile: NSButton {
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
             // The chosen picture shows its subtasks done.
-            if chosen, depth > 0, row < 3 {
+            if chosen, depth > 0, row < 2 {
                 Palette.accent.setFill()
                 TaskImages.continuous(frame, Layout.checkboxRadius).fill()
                 // The tick is the lines' own weight.
@@ -183,7 +183,7 @@ final class TreeTile: NSButton {
                 (ink.withAlphaComponent(0.015), 1)
             )?.draw(
                 // From the foot of the box furthest right to the plate's edge.
-                from: NSPoint(x: step * 2 + box, y: 0), to: NSPoint(x: right - lead / k, y: 0),
+                from: NSPoint(x: step + box, y: 0), to: NSPoint(x: right - lead / k, y: 0),
                 options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
             )
             NSGraphicsContext.restoreGraphicsState()

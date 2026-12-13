@@ -663,10 +663,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func updateCommandHover(flags: NSEvent.ModifierFlags) {
         guard let window else { return }
-        updateCommandHover(
-            command: flags.contains(.option) && window.isKeyWindow,
-            at: convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        )
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        updateCommandHover(command: flags.contains(.option) && window.isKeyWindow, at: point)
+        // ⌥ pressed or let go over a row, the pointer still.
+        if window.isKeyWindow, visibleRect.contains(point), row(at: point) != nil {
+            (flags.contains(.option) ? NSCursor.arrow : NSCursor.iBeam).set()
+        }
     }
 
     override func updateTrackingAreas() {
@@ -709,8 +711,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func pointAtCheckbox(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if checkboxRow(at: point) != nil || pictureSet(at: point) != nil {
+        let badged = row(at: point).flatMap(noteBadge)?.insetBy(dx: -4, dy: -4).contains(point) == true
+        if checkboxRow(at: point) != nil || pictureSet(at: point) != nil || badged {
             NSCursor.pointingHand.set()
+        } else if event.modifierFlags.contains(.option), row(at: point) != nil {
+            // ⌥ picks up the task, not the text.
+            NSCursor.arrow.set()
         }
     }
 
