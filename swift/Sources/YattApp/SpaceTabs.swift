@@ -785,7 +785,10 @@ private final class HoverFill: NSView {
             return
         }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = show ? 0.18 : 0.3
+            // 100 ms both ways (owner 2026-12-13: «сделай 100 и появление и
+            // исчезновение» — 0.18/0.3 читались слишком долгими; де-факто
+            // стандарт остальных ховеров — drag-пружина, ~0.1 с).
+            context.duration = 0.1
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             animator().alphaValue = show ? 1 : 0
         }
