@@ -1,4 +1,5 @@
 import AppKit
+import YattUI
 import YattFFIBindings
 
 /// The settings window (phase 4c, port of v1 `settings.rs`): a system
@@ -34,8 +35,9 @@ private final class TreeCard: NSView {
     }
 }
 
-/// One choice: a tiny task list drawn with its lines, the name under it, and
-/// the accent ring around the one in use.
+/// One choice: the list as it really looks, at half size — the board's own
+/// metrics, colours and line shapes — with the name under it and the accent
+/// ring around the one in use.
 final class TreeTile: NSButton {
     let style: TreeStyle
     var chosen = false {
@@ -45,6 +47,8 @@ final class TreeTile: NSButton {
         }
     }
 
+    private static let height: CGFloat = 114
+
     init(_ style: TreeStyle) {
         self.style = style
         super.init(frame: .zero)
@@ -53,81 +57,85 @@ final class TreeTile: NSButton {
         setAccessibilityRole(.radioButton)
         setAccessibilityLabel(style.title)
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 128).isActive = true
-        heightAnchor.constraint(equalToConstant: 128).isActive = true
+        heightAnchor.constraint(equalToConstant: Self.height).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
 
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: Self.height) }
+
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 12).fill()
+        TaskImages.continuous(picture, 10).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    /// Opaque: the pieces of a line overlap.
-    private static let lineInk = NSColor(name: nil) {
-        NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.42 : 0.74, alpha: 1)
-    }
-
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 100) }
+    private var picture: NSRect { NSRect(x: 3, y: 3, width: bounds.width - 6, height: 92) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 12).fill()
+        TaskImages.continuous(picture, 10).fill()
         let ring = chosen ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.1)
         ring.setStroke()
-        let edge = TaskImages.continuous(chosen ? picture.insetBy(dx: -2, dy: -2) : picture.insetBy(dx: 0.5, dy: 0.5), chosen ? 14 : 12)
-        edge.lineWidth = chosen ? 3 : 1
+        let edge = TaskImages.continuous(chosen ? picture.insetBy(dx: -1.5, dy: -1.5) : picture.insetBy(dx: 0.5, dy: 0.5), chosen ? 11.5 : 10)
+        edge.lineWidth = chosen ? 2.5 : 1
         edge.stroke()
-
-        // A task, two under it with one more under the first.
-        let depths = [0, 1, 2, 1]
-        let widths: [CGFloat] = [54, 42, 30, 36]
-        func boxFrame(_ row: Int) -> NSRect {
-            NSRect(x: picture.minX + 14 + CGFloat(depths[row]) * 18, y: picture.minY + 14 + CGFloat(row) * 21, width: 10, height: 10)
-        }
-        for (row, depth) in depths.enumerated() {
-            let box = boxFrame(row)
-            NSColor.tertiaryLabelColor.setStroke()
-            TaskImages.continuous(box.insetBy(dx: 0.5, dy: 0.5), 3).stroke()
-            NSColor.labelColor.withAlphaComponent(0.14).setFill()
-            NSBezierPath(roundedRect: NSRect(x: box.maxX + 6, y: box.midY - 2.5, width: widths[row], height: 5), xRadius: 2.5, yRadius: 2.5).fill()
-            guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }) else { continue }
-            let x = box.minX - 13
-            let y = box.midY
-            let top = boxFrame(parent).maxY + 2
-            let last = !depths[(row + 1)...].prefix { $0 >= depth }.contains(depth)
-            let line = NSBezierPath()
-            line.lineWidth = 1
-            line.lineCapStyle = .round
-            Self.lineInk.setStroke()
-            if style == .dots {
-                Self.lineInk.setFill()
-                NSBezierPath(ovalIn: NSRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)).fill()
-                continue
-            }
-            line.move(to: NSPoint(x: x, y: style == .elbows ? y - 7 : top))
-            if style == .lines {
-                line.line(to: NSPoint(x: x, y: y))
-            } else if style == .elbows || last {
-                line.line(to: NSPoint(x: x, y: y - 3))
-                line.curve(to: NSPoint(x: x + 3, y: y), controlPoint1: NSPoint(x: x, y: y - 1), controlPoint2: NSPoint(x: x + 1, y: y))
-                line.line(to: NSPoint(x: box.minX - 3, y: y))
-            } else {
-                line.line(to: NSPoint(x: x, y: y))
-                line.line(to: NSPoint(x: box.minX - 3, y: y))
-            }
-            line.stroke()
-        }
+        drawList()
 
         let name = NSAttributedString(string: style.title, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
             .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
-        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 8))
+        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 5))
+    }
+
+    /// A task with two under it and one more under the first, in the board's
+    /// own points, drawn at half size.
+    private func drawList() {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let depths = [0, 1, 2, 1]
+        let titles = ["Задача", "Подзадача", "Глубже", "Ещё одна"]
+        let pitch = Typography.taskLineHeight + Layout.rowSpacing
+        let step = Layout.nestingStep
+        let box = Layout.checkboxSize
+        let font = NSFont.systemFont(ofSize: Typography.taskSize)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: (picture.midX - 33).rounded(), y: picture.minY + 2)
+        context.scaleBy(x: 0.5, y: 0.5)
+
+        func centre(_ row: Int) -> CGFloat { pitch * (CGFloat(row) + 0.5) }
+        for (row, depth) in depths.enumerated() {
+            let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
+            Palette.checkboxOffFill.setFill()
+            TaskImages.continuous(frame, Layout.checkboxRadius).fill()
+            Palette.checkboxOffBorder.setStroke()
+            let inset = Layout.checkboxBorderWidth / 2
+            let border = TaskImages.continuous(frame.insetBy(dx: inset, dy: inset), Layout.checkboxRadius - inset)
+            border.lineWidth = Layout.checkboxBorderWidth
+            border.stroke()
+            let text = NSAttributedString(string: titles[row], attributes: [.font: font, .foregroundColor: Palette.textPrimary])
+            text.draw(at: NSPoint(x: frame.maxX + 8, y: centre(row) - text.size().height / 2))
+
+            guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
+                  let path = ColumnTextView.treePath(
+                      style,
+                      parentX: CGFloat(depth - 1) * step + box / 2,
+                      endX: CGFloat(depth) * step - 8,
+                      startY: centre(parent) + Typography.taskLineHeight / 2 + 2.5,
+                      centerY: centre(row),
+                      last: !depths[(row + 1)...].prefix { $0 >= depth }.contains(depth)
+                  )
+            else { continue }
+            context.setStrokeColor(Palette.opaqueTreeLine().cgColor)
+            // The hairline keeps its real weight at half size.
+            context.setLineWidth(Layout.treeLineWidth * 2)
+            context.setLineCap(.round)
+            context.addPath(path)
+            context.strokePath()
+        }
     }
 }
 
@@ -171,11 +179,12 @@ final class SettingsWindow {
             backing: .buffered,
             defer: false
         )
-        let tab = NSTabViewItem(viewController: makePomodoroTab())
+        let pomodoro = makePomodoroTab()
+        let tab = NSTabViewItem(viewController: pomodoro)
         tab.label = "Помидор"
         tab.image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Помидор")
         tabViewController.addTabViewItem(tab)
-        let look = NSTabViewItem(viewController: makeLookTab())
+        let look = NSTabViewItem(viewController: makeLookTab(size: pomodoro.preferredContentSize))
         look.label = "Вид"
         look.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Вид")
         tabViewController.addTabViewItem(look)
@@ -295,35 +304,38 @@ final class SettingsWindow {
     }
 
     /// A grouped card with a picture of every kind of line, as Radian and
-    /// Rex show their choices (owner 2026-12-13).
-    private func makeLookTab() -> NSViewController {
-        let heading = NSTextField(labelWithString: "Линии подзадач")
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        let tiles = NSStackView(views: treeTiles)
-        tiles.orientation = .horizontal
-        tiles.spacing = 10
+    /// Rex show their choices (owner 2026-12-13), two by two, in a window that
+    /// keeps the size of the other tab.
+    private func makeLookTab(size: NSSize) -> NSViewController {
+        let rows = stride(from: 0, to: treeTiles.count, by: 2).map { start in
+            let row = NSStackView(views: Array(treeTiles[start..<min(start + 2, treeTiles.count)]))
+            row.orientation = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 8
+            return row
+        }
+        let grid = NSStackView(views: rows)
+        grid.orientation = .vertical
+        grid.spacing = 8
         let card = TreeCard()
-        card.addSubview(tiles)
+        card.addSubview(grid)
         let container = NSView()
-        container.addSubview(heading)
         container.addSubview(card)
-        for view in [heading, card, tiles] { view.translatesAutoresizingMaskIntoConstraints = false }
+        for view in [card, grid] + rows { view.translatesAutoresizingMaskIntoConstraints = false }
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
-            heading.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            card.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
-            card.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
-            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
-            card.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -20),
-            tiles.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
-            tiles.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
-            tiles.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            tiles.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-        ])
+            container.widthAnchor.constraint(equalToConstant: size.width),
+            container.heightAnchor.constraint(equalToConstant: size.height),
+            card.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            card.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
+            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            grid.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            grid.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            grid.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
+            grid.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
+        ] + rows.map { $0.widthAnchor.constraint(equalTo: grid.widthAnchor) })
         let viewController = NSViewController()
         viewController.view = container
-        // Each tab is as tall as what it holds.
-        viewController.preferredContentSize = container.fittingSize
+        viewController.preferredContentSize = size
         return viewController
     }
 

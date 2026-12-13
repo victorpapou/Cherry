@@ -2286,10 +2286,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let parentX = originX + Layout.treeLineXFromRow - Layout.listInnerPadX + checkboxLead - 8
             + (depth - 1) * Layout.nestingStep
         let endX = originX + checkboxLead + depth * Layout.nestingStep - 8
+        return Self.treePath(.current, parentX: parentX, endX: endX, startY: startY, centerY: centerY, last: last)
+    }
+
+    /// The shape itself; the settings draw their pictures with it too.
+    static func treePath(
+        _ style: TreeStyle, parentX: CGFloat, endX: CGFloat, startY: CGFloat, centerY: CGFloat, last: Bool
+    ) -> CGPath? {
         let radius: CGFloat = 4
         guard centerY - startY > radius else { return nil }
         let path = CGMutablePath()
-        let style = TreeStyle.current
         if style == .dots {
             // Stroked with the tree's width, the two rings make one 4 pt dot.
             for size: CGFloat in [3, 1] {
