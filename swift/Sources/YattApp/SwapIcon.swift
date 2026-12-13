@@ -8,8 +8,8 @@ struct SwapIcon: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .contentTransition(.symbolEffect(.replace.byLayer.downUp))
-            .animation(.smooth(duration: 0.35), value: symbol)
+            .contentTransition(.symbolEffect(.replace.byLayer.downUp, options: .speed(1.5)))
+            .animation(.smooth(duration: 0.23), value: symbol)
             // Flattened first: fading under a button's blend made it blink.
             .compositingGroup()
     }
