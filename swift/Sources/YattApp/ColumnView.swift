@@ -2273,8 +2273,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     /// The connector of a row `depth` levels in, in the editor's x:
-    /// from `startY` down to `centerY`, then right to the checkbox.
-    func treePath(depth: CGFloat, startY: CGFloat, centerY: CGFloat, originX: CGFloat) -> CGPath? {
+    /// from `startY` down to `centerY`, then right to the checkbox — round
+    /// only on the branch's last row. Or, as lines alone, just the way down.
+    func treePath(depth: CGFloat, startY: CGFloat, centerY: CGFloat, originX: CGFloat, last: Bool) -> CGPath? {
         let parentX = originX + Layout.treeLineXFromRow - Layout.listInnerPadX + checkboxLead - 8
             + (depth - 1) * Layout.nestingStep
         let endX = originX + checkboxLead + depth * Layout.nestingStep - 8
@@ -2282,13 +2283,21 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard centerY - startY > radius else { return nil }
         let path = CGMutablePath()
         path.move(to: CGPoint(x: parentX, y: startY))
-        path.addLine(to: CGPoint(x: parentX, y: centerY - radius))
-        path.addArc(
-            tangent1End: CGPoint(x: parentX, y: centerY),
-            tangent2End: CGPoint(x: endX, y: centerY),
-            radius: radius
-        )
-        path.addLine(to: CGPoint(x: endX, y: centerY))
+        switch TreeStyle.current {
+        case .lines:
+            path.addLine(to: CGPoint(x: parentX, y: centerY))
+        case .corner where last:
+            path.addLine(to: CGPoint(x: parentX, y: centerY - radius))
+            path.addArc(
+                tangent1End: CGPoint(x: parentX, y: centerY),
+                tangent2End: CGPoint(x: endX, y: centerY),
+                radius: radius
+            )
+            path.addLine(to: CGPoint(x: endX, y: centerY))
+        case .corner:
+            path.addLine(to: CGPoint(x: parentX, y: centerY))
+            path.addLine(to: CGPoint(x: endX, y: centerY))
+        }
         return path
     }
 
@@ -2313,7 +2322,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             .map { $0 + Typography.taskLineHeight + treeLineTopOffset }
             ?? (centerY - parentSpacing - Typography.taskLineHeight / 2
                 + treeLineTopOffset)
-        guard let path = treePath(depth: depth, startY: startY, centerY: centerY, originX: origin.x)
+        // Last of its branch: no sibling below before the branch closes.
+        let level = Int(rows[index].depth)
+        let next = rows[(index + 1)...].first { Int($0.depth) <= level }
+        let last = next.map { Int($0.depth) < level } ?? true
+        guard let path = treePath(depth: depth, startY: startY, centerY: centerY, originX: origin.x, last: last)
         else { return }
 
         var lineColor = Palette.treeLine

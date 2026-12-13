@@ -7,6 +7,24 @@ import YattFFIBindings
 /// каждой», the two auto-start switches and the working column (owner
 /// phase 4c). The values come from `Core.settings()`; every change goes
 /// through `SetTimerSettings` / `SetWorkingColumn`.
+/// How subtasks are tied to their parent (owner 2026-12-13: two to live
+/// with and choose from).
+enum TreeStyle: String, CaseIterable {
+    case corner, lines
+
+    static let key = "yatt.treeStyle"
+    static var current: TreeStyle {
+        UserDefaults.standard.string(forKey: key).flatMap(TreeStyle.init) ?? .corner
+    }
+
+    var title: String {
+        switch self {
+        case .corner: "Уголок на последней"
+        case .lines: "Только полосы"
+        }
+    }
+}
+
 @MainActor
 final class SettingsWindow {
     var onTimerSettings: ((TimerSettings) -> Void)?
@@ -29,6 +47,7 @@ final class SettingsWindow {
     private let autoBreakSwitch = NSSwitch()
     private let autoWorkSwitch = NSSwitch()
     private let columnPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let treePopup = NSPopUpButton(frame: .zero, pullsDown: false)
 
     private var current = TimerSettings(
         workSecs: 25 * 60,
@@ -50,6 +69,10 @@ final class SettingsWindow {
         tab.label = "Помидор"
         tab.image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Помидор")
         tabViewController.addTabViewItem(tab)
+        let look = NSTabViewItem(viewController: makeTab([("Линии подзадач", treePopup)]))
+        look.label = "Вид"
+        look.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Вид")
+        tabViewController.addTabViewItem(look)
         tabViewController.tabStyle = .toolbar
         window.contentViewController = tabViewController
 
@@ -72,6 +95,9 @@ final class SettingsWindow {
         autoWorkSwitch.action = #selector(settingsChanged)
         columnPopup.target = self
         columnPopup.action = #selector(columnChanged)
+        treePopup.addItems(withTitles: TreeStyle.allCases.map(\.title))
+        treePopup.target = self
+        treePopup.action = #selector(treeChanged)
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
@@ -107,6 +133,8 @@ final class SettingsWindow {
         }
         columnPopup.selectItem(at: ColumnId.all.firstIndex(of: workingColumn) ?? 0)
 
+        treePopup.selectItem(at: TreeStyle.allCases.firstIndex(of: .current) ?? 0)
+
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -123,6 +151,10 @@ final class SettingsWindow {
             ("Работа стартует сама", autoWorkSwitch),
             ("Рабочая колонка", columnPopup),
         ]
+        return makeTab(rows)
+    }
+
+    private func makeTab(_ rows: [(String, NSView)]) -> NSViewController {
         let column = NSStackView()
         column.orientation = .vertical
         column.alignment = .leading
@@ -199,6 +231,17 @@ final class SettingsWindow {
         let index = columnPopup.indexOfSelectedItem
         guard index >= 0, index < ColumnId.all.count else { return }
         onWorkingColumn?(ColumnId.all[index])
+    }
+
+    @objc private func treeChanged() {
+        let style = TreeStyle.allCases[max(treePopup.indexOfSelectedItem, 0)]
+        UserDefaults.standard.set(style.rawValue, forKey: TreeStyle.key)
+        // The boards on screen take it at once.
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            view.subviews.forEach(redraw)
+        }
+        NSApp.windows.compactMap(\.contentView).forEach(redraw)
     }
 
     private func selected(_ popup: NSPopUpButton) -> UInt32? {

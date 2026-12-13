@@ -354,11 +354,13 @@ final class TaskDrag {
             for (index, row) in rows.enumerated() where row.depth > 0 {
                 guard let parent = rows[..<index].last(where: { $0.depth == row.depth - 1 }) else { continue }
                 let textTop = Layout.rowSpacing / 2
+                let next = rows[(index + 1)...].first { $0.depth <= row.depth }
                 if let branch = lane.editor.treePath(
                     depth: CGFloat(row.depth),
                     startY: parent.top + textTop + Typography.taskLineHeight + 2.5,
                     centerY: row.top + textTop + Typography.taskLineHeight / 2,
-                    originX: lane.textX - 1
+                    originX: lane.textX - 1,
+                    last: next.map { $0.depth < row.depth } ?? true
                 ) {
                     path.addPath(branch)
                 }
