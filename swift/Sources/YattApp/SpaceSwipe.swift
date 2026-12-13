@@ -267,66 +267,27 @@ final class SwipeFace: NSView {
         context.setFillColor(target.color.cgColor)
         context.addPath(ring)
         context.fillPath()
-        place(at: middle)
+        // White on the colour; off it, where white would be lost, as text.
+        icon(.labelColor, at: middle)
+        context.saveGState()
+        context.addPath(ring)
+        context.clip()
+        icon(.white, at: middle)
+        context.restoreGState()
     }
 
-    /// The sign is a hole of blurred glass: what lies under it shows through,
-    /// frosted and turned dark on light, light on dark (owner 2026-12-13).
-    private let sign = NSVisualEffectView()
-
-    private func place(at middle: NSPoint) {
+    /// Set as a button sets its sign: the symbol's own frame for alignment
+    /// (`alignmentRect`) in the middle, not its pixels.
+    private func icon(_ color: NSColor, at middle: NSPoint) {
         let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            .applying(.init(paletteColors: [color]))
         guard let image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
             .withSymbolConfiguration(look)
         else { return }
-        if sign.superview == nil {
-            sign.material = .hudWindow
-            sign.blendingMode = .withinWindow
-            sign.state = .active
-            addSubview(sign)
-        }
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        sign.appearance = NSAppearance(named: dark ? .vibrantLight : .vibrantDark)
-        // Centred by its ink, not its box: a chimney or a margin put it off.
-        let ink = Self.ink(of: image)
-        // A star's mass sits below its box's middle: lift by eye.
-        let lift: CGFloat = target.icon == "star.fill" ? 0.5 : 0
-        sign.maskImage = image
-        sign.frame = NSRect(
-            x: middle.x - ink.midX, y: middle.y - ink.midY + lift,
+        let frame = image.alignmentRect
+        image.draw(in: NSRect(
+            x: middle.x - frame.midX, y: middle.y - frame.midY,
             width: image.size.width, height: image.size.height
-        )
-    }
-
-    /// Where the drawn pixels of `image` are, in its own points.
-    static func ink(of image: NSImage) -> CGRect {
-        let scale: CGFloat = 4
-        let wide = Int(ceil(image.size.width * scale)), high = Int(ceil(image.size.height * scale))
-        var pixels = [UInt8](repeating: 0, count: wide * high * 4)
-        let whole = CGRect(origin: .zero, size: image.size)
-        return pixels.withUnsafeMutableBytes { bytes -> CGRect in
-            guard let context = CGContext(
-                data: bytes.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { return whole }
-            context.scaleBy(x: scale, y: scale)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-            image.draw(in: whole)
-            NSGraphicsContext.restoreGraphicsState()
-            var left = wide, right = -1, top = high, bottom = -1
-            for y in 0..<high {
-                for x in 0..<wide where bytes[(y * wide + x) * 4 + 3] > 60 {
-                    left = min(left, x); right = max(right, x)
-                    top = min(top, y); bottom = max(bottom, y)
-                }
-            }
-            guard right >= 0 else { return whole }
-            // The bitmap's first row is the image's top.
-            return CGRect(
-                x: CGFloat(left) / scale, y: CGFloat(high - bottom - 1) / scale,
-                width: CGFloat(right - left + 1) / scale, height: CGFloat(bottom - top + 1) / scale
-            )
-        }
+        ))
     }
 }
