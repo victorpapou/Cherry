@@ -32,6 +32,7 @@ final class ColumnView: NSView {
     }
     /// A click on the name; the view is where to open the choice of icons.
     var onTitle: ((NSView) -> Void)?
+    var onRename: (() -> Void)?
     /// A click on the icon while something is ticked.
     var onSweep: (() -> Void)?
     private let badge = DoneBadge()
@@ -118,6 +119,12 @@ final class ColumnView: NSView {
         titleControl.onClick = { [weak self] in
             guard let self else { return }
             onTitle?(titleControl)
+        }
+        // The second click shuts the icons the first one opened.
+        titleControl.onDoubleClick = { [weak self] in
+            guard let self else { return }
+            onTitle?(titleControl)
+            onRename?()
         }
         titleControl.onHover = { [weak self] over in
             guard let self else { return }
@@ -231,6 +238,13 @@ final class ColumnView: NSView {
             .init(pointSize: Typography.columnIconSymbolSize, weight: .regular))
     }
 
+    /// An icon under the pointer in the picker, tried on; `nil` takes it off.
+    func preview(_ name: String?) {
+        if let image = Self.symbol(name ?? presentation.symbol, presentation.title) {
+            iconView.setSymbolImage(image, contentTransition: .replace)
+        }
+    }
+
     private var showsMoveArrow = false
 
     /// Under the pointer the icon becomes an arrow towards «Готово».
@@ -255,7 +269,7 @@ final class ColumnView: NSView {
         }
         let size = badge.size
         badge.frame = NSRect(
-            x: iconSlot.frame.maxX + 7 - size.width, y: iconSlot.frame.maxY + 5 - size.height,
+            x: iconSlot.frame.maxX + 9 - size.width, y: iconSlot.frame.maxY + 8 - size.height,
             width: size.width, height: size.height
         )
         let hole = badge.frame.insetBy(dx: -1.5, dy: -1.5)

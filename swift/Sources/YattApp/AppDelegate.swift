@@ -132,7 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         scene.board.onStop = { [weak self] in self?.dispatchTimer(.timerStop) }
         scene.board.onSkip = { [weak self] in self?.dispatchTimer(.timerSkip) }
-        engine.onClock = { [weak self] in self?.scene?.board.updateTimerState($0) }
+        engine.onClock = { [weak self] in
+            self?.scene?.board.updateTimerState($0)
+            self?.showSpacePlate()
+        }
         scene.board.onPomodoroMenu = { [weak self] in self?.showDurationsPopover() }
         // The search is the filter (v1 SetFilter): every keystroke narrows
         // the board, an empty field shows everything again.
@@ -181,7 +184,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The time on the tab of another space whose timer runs.
+    private func showSpacePlate() {
+        guard let core else { return }
+        let state = core.loadedTimerState()
+        scene?.board.spaceTabs.timer(PlateTimer(state), on: core.runningSpace() ?? store?.currentSpace)
+    }
+
     private func showRunningSpaceTime() {
+        showSpacePlate()
         guard let store, let core, let running = core.runningSpace(), running != store.currentSpace else {
             scene?.board.spaceTabs.note(nil, on: nil)
             return

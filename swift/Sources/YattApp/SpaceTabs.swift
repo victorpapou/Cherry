@@ -2,6 +2,24 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
+/// A space's running timer, as its plate shows it.
+enum PlateTimer: Equatable {
+    case stopwatch
+    /// The part of the phase that has passed.
+    case pomodoro(Double)
+
+    init?(_ state: TimerState) {
+        guard state.isRunning || state.elapsedMs > 0 && state.phase != .idle else { return nil }
+        if state.mode == .stopwatch {
+            self = .stopwatch
+        } else {
+            guard state.phase != .idle, let left = state.remainingMs,
+                  let all = state.plannedMs, all > 0 else { return nil }
+            self = .pomodoro(1 - Double(left) / Double(all))
+        }
+    }
+}
+
 /// The spaces beside the traffic lights, as tabs: the board's little plate and
 /// its name (owner 2026-12-13, the reference: Rex). A capsule of Liquid Glass
 /// slides under the open one; a tab under the mouse shows «⋯», its name
@@ -59,6 +77,17 @@ final class SpaceTabs: NSView {
     }
 
     private var shown: [SpaceInfo] = []
+    private var clock: (space: String, look: PlateTimer)?
+
+    /// What runs in a space, shown on its plate.
+    func timer(_ look: PlateTimer?, on space: String?) {
+        clock = look.flatMap { look in space.map { (space: $0, look: look) } }
+        for tab in tabs {
+            let own = tab.id == clock?.space ? clock?.look : nil
+            tab.face.timer(own)
+            tab.twin.timer(own)
+        }
+    }
     private var note: (text: String, space: String)?
 
     /// The running time beside another space's name.
@@ -148,6 +177,7 @@ final class SpaceTabs: NSView {
             popUp(current)
         }
         plate.show(tabs.map(\.twin))
+        timer(clock?.look, on: clock?.space)
         for (id, doom) in doomed {
             faces(of: id).forEach { $0.doom(for: max(0, doom.end.timeIntervalSinceNow), of: Self.grace) }
         }
@@ -439,6 +469,8 @@ private final class TabFace: NSView {
 
     private var plateColor: UInt8?
 
+    func timer(_ look: PlateTimer?) { badge.timer = look }
+
     func tintPlate(_ color: UInt8) {
         let changed = plateColor != nil && plateColor != color
         plateColor = color
@@ -667,6 +699,48 @@ private final class BadgeView: NSView {
         didSet { needsDisplay = true }
     }
 
+    var timer: PlateTimer? {
+        didSet { if timer != oldValue { needsDisplay = true } }
+    }
+
+    /// The pomodoro's time gone darkens the face clockwise from the top; the
+    /// glyph says what the space is doing.
+    private func drawTimer(_ context: CGContext) {
+        if case .pomodoro(let gone) = timer, gone > 0 {
+            context.saveGState()
+            context.addPath(TaskImages.continuous(bounds.insetBy(dx: 0.5, dy: 0.5), Self.radius).cgPath)
+            context.clip()
+            let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+            let top: CGFloat = isFlipped ? -.pi / 2 : .pi / 2
+            let turn = CGFloat(min(gone, 1)) * 2 * .pi
+            context.move(to: centre)
+            context.addArc(
+                center: centre, radius: bounds.width, startAngle: top,
+                endAngle: isFlipped ? top + turn : top - turn, clockwise: !isFlipped
+            )
+            context.closePath()
+            context.setFillColor(CGColor(gray: 0, alpha: 0.45))
+            context.fillPath()
+            context.restoreGState()
+        }
+        let name = switch timer {
+        case .stopwatch: "stopwatch"
+        case .pomodoro: "timer"
+        case nil: "square.stack.fill"
+        }
+        let look = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+            .applying(.init(paletteColors: [.white]))
+        guard let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(look) else { return }
+        glyph.draw(
+            in: NSRect(
+                x: bounds.midX - glyph.size.width / 2, y: bounds.midY - glyph.size.height / 2,
+                width: glyph.size.width, height: glyph.size.height
+            ),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         // On white the plate is the same dark-lit face set in a white bezel
@@ -731,6 +805,7 @@ private final class BadgeView: NSView {
                               locations: [0, 0.35, 1])!
         context.drawLinearGradient(edge, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
         context.restoreGState()
+        drawTimer(context)
     }
 }
 

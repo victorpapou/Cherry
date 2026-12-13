@@ -22,11 +22,7 @@ final class ColumnMenu: NSObject {
     func menu(for column: ColumnInfo, at index: Int, of count: Int) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(item("Переименовать…") { [weak self] window in
-            self?.ask("Название колонки", column.name, window) {
-                try self?.store.updateColumn(column.id, name: $0, icon: column.icon)
-            }
-        })
+        menu.addItem(item("Переименовать…") { [weak self] in self?.rename(column, in: $0) })
         let icons = NSMenuItem(title: "Значок", action: nil, keyEquivalent: "")
         icons.submenu = NSMenu()
         for name in Self.icons {
@@ -70,18 +66,25 @@ final class ColumnMenu: NSObject {
     private var iconPopover: GlassMenu?
 
     /// The icons, in a popover under the column's name.
-    func pickIcon(_ column: ColumnInfo, at anchor: NSView) {
+    func pickIcon(_ column: ColumnInfo, at anchor: NSView, preview: @escaping (String?) -> Void) {
         if iconPopover?.isOpen == true {
             iconPopover?.close()
             return
         }
-        let grid = IconGrid(Self.icons, current: column.icon) { [weak self] name in
+        let grid = IconGrid(Self.icons, current: column.icon, preview: preview) { [weak self] name in
             self?.iconPopover?.close()
             self?.perform { try self?.store.updateColumn(column.id, name: column.name, icon: name) }
         }
         let popover = GlassMenu(content: grid, width: grid.frame.width, height: grid.frame.height)
         iconPopover = popover
+        popover.onToggle = { if !$0 { preview(nil) } }
         popover.toggle(anchor: anchor)
+    }
+
+    func rename(_ column: ColumnInfo, in window: NSWindow) {
+        ask("Название колонки", column.name, window) { [weak self] in
+            try self?.store.updateColumn(column.id, name: $0, icon: column.icon)
+        }
     }
 
     func add(in window: NSWindow) {

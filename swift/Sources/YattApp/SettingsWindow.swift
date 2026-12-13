@@ -352,10 +352,6 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-private struct Toss {
-    var scale: CGFloat = 1
-    var lift: CGFloat = 0
-}
 
 private struct PageIcon: View {
     let page: SettingsModel.Page
@@ -368,18 +364,12 @@ private struct PageIcon: View {
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
             .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            // The plate is tossed up and lands with a bounce.
-            .keyframeAnimator(initialValue: Toss(), trigger: picked) { plate, toss in
-                plate.scaleEffect(toss.scale).offset(y: toss.lift)
+            // The plate swells and settles; it stays where it is.
+            .keyframeAnimator(initialValue: 1.0, trigger: picked) { plate, scale in
+                plate.scaleEffect(scale)
             } keyframes: { _ in
-                KeyframeTrack(\.lift) {
-                    SpringKeyframe(-7, duration: 0.18, spring: .snappy)
-                    SpringKeyframe(0, duration: 0.45, spring: .init(duration: 0.35, bounce: 0.5))
-                }
-                KeyframeTrack(\.scale) {
-                    SpringKeyframe(1.28, duration: 0.18, spring: .snappy)
-                    SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
-                }
+                SpringKeyframe(1.22, duration: 0.18, spring: .snappy)
+                SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
             }
     }
 

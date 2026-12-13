@@ -5,6 +5,7 @@ import YattUI
 /// clicks go on to the header's menu.
 final class HeaderControl: NSView {
     var onClick: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     /// A soft fill under the mouse, for a part that shows no other sign.
     var fills = false
@@ -42,7 +43,9 @@ final class HeaderControl: NSView {
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        if event.clickCount == 2, let onDoubleClick { return onDoubleClick() }
+        onClick?()
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -59,7 +62,10 @@ final class IconGrid: NSView {
     private let pick: (String) -> Void
     private let names: [String]
 
-    init(_ names: [String], current: String, pick: @escaping (String) -> Void) {
+    init(
+        _ names: [String], current: String, preview: @escaping (String?) -> Void,
+        pick: @escaping (String) -> Void
+    ) {
         self.names = names
         self.pick = pick
         let rows = (names.count + Self.perRow - 1) / Self.perRow
@@ -77,6 +83,7 @@ final class IconGrid: NSView {
                 width: Self.cell, height: Self.cell
             )
             control.onClick = { [weak self] in self?.pick(name) }
+            control.onHover = { preview($0 ? name : nil) }
             let icon = NSImageView(frame: control.bounds)
             icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
             icon.contentTintColor = name == current ? Palette.accent : Palette.textPrimary
