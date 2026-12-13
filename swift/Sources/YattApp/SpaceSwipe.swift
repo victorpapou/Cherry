@@ -18,16 +18,25 @@ final class SwipeScrollView: NSScrollView {
     static let key = "yatt.swipeSpaces"
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     /// How far past the end it takes.
-    static let pull: CGFloat = 140
+    static let pull: CGFloat = 200
 
     private var over: CGFloat = 0
     private var armed = false
+    /// A pull counts only when the gesture set off from that end: a scroll
+    /// across the board that runs into its end is not one.
+    private var atStart = false
+    private var atEnd = false
     private var sign = SwipeSign()
 
     override func scrollWheel(with event: NSEvent) {
         guard Self.enabled else { return super.scrollWheel(with: event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
-        if event.phase.contains(.began) { over = 0 }
+        if event.phase.contains(.began) {
+            over = 0
+            let x = contentView.bounds.minX
+            atStart = x <= 0.5
+            atEnd = x >= max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width) - 0.5
+        }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             letGo(cancelled: event.phase.contains(.cancelled))
             return super.scrollWheel(with: event)
@@ -39,7 +48,7 @@ final class SwipeScrollView: NSScrollView {
         let x = contentView.bounds.minX
         let end = max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width)
         // Positive: fingers to the right, towards what stands before.
-        let pulling = over != 0 || (dx > 0 && x <= 0.5) || (dx < 0 && x >= end - 0.5)
+        let pulling = over != 0 || (dx > 0 && atStart && x <= 0.5) || (dx < 0 && atEnd && x >= end - 0.5)
         guard pulling else { return super.scrollWheel(with: event) }
         let next = over + dx
         // Pulled back past the start: the scroll is its own again.
@@ -58,17 +67,20 @@ final class SwipeScrollView: NSScrollView {
         let part = min(abs(over) / Self.pull, 1)
         shift((over > 0 ? 1 : -1) * min(abs(over) * 0.3, 56))
         if sign.superview == nil { superview?.addSubview(sign, positioned: .above, relativeTo: self) }
+        // It comes up out of a blur where it stands: sliding in from past
+        // the edge, it showed through the pane's glass.
         let size = SwipeSign.size
-        let inset = -size + (size + 14) * min(part * 1.4, 1)
+        let appear = min(part / 0.3, 1)
+        let inset = 8 + 8 * appear
         sign.frame = NSRect(
             x: over > 0 ? frame.minX + inset : frame.maxX - inset - size,
             y: frame.midY - size / 2, width: size, height: size
         )
-        sign.show(found, part: part)
+        sign.show(found, part: part, appear: appear)
         if (part >= 1) != armed {
             armed = part >= 1
             NSHapticFeedbackManager.defaultPerformer.perform(armed ? .levelChange : .alignment, performanceTime: .now)
-            if armed { sign.bounce() }
+            if armed { sign.pop() }
         }
     }
 
@@ -87,13 +99,10 @@ final class SwipeScrollView: NSScrollView {
     /// The sign leaves the way it came, together with the board's spring back.
     private func dismiss() {
         guard sign.superview != nil else { return }
-        let leaving = sign
         // The next pull gets a sign of its own.
+        let leaving = sign
         sign = SwipeSign()
-        let left = leaving.frame.midX < frame.midX
-        let away = NSPoint(x: left ? frame.minX - leaving.frame.width : frame.maxX, y: leaving.frame.minY)
-        Glide.origin(leaving, to: away, spring: Motion.normal.eased)
-        Glide.alpha(leaving, to: 0, law: Motion.normal.eased) { leaving.removeFromSuperview() }
+        leaving.leave()
     }
 
     private func shift(_ x: CGFloat, sprung: Bool = false) {
@@ -128,11 +137,17 @@ final class SwipeSign: NSView {
     private var part: CGFloat = 0
     private let icon = NSImageView()
     private var shownIcon = ("", false)
+    /// 0 is lost in the blur, 1 is there.
+    private var appear: CGFloat = 0
+    /// The swell at the trigger, over 1.
+    private var swell: CGFloat = 1
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         icon.imageScaling = .scaleNone
         addSubview(icon)
+        wantsLayer = true
+        layerUsesCoreImageFilters = true
     }
 
     @available(*, unavailable)
@@ -140,10 +155,12 @@ final class SwipeSign: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func show(_ target: SwipeTarget, part: CGFloat) {
+    func show(_ target: SwipeTarget, part: CGFloat, appear: CGFloat = 1) {
+        self.appear = appear
+        pose()
         self.target = target
         self.part = part
-        let full = part >= 1
+        let full = part >= 0.78
         icon.frame = bounds
         // Set only when it changes: a new image would cut the bounce short.
         if shownIcon != (target.icon, full) {
@@ -156,9 +173,42 @@ final class SwipeSign: NSView {
         needsDisplay = true
     }
 
-    func bounce() {
+    /// Armed: the disc pops lightly and then the icon hops.
+    func pop() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        icon.addSymbolEffect(.bounce.up.byLayer, options: .nonRepeating)
+        Glide.value(self, "swell", from: 1.16, to: 1, law: Motion.fast.bouncy2, apply: { [weak self] in
+            self?.swell = $0
+            self?.pose()
+        })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+            self?.icon.addSymbolEffect(.bounce.up.byLayer, options: .nonRepeating)
+        }
+    }
+
+    /// Back into the blur, where it stands.
+    func leave() {
+        Glide.value(self, "appear", from: appear, to: 0, law: Motion.faster.eased, apply: { [self] in
+            appear = max($0, 0)
+            pose()
+        }, done: { [self] in removeFromSuperview() })
+    }
+
+    /// Size, haze and presence, all from `appear` and the swell.
+    private func pose() {
+        guard let layer else { return }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let scale = still ? 1 : (0.6 + 0.4 * appear) * swell
+        let dx = bounds.width * (0.5 - layer.anchorPoint.x), dy = bounds.height * (0.5 - layer.anchorPoint.y)
+        var shape = CATransform3DMakeTranslation(dx, dy, 0)
+        shape = CATransform3DScale(shape, scale, scale, 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = CATransform3DTranslate(shape, -dx, -dy, 0)
+        CATransaction.commit()
+        alphaValue = appear
+        let haze = still ? 0 : (1 - appear) * 8
+        contentFilters = haze > 0.1
+            ? [CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": haze])!] : []
     }
 
     /// Where the ring has gone all the way round and starts to thicken.
@@ -172,21 +222,19 @@ final class SwipeSign: NSView {
         }
         NSColor.windowBackgroundColor.setFill()
         disc(radius).fill()
-        // First the doughnut fills round, then it closes in on the middle.
-        let thin: CGFloat = 3
+        // First the doughnut fills round, its ends rounded, then it closes
+        // in on the middle.
+        let thin: CGFloat = 3.5
         let thick = thin + (radius - thin) * max(0, (part - Self.round) / (1 - Self.round))
         let sweep = 360 * min(part / Self.round, 1)
+        target.color.set()
+        guard part < 1 else { return disc(radius).fill() }
         let ring = NSBezierPath()
-        if thick >= radius {
-            ring.append(disc(radius))
-        } else {
-            ring.appendArc(withCenter: middle, radius: radius, startAngle: 90, endAngle: 90 - sweep, clockwise: true)
-            ring.appendArc(
-                withCenter: middle, radius: radius - thick, startAngle: 90 - sweep, endAngle: 90, clockwise: false
-            )
-            ring.close()
-        }
-        target.color.setFill()
-        ring.fill()
+        ring.appendArc(
+            withCenter: middle, radius: radius - thick / 2, startAngle: 90, endAngle: 90 - sweep, clockwise: true
+        )
+        ring.lineWidth = thick
+        ring.lineCapStyle = .round
+        ring.stroke()
     }
 }

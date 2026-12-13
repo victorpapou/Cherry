@@ -381,7 +381,6 @@ final class SpaceTabs: NSView {
         touch(plate, false)
         tabs.forEach { touch($0.button, false) }
         guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
-        plate.held = nil
         settle(from: from, to: now.to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
         tabs.insert(tabs.remove(at: from), at: now.to)
@@ -396,11 +395,15 @@ final class SpaceTabs: NSView {
             defer { x += tab.face.width + Self.gap }
             return NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
         })
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        // The open tab's name rides with its glass until both have landed:
+        // left standing at its new place, it got there before the glass.
+        plate.held = tabs.firstIndex { $0.id == current }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             // Already carrying again: it stays on top.
             guard let self, pull?.moving != true else { return }
             addSubview(plate, positioned: .below, relativeTo: strip)
             tabs.forEach { self.raise($0.button, false) }
+            plate.held = nil
             lifted = nil
             tabs.forEach { $0.twin.alphaValue = 1 }
             needsLayout = true

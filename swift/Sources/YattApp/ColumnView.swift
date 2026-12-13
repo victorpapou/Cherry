@@ -318,6 +318,13 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
             titleEdit?.stringValue = titleField.stringValue
+        } else if selector == #selector(NSResponder.moveRight(_:)),
+                  textView.selectedRange() == NSRange(location: (textView.string as NSString).length, length: 0) {
+            // → past the title's end: back to the start of the first task.
+            window?.makeFirstResponder(editor)
+            editor.setSelectedRange(NSRange(location: 0, length: 0))
+            editor.scrollRangeToVisible(editor.selectedRange())
+            return true
         } else if selector == #selector(NSResponder.moveDown(_:)) {
             let x = textView.window?.convertFromScreen(
                 textView.firstRect(forCharacterRange: textView.selectedRange(), actualRange: nil)
