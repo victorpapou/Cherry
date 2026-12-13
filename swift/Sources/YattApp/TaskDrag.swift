@@ -76,6 +76,22 @@ final class TaskDrag {
     /// Everything carried, top to bottom: one task, or all the picked ones.
     private var carried: [String] = []
     private var picked: Set<String> = []
+
+    /// The rest of a carried stack: a sheet each, under the card, trailing
+    /// it on a spring of its own.
+    private struct Sheet {
+        let view: DragStage
+        /// Where it was lifted from, in the root.
+        let home: NSRect
+        /// The block's height in the column, and its picture's left trim.
+        let height: CGFloat
+        var velocity = CGVector.zero
+        var at: CGPoint
+    }
+
+    private var sheets: [Sheet] = []
+    private var extras: [(image: NSImage, frame: NSRect, depth: Int)] = []
+    private var settling = false
     /// The space tabs: a task dropped on one moves to that space.
     var tabs: SpaceTabs?
     private var tab: (id: String, frame: NSRect)?
@@ -184,6 +200,10 @@ final class TaskDrag {
                     var last = next + 1
                     while last < rows.count, rows[last].lastDepth > rows[next].lastDepth { last += 1 }
                     carried.append(rows[next].rowId)
+                    let whole = rows[next..<last].reduce(rows[next].frame) { $0.union($1.frame) }
+                    if let image = picture(whole, of: editor) {
+                        extras.append((image, editor.convert(whole, to: root), rows[next].lastDepth))
+                    }
                     rows.removeSubrange(next..<last)
                 }
             }
@@ -258,9 +278,13 @@ final class TaskDrag {
             lane.editor.addSubview(lane.stage)
         }
         root.addSubview(card)
+        makeSheets(in: lifted.editor, root: root)
         drawTrees()
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.drawTrees() }
+            MainActor.assumeIsolated {
+                self?.drawTrees()
+                self?.trail()
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         trees = timer
@@ -329,25 +353,85 @@ final class TaskDrag {
         box.frame = box.frame.offsetBy(dx: -shift, dy: -inset.height)
         face.addSubview(box)
         face.addSubview(handle)
-        // Several: the others peek out under it.
-        if carried.count > 1 {
-            editor.effectiveAppearance.performAsCurrentDrawingAppearance {
-                for level in [2, 1].prefix(min(carried.count - 1, 2)).sorted(by: >) {
-                    let under = CALayer()
-                    under.frame = card.bounds.insetBy(dx: CGFloat(level) * 6, dy: 0)
-                        .offsetBy(dx: 0, dy: CGFloat(level) * 5)
-                    under.cornerRadius = Layout.cardRadius
-                    under.cornerCurve = .continuous
-                    under.borderWidth = 1
-                    under.backgroundColor = Palette.contentBG.cgColor
-                    under.borderColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
-                    under.name = "under"
-                    chrome.layer?.insertSublayer(under, at: 0)
-                }
-            }
-        }
         card.addSubview(chrome)
         card.addSubview(face)
+    }
+
+    private func makeSheets(in editor: ColumnTextView, root: NSView) {
+        // The lowest first, so each nearer one lies over it.
+        for extra in extras {
+            let shift = Self.inset.width + CGFloat(extra.depth) * Layout.nestingStep
+            let start = NSRect(
+                x: extra.frame.minX + shift, y: extra.frame.minY + Self.inset.height,
+                width: extra.frame.width - Self.inset.width - shift,
+                height: extra.frame.height - 2 * Self.inset.height
+            )
+            let view = DragStage(frame: start)
+            view.wantsLayer = true
+            view.layer?.cornerRadius = Layout.cardRadius
+            view.layer?.cornerCurve = .continuous
+            view.layer?.masksToBounds = true
+            view.layer?.borderWidth = 1
+            editor.effectiveAppearance.performAsCurrentDrawingAppearance {
+                view.layer?.backgroundColor = Palette.contentBG.cgColor
+                view.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+            }
+            let picture = NSImageView(frame: NSRect(
+                x: -shift, y: -Self.inset.height, width: extra.frame.width, height: extra.frame.height
+            ))
+            picture.image = extra.image
+            picture.imageScaling = .scaleNone
+            view.addSubview(picture)
+            root.addSubview(view, positioned: .below, relativeTo: sheets.last?.view ?? card)
+            sheets.append(Sheet(view: view, home: start, height: extra.frame.height, at: start.origin))
+        }
+    }
+
+    /// One frame of the stack: each sheet is pulled to its place under the
+    /// card and leans the way it is moving.
+    private func trail() {
+        guard !settling, !sheets.isEmpty, let root = card.superview else { return }
+        // Pulled by a task further down, the stack comes up to the cursor.
+        grab.y += (min(max(grab.y, 8), max(height - 8, 8)) - grab.y) * 0.1
+        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let down: CGFloat = root.isFlipped ? 1 : -1
+        for index in sheets.indices {
+            var sheet = sheets[index]
+            let level = CGFloat(min(index + 1, 2))
+            let goal = CGPoint(x: card.frame.minX + 6 * level, y: card.frame.minY + 5 * level * down)
+            // Further down the stack, the softer the pull.
+            let pull = 0.09 / (1 + 0.35 * CGFloat(index))
+            sheet.velocity.dx = (sheet.velocity.dx + (goal.x - sheet.at.x) * pull) * 0.72
+            sheet.velocity.dy = (sheet.velocity.dy + (goal.y - sheet.at.y) * pull) * 0.72
+            sheet.at.x += sheet.velocity.dx
+            sheet.at.y += sheet.velocity.dy
+            if calm { sheet.at = goal }
+            let size = sheet.view.frame.size
+            sheet.view.frameCenterRotation = 0
+            sheet.view.frame = NSRect(
+                origin: sheet.at,
+                size: NSSize(
+                    width: size.width + (card.frame.width - 12 * level - size.width) * 0.15,
+                    height: size.height + (card.frame.height - size.height) * 0.15
+                )
+            )
+            if !calm { sheet.view.frameCenterRotation = max(-4, min(4, -sheet.velocity.dx * 0.5)) }
+            sheets[index] = sheet
+        }
+    }
+
+    /// The sheet glides from the stack to `frame`.
+    private func unfold(_ index: Int, to frame: NSRect) {
+        let view = sheets[index].view
+        view.frameCenterRotation = 0
+        let from = view.frame.size
+        Glide.value(view, "sheet", from: 0, to: 1, law: Motion.normal.eased) { t in
+            view.setFrameSize(NSSize(
+                width: from.width + (frame.width - from.width) * t,
+                height: from.height + (frame.height - from.height) * t
+            ))
+        }
+        Glide.origin(view, to: frame.origin, spring: Motion.normal.eased)
     }
 
     /// The card takes the width of its drop place, edges and shadows along.
@@ -362,7 +446,7 @@ final class TaskDrag {
             let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            for layer in chrome.layer?.sublayers ?? [] where layer.name != "under" {
+            for layer in chrome.layer?.sublayers ?? [] {
                 layer.frame = card.bounds
                 if layer.shadowOpacity > 0 { layer.shadowPath = shape }
             }
@@ -529,17 +613,28 @@ final class TaskDrag {
     /// The card settles into the gap, then the task is really moved.
     private func drop(root: NSView) {
         tabs?.highlight(nil)
+        settling = true
         if let tab, let destination = store.destination(in: tab.id, from: source) {
             drop(into: destination, at: root.convert(tab.frame, from: nil), root: root)
             return
         }
         let place = target ?? origin
         let abandoned = target == nil
+        if abandoned, !sheets.isEmpty {
+            goHome(root: root)
+            return
+        }
         if target == nil {
             depth = home
             target = origin
             fit(lanes[origin.lane].stage.frame.width + 2 - 2 * Self.inset.width - CGFloat(depth) * Layout.nestingStep)
             arrange(origin.lane, animated: true)
+        }
+        // The gap widens to take the whole stack, unfolded.
+        let first = height
+        if !sheets.isEmpty {
+            height += sheets.reduce(0) { $0 + $1.height }
+            arrange(place.lane, animated: true)
         }
         let lane = lanes[place.lane]
         let top = lane.blocks.prefix(place.index).reduce(0) { $0 + $1.block.frame.height }
@@ -568,8 +663,22 @@ final class TaskDrag {
         Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
         swap(to: 0)
         Glide.alpha(lane.preview, to: 0, law: Motion.faster.eased)
-        // No bounce: it lands where the column will show it.
-        Glide.origin(card, to: landing.origin, spring: Motion.faster.eased) {
+        var below = first
+        for index in sheets.indices {
+            let frame = NSRect(
+                x: landing.minX, y: top + below + Self.inset.height,
+                width: lane.stage.frame.width + 2 - 2 * Self.inset.width - CGFloat(depth) * Layout.nestingStep,
+                height: sheets[index].height - 2 * Self.inset.height
+            )
+            var target = lane.stage.convert(frame, to: root)
+            target.origin.x = landing.minX
+            unfold(index, to: target)
+            sheets[index].view.layer?.borderWidth = 0
+            below += sheets[index].height
+        }
+        // No bounce: it lands where the column will show it. A stack takes
+        // the time its sheets need to open.
+        Glide.origin(card, to: landing.origin, spring: sheets.isEmpty ? Motion.faster.eased : Motion.normal.eased) {
             if !moves.isEmpty {
                 do {
                     try self.store.dispatch(moves)
@@ -583,8 +692,29 @@ final class TaskDrag {
         }
     }
 
+    /// Let go nowhere: everything flies back to where it was taken from.
+    private func goHome(root: NSView) {
+        for index in sheets.indices { unfold(index, to: sheets[index].home) }
+        let lane = lanes[origin.lane]
+        lanes.forEach { Glide.alpha($0.stage, to: 0, law: Motion.normal.eased) }
+        Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
+        swap(to: 0)
+        let top = lane.blocks.prefix(origin.index).reduce(0) { $0 + $1.block.frame.height }
+        let back = lane.stage.convert(
+            NSPoint(x: Self.inset.width - 1 + CGFloat(home) * Layout.nestingStep, y: top + Self.inset.height),
+            to: root
+        )
+        Glide.origin(card, to: NSPoint(x: back.x, y: root.isFlipped ? back.y : back.y - card.frame.height),
+                     spring: Motion.normal.eased) {
+            DispatchQueue.main.async { self.tearDown() }
+        }
+    }
+
     /// The card goes into the tab, then the task is moved.
     private func drop(into column: ColumnId, at frame: NSRect, root: NSView) {
+        for index in sheets.indices {
+            unfold(index, to: NSRect(origin: NSPoint(x: frame.midX, y: frame.midY), size: .zero))
+        }
         Glide.alpha(card, to: 0, law: Motion.normal.bouncy1)
         Glide.origin(card, to: NSPoint(
             x: frame.midX - card.frame.width / 2, y: frame.midY - card.frame.height / 2
@@ -608,7 +738,7 @@ final class TaskDrag {
         drawTrees()
         trees?.invalidate()
         trees = nil
-        let views = [card] + lanes.map(\.stage)
+        let views = [card] + lanes.map(\.stage) + sheets.map(\.view)
         lanes.forEach {
             $0.editor.layoutSubtreeIfNeeded()
             $0.editor.display()
