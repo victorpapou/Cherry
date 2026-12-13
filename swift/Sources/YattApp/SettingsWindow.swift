@@ -365,15 +365,9 @@ private struct PageIcon: View {
             .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
-    /// Each in its own way: the gear turns, the timer's hand and the brush
-    /// shake.
-    @ViewBuilder private var symbol: some View {
-        let image = Image(systemName: page.symbol)
-        switch page {
-        case .general: image.symbolEffect(.rotate, options: .nonRepeating, value: picked)
-        case .pomodoro: image.symbolEffect(.rotate.byLayer, options: .nonRepeating, value: picked)
-        case .look: image.symbolEffect(.wiggle, options: .nonRepeating, value: picked)
-        }
+    /// SF Symbols' own bounce.
+    private var symbol: some View {
+        Image(systemName: page.symbol).symbolEffect(.bounce, value: picked)
     }
 }
 
