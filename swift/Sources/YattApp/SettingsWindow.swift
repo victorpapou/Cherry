@@ -99,7 +99,7 @@ final class TreeTile: NSButton {
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 11).addClip()
         drawList()
         // The list goes on below: it fades into the plate.
-        let fade = NSRect(x: picture.minX, y: picture.maxY - 22, width: picture.width, height: 22)
+        let fade = NSRect(x: picture.minX, y: picture.maxY - 18, width: picture.width, height: 18)
         NSGradient(colors: [
             NSColor.controlBackgroundColor.withAlphaComponent(0), NSColor.controlBackgroundColor,
         ])?.draw(in: fade, angle: 90)
@@ -132,7 +132,7 @@ final class TreeTile: NSButton {
         defer { context.restoreGState() }
         // Centred: two steps in, a box, a gap and the longest word.
         let width = (step * 2 + box) * k + 6 + widths[2]
-        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 12)
+        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 20)
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
