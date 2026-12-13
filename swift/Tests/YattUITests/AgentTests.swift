@@ -66,4 +66,27 @@ final class AgentTests: XCTestCase {
         }
         wait(for: [answered], timeout: 5)
     }
+
+    func test_the_port_answers_an_agent_and_turns_a_browser_away() throws {
+        let port = UInt16.random(in: 20_000..<30_000)
+        let server = try XCTUnwrap(AgentHTTP(port: port) { line in
+            AgentProtocol.reply(to: line) { name, _ in name }
+        })
+        defer { server.stop() }
+        for (origin, status) in [(nil, 200), ("https://evil.example", 403)] as [(String?, Int)] {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!)
+            request.httpMethod = "POST"
+            request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.utf8)
+            if let origin { request.setValue(origin, forHTTPHeaderField: "Origin") }
+            let answered = expectation(description: "answer")
+            URLSession.shared.dataTask(with: request) { data, response, error in
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, status, "\(String(describing: error))")
+                if status == 200 {
+                    XCTAssertTrue(String(decoding: data ?? Data(), as: UTF8.self).contains("list_spaces"))
+                }
+                answered.fulfill()
+            }.resume()
+            wait(for: [answered], timeout: 5)
+        }
+    }
 }

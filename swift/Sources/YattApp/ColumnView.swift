@@ -113,38 +113,16 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         pencil.contentTintColor = Palette.textSecondary
         pencil.alphaValue = 0
         header.addSubview(pencil)
-        titleControl.fills = true
         iconControl.onClick = { [weak self] in
-            guard let self else { return }
-            if badge.isHidden { onTitle?(iconControl) } else { onSweep?() }
+            guard let self, !badge.isHidden else { return }
+            onSweep?()
         }
-        titleControl.onClick = { [weak self] in
+        // The icons open by the right button on the sign, and nowhere else.
+        iconControl.onRightClick = { [weak self] in
             guard let self else { return }
-            onTitle?(titleControl)
+            onTitle?(iconControl)
         }
-        // The second click shuts the icons the first one opened.
-        titleControl.onDoubleClick = { [weak self] in
-            guard let self else { return }
-            onTitle?(titleControl)
-            editTitle()
-        }
-        titleControl.onHover = { [weak self] over in
-            guard let self else { return }
-            pencilShown = over
-            // The string carries its own colour, which `textColor` cannot override.
-            let title = NSMutableAttributedString(attributedString: titleField.attributedStringValue)
-            title.addAttribute(
-                .foregroundColor, value: over ? NSColor.secondaryLabelColor : Palette.textSecondary,
-                range: NSRange(location: 0, length: title.length)
-            )
-            titleField.attributedStringValue = title
-            if over {
-                Glide.alpha(pencil, to: 1, law: Motion.faster.eased)
-            } else {
-                Glide.alpha(pencil, to: 0)
-            }
-            fadeTitle()
-        }
+        titleControl.onDoubleClick = { [weak self] in self?.editTitle() }
         iconControl.onHover = { [weak self] over in
             guard let self else { return }
             // The arrow only where there is something to sweep; the sign
@@ -152,7 +130,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             let live = over && !badge.isHidden
             badge.hovered = live
             showMoveArrow(live)
-            iconModel.lit = over
+            iconModel.lit = live
         }
         header.addSubview(iconControl)
         header.addSubview(titleControl)

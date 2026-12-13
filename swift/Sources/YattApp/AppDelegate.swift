@@ -116,23 +116,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var agents: AgentSocket?
+    private var web: AgentHTTP?
 
     /// The agent's way in is there only while its switch is on.
     private func serveAgents() {
         agents?.stop()
         agents = nil
+        web?.stop()
+        web = nil
         guard UserDefaults.standard.bool(forKey: AgentSocket.key), let store else { return }
         let tools = AgentTools(store: store) { [weak self] in
             self?.noteWindows?.flush()
             self?.scene?.board.flushPendingEdits()
         }
-        agents = AgentSocket { line in
+        let handle: @MainActor @Sendable (Data) -> Data? = { line in
             AgentProtocol.reply(to: line, call: tools.call)
         }
+        agents = AgentSocket(handle: handle)
+        web = AgentHTTP(handle: handle)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         agents?.stop()
+        web?.stop()
         // Quitting to get out of the block costs the run.
         if blocker?.active == true { dispatchTimer(.timerStop) }
         noteWindows?.flush()

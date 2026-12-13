@@ -6,6 +6,7 @@ import YattUI
 final class HeaderControl: NSView {
     var onClick: (() -> Void)?
     var onDoubleClick: (() -> Void)?
+    var onRightClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     /// A soft fill under the mouse, for a part that shows no other sign.
     var fills = false
@@ -48,6 +49,11 @@ final class HeaderControl: NSView {
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
     override func mouseDown(with event: NSEvent) {}
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let onRightClick else { return super.rightMouseDown(with: event) }
+        onRightClick()
+    }
 
     override func mouseUp(with event: NSEvent) {
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }

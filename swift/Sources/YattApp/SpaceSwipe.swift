@@ -22,10 +22,6 @@ final class SwipeScrollView: NSScrollView {
 
     private var over: CGFloat = 0
     private var armed = false
-    /// A pull counts only when the gesture set off from that end: a scroll
-    /// across the board that runs into its end is not one.
-    private var atStart = false
-    private var atEnd = false
     private var sign = SwipeSign()
     private var watch: [Any] = []
 
@@ -54,12 +50,7 @@ final class SwipeScrollView: NSScrollView {
     override func scrollWheel(with event: NSEvent) {
         guard Self.enabled else { return super.scrollWheel(with: event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
-        if event.phase.contains(.began) {
-            over = 0
-            let x = contentView.bounds.minX
-            atStart = x <= 0.5
-            atEnd = x >= max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width) - 0.5
-        }
+        if event.phase.contains(.began) { over = 0 }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             letGo(cancelled: event.phase.contains(.cancelled))
             return super.scrollWheel(with: event)
@@ -71,7 +62,7 @@ final class SwipeScrollView: NSScrollView {
         let x = contentView.bounds.minX
         let end = max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width)
         // Positive: fingers to the right, towards what stands before.
-        let pulling = over != 0 || (dx > 0 && atStart && x <= 0.5) || (dx < 0 && atEnd && x >= end - 0.5)
+        let pulling = over != 0 || (dx > 0 && x <= 0.5) || (dx < 0 && x >= end - 0.5)
         guard pulling else { return super.scrollWheel(with: event) }
         let next = over + dx
         // Pulled back past the start: the scroll is its own again.
@@ -95,10 +86,9 @@ final class SwipeScrollView: NSScrollView {
         let size = SwipeSign.size
         let appear = min(part / 0.3, 1)
         let inset: CGFloat = 16
-        sign.frame = NSRect(
-            x: over > 0 ? frame.minX + inset : frame.maxX - inset - size,
-            y: frame.midY - size / 2, width: size, height: size
-        )
+        sign.stand(at: NSPoint(
+            x: over > 0 ? frame.minX + inset : frame.maxX - inset - size, y: frame.midY - size / 2
+        ))
         sign.show(found, part: part, appear: appear)
         if (part >= 1) != armed {
             armed = part >= 1
@@ -156,6 +146,15 @@ final class SwipeScrollView: NSScrollView {
 /// 2026-12-13).
 final class SwipeSign: NSView {
     static let size: CGFloat = 36
+    /// Clear room round the disc: the blur was cut at the view's edge and
+    /// the disc seemed to rise out of it.
+    static let room: CGFloat = 24
+
+    /// Puts the disc's corner at `corner`.
+    func stand(at corner: NSPoint) {
+        frame = NSRect(origin: corner, size: NSSize(width: Self.size, height: Self.size))
+            .insetBy(dx: -Self.room, dy: -Self.room)
+    }
     /// Disc and icon, drawn once at their size and scaled whole. Its own
     /// geometry never changes, so nothing is rasterized anew on the way.
     let face = SwipeFace(frame: NSRect(x: 0, y: 0, width: SwipeSign.size, height: SwipeSign.size))
@@ -167,7 +166,9 @@ final class SwipeSign: NSView {
     private var swell: CGFloat = 1
 
     override init(frame: NSRect) {
-        super.init(frame: frame)
+        super.init(frame: NSRect(origin: frame.origin, size: NSSize(width: Self.size, height: Self.size))
+            .insetBy(dx: -Self.room, dy: -Self.room))
+        face.setFrameOrigin(NSPoint(x: Self.room, y: Self.room))
         icon.imageScaling = .scaleNone
         icon.frame = face.bounds
         face.wantsLayer = true
@@ -231,7 +232,8 @@ final class SwipeSign: NSView {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if let layer = face.layer {
             // About the middle, wherever AppKit keeps the anchor.
-            let scale = still ? 1 : (0.6 + 0.4 * appear) * swell
+            // Only the pop scales: it comes by the blur alone.
+            let scale = still ? 1 : swell
             let dx = Self.size * (0.5 - layer.anchorPoint.x), dy = Self.size * (0.5 - layer.anchorPoint.y)
             var shape = CATransform3DMakeTranslation(dx, dy, 0)
             shape = CATransform3DScale(shape, scale, scale, 1)

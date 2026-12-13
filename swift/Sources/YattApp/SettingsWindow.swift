@@ -407,40 +407,74 @@ private struct BlockingSettings: View {
     @ObservedObject var blocker: Blocker
     let locked: Bool
     @State private var site = ""
+    @State private var trusted = AccessibilityEnforcer.trusted
+    /// The permission is given in the system's settings: looked at until then.
+    private let look = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private static let grow = Animation.smooth(duration: Motion.Time.normal)
 
     var body: some View {
-        Titled("Блокировка на время работы") {
-            Card {
-                row("Не пускать на сайты и в приложения") {
-                    Toggle("", isOn: Binding(
-                        get: { blocker.rules.enabled }, set: { on in blocker.change { $0.enabled = on } }
-                    )).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
-                if blocker.rules.enabled {
-                    if !AccessibilityEnforcer.trusted {
-                        row("Для сайтов нужен «Универсальный доступ»") {
-                            Button("Выдать") { AccessibilityEnforcer.ask() }
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            Titled("Блокировка на время работы") {
+                Card {
+                    row("Не пускать на сайты и в приложения") {
+                        Toggle("", isOn: Binding(
+                            get: { blocker.rules.enabled },
+                            set: { on in change { $0.enabled = on } }
+                        )).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
-                    ForEach(blocker.rules.sites, id: \.self) { name in
-                        row(name) { remove { $0.sites.removeAll { $0 == name } } }
-                    }
-                    row("Сайт") {
-                        TextField("домен и ↩", text: $site)
-                            .textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                            .onSubmit(addSite)
-                    }
-                    ForEach(blocker.rules.apps, id: \.self) { id in
-                        row(Self.name(id)) { remove { $0.apps.removeAll { $0 == id } } }
-                    }
-                    row("Приложение") { Button("Добавить…", action: addApp) }
                 }
             }
+            if blocker.rules.enabled {
+                Group {
+                    if !trusted {
+                        Card {
+                            row("Нужен доступ в системе") {
+                                Button("Открыть настройки", action: ask)
+                            }
+                        }
+                    }
+                    Group {
+                        Card {
+                            ForEach(blocker.rules.sites, id: \.self) { name in
+                                row(name) { remove { $0.sites.removeAll { $0 == name } } }
+                            }
+                            row("Сайт") {
+                                TextField("домен и ↩", text: $site)
+                                    .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                                    .onSubmit(addSite)
+                            }
+                        }
+                        Card {
+                            ForEach(blocker.rules.apps, id: \.self) { id in
+                                row(Self.name(id)) { remove { $0.apps.removeAll { $0 == id } } }
+                            }
+                            row("Приложение") { Button("Добавить…", action: addApp) }
+                        }
+                    }
+                    .disabled(!trusted)
+                    .opacity(trusted ? 1 : 0.4)
+                }
+                .transition(.opacity)
+            }
+        }
+        .onReceive(look) { _ in
+            let now = AccessibilityEnforcer.trusted
+            if now != trusted { withAnimation(Self.grow) { trusted = now } }
         }
         if blocker.rules.enabled, locked {
             Text("Выключите блокировку во время работы, и таймер сбросится")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
+    }
+
+    private func change(_ edit: @escaping (inout BlockRules) -> Void) {
+        withAnimation(Self.grow) { blocker.change(edit) }
+    }
+
+    private func ask() {
+        AccessibilityEnforcer.ask()
+        let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
     }
 
     private func row(_ title: String, @ViewBuilder _ tail: () -> some View) -> some View {
@@ -454,7 +488,7 @@ private struct BlockingSettings: View {
     }
 
     private func remove(_ edit: @escaping (inout BlockRules) -> Void) -> some View {
-        Button { blocker.change(edit) } label: { Image(systemName: "xmark") }
+        Button { change(edit) } label: { Image(systemName: "xmark") }
             .buttonStyle(.plain).foregroundStyle(.secondary).disabled(locked)
     }
 
@@ -462,7 +496,7 @@ private struct BlockingSettings: View {
         let name = site.trimmingCharacters(in: .whitespaces).lowercased()
         site = ""
         guard name.contains("."), !blocker.rules.sites.contains(name) else { return }
-        blocker.change { $0.sites.append(name) }
+        change { $0.sites.append(name) }
     }
 
     private func addApp() {
@@ -472,7 +506,7 @@ private struct BlockingSettings: View {
         guard panel.runModal() == .OK, let url = panel.url,
               let id = Bundle(url: url)?.bundleIdentifier,
               id != Bundle.main.bundleIdentifier, !blocker.rules.apps.contains(id) else { return }
-        blocker.change { $0.apps.append(id) }
+        change { $0.apps.append(id) }
     }
 
     private static func name(_ id: String) -> String {
@@ -576,7 +610,8 @@ private struct SettingsView: View {
     private static var header: CGFloat { above + Radian.tab.height + 12 }
     private static let foot: CGFloat = 24
     /// Air under the last card at the end of the scroll.
-    private static let tail: CGFloat = 40
+    private static let tail: CGFloat = 96
+    private static let side: CGFloat = 24
 
     var body: some View {
         ScrollView {
@@ -587,7 +622,7 @@ private struct SettingsView: View {
                 case .look: look
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Self.side)
             .padding(.top, Self.header)
             .padding(.bottom, Self.tail)
         }
@@ -708,7 +743,22 @@ private struct SettingsView: View {
     @AppStorage(FocusMode.autoKey) private var focusAuto = false
     @AppStorage(SwipeScrollView.key) private var swipeSpaces = true
     @AppStorage(AgentSocket.key) private var agents = false
-    @State private var copied = false
+    @State private var copied = ""
+
+    private func copy(_ text: String, shown: String = "") -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = text
+        } label: {
+            HStack(spacing: 8) {
+                if !shown.isEmpty { Text(shown).foregroundStyle(.secondary).lineLimit(1) }
+                SwapIcon(symbol: copied == text ? "checkmark" : "doc.on.doc").frame(width: 16, height: 16)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private var general: some View {
         Group {
@@ -736,22 +786,15 @@ private struct SettingsView: View {
             Titled("Агенты") {
                 Card {
                     toggle("Доступ для агентов (MCP)", Binding(get: { agents }, set: {
-                        agents = $0
+                        let on = $0
+                        withAnimation(.smooth(duration: Motion.Time.normal)) { agents = on }
+                        copied = ""
                         NotificationCenter.default.post(name: AgentSocket.changed, object: nil)
                     }))
                     if agents {
+                        Row("Адрес сервера") { copy(AgentHTTP.address, shown: AgentHTTP.address) }
                         Row("Команда для Claude Code") {
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(
-                                    "claude mcp add yatt -- \(Bundle.main.executablePath ?? "") --mcp",
-                                    forType: .string
-                                )
-                                copied = true
-                            } label: {
-                                SwapIcon(symbol: copied ? "checkmark" : "doc.on.doc").frame(width: 16, height: 16)
-                            }
-                            .buttonStyle(.plain)
+                            copy("claude mcp add --transport http yatt \(AgentHTTP.address)")
                         }
                     }
                 }

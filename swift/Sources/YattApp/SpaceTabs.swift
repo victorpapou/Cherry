@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import YattFFIBindings
 import YattUI
 
@@ -450,14 +451,15 @@ final class SpaceTabs: NSView {
             let full = Palette.contentBG.cgColor, gone = Palette.contentBG.withAlphaComponent(0).cgColor
             soft.colors = [gone, full, full, gone]
         }
-        let edge = Self.melt * 1.5 / soft.frame.width
+        let edge = Self.melt / soft.frame.width
         soft.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
         layer.masksToBounds = false
         layer.insertSublayer(soft, at: 0)
     }
 
     private static let back = "carried.back"
-    private static let melt: CGFloat = 14
+    /// As long as the fade by the dots.
+    private static let melt: CGFloat = 32
 
     private func settle(from: Int, to: Int, held: Bool) {
         var order = Array(tabs.indices)
@@ -674,10 +676,8 @@ private final class TabFace: NSView {
     func plateIcon(_ name: String) { badge.icon = name }
 
     func tintPlate(_ color: UInt8) {
-        let changed = plateColor != nil && plateColor != color
         plateColor = color
         badge.tint = SpacePalette.color(color)
-        if changed, window != nil { badge.toss() }
     }
 
     private var isDoomed = false
@@ -741,7 +741,6 @@ private final class TabFace: NSView {
         ring.forEach { $0.removeFromSuperlayer() }
         ring = []
         Glide.alpha(badge, to: 1, law: Motion.faster.eased)
-        badge.toss()
         if isHovered { Glide.alpha(more, to: 1, law: Motion.faster.eased) }
         // The name is written back from where the wipe had got to.
         if let wipe = label.layer?.mask as? CAGradientLayer {
@@ -844,6 +843,21 @@ private final class TabFace: NSView {
     @objc private func showMore() { onMore?() }
 }
 
+private final class BadgeSign: ObservableObject {
+    @Published var symbol = SpaceIcons.standard
+}
+
+private struct BadgeSignView: View {
+    @ObservedObject var sign: BadgeSign
+
+    var body: some View {
+        SwapIcon(symbol: sign.symbol)
+            .font(.system(size: 8.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 /// The plate the board's miniature will sit in (the owner draws the icon),
 /// measured off the owner's 2x screenshot of Rex (2026-12-13), in four parts:
 /// a 0.5 pt ring of shade outside, a flat bluish face 20×16, a radial glow
@@ -851,57 +865,6 @@ private final class TabFace: NSView {
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
     private static let radius: CGFloat = 5
-    /// Swells a touch and settles, slow and a little springy, while a faint
-    /// glint darts across it at the top of the swell (owner 2026-12-13).
-    func toss() {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
-        wantsLayer = true
-        guard let layer else { return }
-        // The module's spring, kicked and written down frame by frame.
-        var state = MotionState(x: 0, v: 4.5)
-        // Scale about the middle, wherever AppKit keeps the anchor.
-        let dx = bounds.width * (0.5 - layer.anchorPoint.x)
-        let dy = bounds.height * (0.5 - layer.anchorPoint.y)
-        var frames: [NSValue] = []
-        for _ in 0..<48 {
-            let scale = 1 + state.x
-            var shape = CATransform3DMakeTranslation(dx, dy, 0)
-            shape = CATransform3DScale(shape, scale, scale, 1)
-            frames.append(NSValue(caTransform3D: CATransform3DTranslate(shape, -dx, -dy, 0)))
-            Motion.slower.bouncy2.step(&state, target: 0, dt: 1.0 / 60.0)
-        }
-        frames.append(NSValue(caTransform3D: CATransform3DIdentity))
-        let swell = CAKeyframeAnimation(keyPath: "transform")
-        swell.values = frames
-        swell.duration = Double(frames.count - 1) / 60.0
-        layer.add(swell, forKey: "toss")
-
-        let clip = CALayer()
-        clip.frame = layer.bounds.insetBy(dx: 0.5, dy: 0.5)
-        clip.cornerRadius = Self.radius
-        clip.cornerCurve = .continuous
-        clip.masksToBounds = true
-        let glint = CAGradientLayer()
-        glint.startPoint = CGPoint(x: 0, y: 0.35)
-        glint.endPoint = CGPoint(x: 1, y: 0.65)
-        glint.colors = [CGColor(gray: 1, alpha: 0), CGColor(gray: 1, alpha: 0.18), CGColor(gray: 1, alpha: 0)]
-        glint.frame = CGRect(x: -clip.bounds.width, y: 0, width: clip.bounds.width, height: clip.bounds.height)
-        glint.compositingFilter = "plusL"
-        clip.addSublayer(glint)
-        layer.addSublayer(clip)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { clip.removeFromSuperlayer() }
-        let cross = CABasicAnimation(keyPath: "position.x")
-        cross.fromValue = -clip.bounds.width / 2
-        cross.toValue = clip.bounds.width * 1.5
-        cross.duration = Motion.Time.normal
-        cross.beginTime = CACurrentMediaTime() + 0.03
-        cross.fillMode = .backwards
-        cross.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        glint.add(cross, forKey: "cross")
-        CATransaction.commit()
-    }
-
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
         didSet { needsDisplay = true }
@@ -922,36 +885,33 @@ private final class BadgeView: NSView {
         }
     }
 
-    /// The sign stands in a view of its own, so that only it changes, layer
-    /// by layer, while the plate stays.
-    private let glyph = NSImageView()
+    /// The sign stands in a view of its own, the same swap as everywhere
+    /// (`SwapIcon`): only it changes, layer by layer, and the plate stays.
+    private let sign = BadgeSign()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        glyph.imageScaling = .scaleNone
-        addSubview(glyph)
+        let host = NSHostingView(rootView: BadgeSignView(sign: sign))
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        addSubview(host)
         showGlyph()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The sign's view is the face itself, to the point.
+    /// Room for the sign to shrink and grow, about the face's middle.
     override func layout() {
         super.layout()
-        glyph.frame = bounds
+        subviews.first?.frame = bounds.insetBy(dx: -4, dy: -4)
     }
 
     private func showGlyph() {
-        let name = switch timer {
+        sign.symbol = switch timer {
         case .stopwatch: "stopwatch"
         case .pomodoro: "timer"
         case nil: icon
-        }
-        glyph.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .semibold)
-            .applying(.init(paletteColors: [.white]))
-        if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) {
-            glyph.swapSymbol(image)
         }
     }
 
@@ -1475,13 +1435,27 @@ private final class TabPlate: NSView {
     /// Setting the whole frame skips `setFrameOrigin`: without this the glass
     /// kept showing the name of whoever stood there before.
     override var frame: NSRect {
-        didSet { pin() }
+        get { super.frame }
+        set {
+            super.frame = Self.aligned(newValue)
+            pin()
+        }
+    }
+
+    /// Between pixels each view inside rounded its own way, and the signs
+    /// shook as the glass moved.
+    private static func aligned(_ rect: NSRect) -> NSRect {
+        NSRect(origin: aligned(rect.origin), size: rect.size)
+    }
+
+    private static func aligned(_ point: NSPoint) -> NSPoint {
+        NSPoint(x: (point.x * 2).rounded() / 2, y: (point.y * 2).rounded() / 2)
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func setFrameOrigin(_ origin: NSPoint) {
-        super.setFrameOrigin(origin)
+        super.setFrameOrigin(Self.aligned(origin))
         pin()
     }
 
