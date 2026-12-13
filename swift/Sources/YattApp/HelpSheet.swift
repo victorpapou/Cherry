@@ -24,6 +24,35 @@ private final class StripedRow: NSTableRowView {
     }
 }
 
+private final class PanelWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+
+private final class Frost: NSView {
+    var radius: CGFloat = 0
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.withAlphaComponent(0.72).setFill()
+        TaskImages.continuous(bounds.insetBy(dx: 0.5, dy: 0.5), radius).fill()
+    }
+}
+
+private final class Scrim: NSView {
+    var onClick: (() -> Void)?
+    var passes = false
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.18).setFill()
+        bounds.fill(using: .sourceOver)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { passes ? nil : super.hitTest(point) }
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func rightMouseDown(with event: NSEvent) {}
+    override func scrollWheel(with event: NSEvent) {}
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
 /// The help sheet (owner request 2026-12-12): a native sheet over the main
 /// window (`NSWindow.beginSheet` — the file dialogs' API), its list a
 /// native `NSTableView` with two columns, the system's group rows for the
@@ -162,18 +191,62 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         static let sectionExtra: CGFloat = 8
     }
 
-    /// The sheet window: presented on the main window through
-    /// `NSWindow.beginSheet`. Borderless — the titled chrome overlaps the
-    /// content here (the title is the heading inside the list's window),
-    /// and the system's sheet shadow frames it.
-    func makeSheetWindow() -> NSWindow {
-        let window = NSWindow(contentViewController: self)
+    /// The panel over the main window, as Radian shows its own (owner
+    /// 2026-12-13). Not `beginSheet`: a system sheet draws its own plate
+    /// behind the glass, with tighter corners — a second, white frame.
+    func makePanelWindow() -> NSWindow {
+        let window = PanelWindow(contentViewController: self)
         window.title = "Сочетания клавиш"
         window.styleMask = [.borderless]
         window.isOpaque = false
         window.backgroundColor = .clear
+        window.hasShadow = true
         window.isReleasedWhenClosed = false
         return window
+    }
+
+    /// The window the panel lies over; nil when not shown.
+    private weak var host: NSWindow?
+    private var scrim: Scrim?
+
+    static func isShown(over window: NSWindow) -> Bool {
+        window.childWindows?.contains { $0 is PanelWindow } == true
+    }
+
+    private func centre(_ panel: NSWindow) {
+        guard let host else { return }
+        panel.setFrameOrigin(NSPoint(
+            x: (host.frame.midX - panel.frame.width / 2).rounded(),
+            y: (host.frame.midY - panel.frame.height / 2).rounded()
+        ))
+    }
+
+    @objc private func hostResized() {
+        view.window.map(centre)
+    }
+
+    /// Dims the whole window, its toolbar too, and takes its clicks.
+    func present(over parent: NSWindow) {
+        guard !Self.isShown(over: parent), let frameView = parent.contentView?.superview else { return }
+        let panel = makePanelWindow()
+        host = parent
+        let scrim = Scrim(frame: frameView.bounds)
+        scrim.autoresizingMask = [.width, .height]
+        scrim.onClick = { [weak self] in self?.close() }
+        scrim.alphaValue = 0
+        frameView.addSubview(scrim)
+        self.scrim = scrim
+        centre(panel)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(hostResized), name: NSWindow.didResizeNotification, object: parent
+        )
+        panel.alphaValue = 0
+        parent.addChildWindow(panel, ordered: .above)
+        panel.makeKeyAndOrderFront(nil)
+        Glide.alpha(scrim, to: 1)
+        Glide.value(panel, "alpha", from: 0, to: 1, law: Motion.normal.eased, apply: {
+            panel.alphaValue = min(max($0, 0), 1)
+        })
     }
 
     override func loadView() {
@@ -324,6 +397,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             let glass = NSGlassEffectView(frame: root.bounds)
             glass.cornerRadius = Metrics.radius
             glass.autoresizingMask = [.width, .height]
+            // Frosted enough to read over anything behind, as Radian's is.
+            let frost = Frost(frame: root.bounds)
+            frost.autoresizingMask = [.width, .height]
+            frost.radius = Metrics.radius
+            root.addSubview(frost, positioned: .below, relativeTo: nil)
             root.addSubview(glass, positioned: .below, relativeTo: nil)
         }
         view = root
@@ -332,8 +410,18 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     /// Ends the sheet (`NSWindow.endSheet` — the counterpart of the file
     /// dialogs' presentation). Internal for the tests.
     @objc func close() {
-        guard let sheet = view.window, let parent = sheet.sheetParent else { return }
-        parent.endSheet(sheet)
+        guard let panel = view.window, let parent = host else { return }
+        host = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: parent)
+        parent.removeChildWindow(panel)
+        panel.orderOut(nil)
+        parent.makeKeyAndOrderFront(nil)
+        if let scrim {
+            self.scrim = nil
+            // It lets go of the clicks at once and fades on its own.
+            scrim.passes = true
+            Glide.alpha(scrim, to: 0) { scrim.removeFromSuperview() }
+        }
     }
 
     // MARK: - NSTableView

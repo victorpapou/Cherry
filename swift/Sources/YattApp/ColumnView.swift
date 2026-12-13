@@ -2289,11 +2289,22 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let radius: CGFloat = 4
         guard centerY - startY > radius else { return nil }
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: parentX, y: startY))
-        switch TreeStyle.current {
+        let style = TreeStyle.current
+        if style == .dots {
+            // Stroked with the tree's width, the two rings make one 4 pt dot.
+            for size: CGFloat in [3, 1] {
+                path.addEllipse(in: CGRect(x: parentX - size / 2, y: centerY - size / 2, width: size, height: size))
+            }
+            return path
+        }
+        // A corner alone keeps only a short way down from above it.
+        path.move(to: CGPoint(x: parentX, y: style == .elbows ? max(startY, centerY - 10) : startY))
+        switch style {
+        case .dots:
+            break
         case .lines:
             path.addLine(to: CGPoint(x: parentX, y: centerY))
-        case .corner where last:
+        case .corner where last, .elbows:
             path.addLine(to: CGPoint(x: parentX, y: centerY - radius))
             path.addArc(
                 tangent1End: CGPoint(x: parentX, y: centerY),

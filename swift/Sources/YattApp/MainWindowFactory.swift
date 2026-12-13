@@ -102,7 +102,7 @@ final class MainWindowFactory {
         /// dialogs' API. One sheet at a time.
         func showHelp() {
             guard window.sheets.isEmpty else { return }
-            window.beginSheet(HelpSheetController().makeSheetWindow()) { _ in }
+            HelpSheetController().present(over: window)
         }
 
         // MARK: - Persistence

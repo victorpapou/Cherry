@@ -155,7 +155,7 @@ final class HelpSheetTests: XCTestCase {
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 620),
             styleMask: [.titled], backing: .buffered, defer: false
         )
-        parent.beginSheet(controller.makeSheetWindow()) { _ in }
+        controller.present(over: parent)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let table = try XCTUnwrap(
             controller.view.subviews.compactMap {
@@ -222,10 +222,13 @@ final class HelpSheetTests: XCTestCase {
         parent.setIsVisible(false)
 
         let controller = HelpSheetController()
-        parent.beginSheet(controller.makeSheetWindow()) { _ in }
-        XCTAssertEqual(parent.sheets.count, 1)
+        controller.present(over: parent)
+        XCTAssertEqual(parent.childWindows?.count, 1)
+        // A second call shows nothing more.
+        HelpSheetController().present(over: parent)
+        XCTAssertEqual(parent.childWindows?.count, 1)
 
-        let sheet = try XCTUnwrap(parent.sheets.first)
+        let sheet = try XCTUnwrap(parent.childWindows?.first)
         // The native list: two columns, as many rows as the real menus
         // (tests run without an installed menu: the editor's entries).
         let table = try XCTUnwrap(
@@ -257,6 +260,6 @@ final class HelpSheetTests: XCTestCase {
         done.performClick(nil)
         // The dismissal's completion runs on the loop.
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        XCTAssertTrue(parent.sheets.isEmpty)
+        XCTAssertTrue(parent.childWindows?.isEmpty ?? true)
     }
 }

@@ -10,7 +10,7 @@ import YattFFIBindings
 /// How subtasks are tied to their parent (owner 2026-12-13: two to live
 /// with and choose from).
 enum TreeStyle: String, CaseIterable {
-    case corner, lines
+    case corner, lines, dots, elbows
 
     static let key = "yatt.treeStyle"
     static var current: TreeStyle {
@@ -21,7 +21,113 @@ enum TreeStyle: String, CaseIterable {
         switch self {
         case .corner: "Уголок на последней"
         case .lines: "Только полосы"
+        case .dots: "Точки"
+        case .elbows: "Только уголки"
         }
+    }
+}
+
+private final class TreeCard: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.04).setFill()
+        TaskImages.continuous(bounds, 14).fill()
+    }
+}
+
+/// One choice: a tiny task list drawn with its lines, the name under it, and
+/// the accent ring around the one in use.
+final class TreeTile: NSButton {
+    let style: TreeStyle
+    var chosen = false {
+        didSet {
+            needsDisplay = true
+            setAccessibilityValue(chosen)
+        }
+    }
+
+    init(_ style: TreeStyle) {
+        self.style = style
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        setAccessibilityRole(.radioButton)
+        setAccessibilityLabel(style.title)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 128).isActive = true
+        heightAnchor.constraint(equalToConstant: 128).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    override func drawFocusRingMask() {
+        TaskImages.continuous(picture, 12).fill()
+    }
+
+    override var focusRingMaskBounds: NSRect { picture }
+
+    /// Opaque: the pieces of a line overlap.
+    private static let lineInk = NSColor(name: nil) {
+        NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.42 : 0.74, alpha: 1)
+    }
+
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 100) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        TaskImages.continuous(picture, 12).fill()
+        let ring = chosen ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.1)
+        ring.setStroke()
+        let edge = TaskImages.continuous(chosen ? picture.insetBy(dx: -2, dy: -2) : picture.insetBy(dx: 0.5, dy: 0.5), chosen ? 14 : 12)
+        edge.lineWidth = chosen ? 3 : 1
+        edge.stroke()
+
+        // A task, two under it with one more under the first.
+        let depths = [0, 1, 2, 1]
+        let widths: [CGFloat] = [54, 42, 30, 36]
+        func boxFrame(_ row: Int) -> NSRect {
+            NSRect(x: picture.minX + 14 + CGFloat(depths[row]) * 18, y: picture.minY + 14 + CGFloat(row) * 21, width: 10, height: 10)
+        }
+        for (row, depth) in depths.enumerated() {
+            let box = boxFrame(row)
+            NSColor.tertiaryLabelColor.setStroke()
+            TaskImages.continuous(box.insetBy(dx: 0.5, dy: 0.5), 3).stroke()
+            NSColor.labelColor.withAlphaComponent(0.14).setFill()
+            NSBezierPath(roundedRect: NSRect(x: box.maxX + 6, y: box.midY - 2.5, width: widths[row], height: 5), xRadius: 2.5, yRadius: 2.5).fill()
+            guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }) else { continue }
+            let x = box.minX - 13
+            let y = box.midY
+            let top = boxFrame(parent).maxY + 2
+            let last = !depths[(row + 1)...].prefix { $0 >= depth }.contains(depth)
+            let line = NSBezierPath()
+            line.lineWidth = 1
+            line.lineCapStyle = .round
+            Self.lineInk.setStroke()
+            if style == .dots {
+                Self.lineInk.setFill()
+                NSBezierPath(ovalIn: NSRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)).fill()
+                continue
+            }
+            line.move(to: NSPoint(x: x, y: style == .elbows ? y - 7 : top))
+            if style == .lines {
+                line.line(to: NSPoint(x: x, y: y))
+            } else if style == .elbows || last {
+                line.line(to: NSPoint(x: x, y: y - 3))
+                line.curve(to: NSPoint(x: x + 3, y: y), controlPoint1: NSPoint(x: x, y: y - 1), controlPoint2: NSPoint(x: x + 1, y: y))
+                line.line(to: NSPoint(x: box.minX - 3, y: y))
+            } else {
+                line.line(to: NSPoint(x: x, y: y))
+                line.line(to: NSPoint(x: box.minX - 3, y: y))
+            }
+            line.stroke()
+        }
+
+        let name = NSAttributedString(string: style.title, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
+            .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
+        ])
+        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 8))
     }
 }
 
@@ -47,7 +153,7 @@ final class SettingsWindow {
     private let autoBreakSwitch = NSSwitch()
     private let autoWorkSwitch = NSSwitch()
     private let columnPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let treePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let treeTiles = TreeStyle.allCases.map { TreeTile($0) }
 
     private var current = TimerSettings(
         workSecs: 25 * 60,
@@ -69,7 +175,7 @@ final class SettingsWindow {
         tab.label = "Помидор"
         tab.image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Помидор")
         tabViewController.addTabViewItem(tab)
-        let look = NSTabViewItem(viewController: makeTab([("Линии подзадач", treePopup)]))
+        let look = NSTabViewItem(viewController: makeLookTab())
         look.label = "Вид"
         look.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Вид")
         tabViewController.addTabViewItem(look)
@@ -95,9 +201,10 @@ final class SettingsWindow {
         autoWorkSwitch.action = #selector(settingsChanged)
         columnPopup.target = self
         columnPopup.action = #selector(columnChanged)
-        treePopup.addItems(withTitles: TreeStyle.allCases.map(\.title))
-        treePopup.target = self
-        treePopup.action = #selector(treeChanged)
+        for tile in treeTiles {
+            tile.target = self
+            tile.action = #selector(treeChanged)
+        }
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
@@ -133,7 +240,7 @@ final class SettingsWindow {
         }
         columnPopup.selectItem(at: ColumnId.all.firstIndex(of: workingColumn) ?? 0)
 
-        treePopup.selectItem(at: TreeStyle.allCases.firstIndex(of: .current) ?? 0)
+        markTiles()
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -162,7 +269,7 @@ final class SettingsWindow {
         column.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
         for (title, control) in rows {
             let label = NSTextField(labelWithString: title)
-            label.widthAnchor.constraint(equalToConstant: 190).isActive = true
+            label.widthAnchor.constraint(equalToConstant: 210).isActive = true
             let row = NSStackView(views: [label, control])
             row.orientation = .horizontal
             row.alignment = .centerY
@@ -182,7 +289,46 @@ final class SettingsWindow {
         ])
         let viewController = NSViewController()
         viewController.view = container
+        // Each tab is as tall as what it holds.
+        viewController.preferredContentSize = container.fittingSize
         return viewController
+    }
+
+    /// A grouped card with a picture of every kind of line, as Radian and
+    /// Rex show their choices (owner 2026-12-13).
+    private func makeLookTab() -> NSViewController {
+        let heading = NSTextField(labelWithString: "Линии подзадач")
+        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        let tiles = NSStackView(views: treeTiles)
+        tiles.orientation = .horizontal
+        tiles.spacing = 10
+        let card = TreeCard()
+        card.addSubview(tiles)
+        let container = NSView()
+        container.addSubview(heading)
+        container.addSubview(card)
+        for view in [heading, card, tiles] { view.translatesAutoresizingMaskIntoConstraints = false }
+        NSLayoutConstraint.activate([
+            heading.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
+            heading.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            card.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+            card.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
+            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
+            card.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -20),
+            tiles.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            tiles.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
+            tiles.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            tiles.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+        ])
+        let viewController = NSViewController()
+        viewController.view = container
+        // Each tab is as tall as what it holds.
+        viewController.preferredContentSize = container.fittingSize
+        return viewController
+    }
+
+    private func markTiles() {
+        for tile in treeTiles { tile.chosen = tile.style == .current }
     }
 
     /// A pop-up of minutes: the usual lengths plus the current one if
@@ -233,9 +379,9 @@ final class SettingsWindow {
         onWorkingColumn?(ColumnId.all[index])
     }
 
-    @objc private func treeChanged() {
-        let style = TreeStyle.allCases[max(treePopup.indexOfSelectedItem, 0)]
-        UserDefaults.standard.set(style.rawValue, forKey: TreeStyle.key)
+    @objc private func treeChanged(_ sender: TreeTile) {
+        UserDefaults.standard.set(sender.style.rawValue, forKey: TreeStyle.key)
+        markTiles()
         // The boards on screen take it at once.
         func redraw(_ view: NSView) {
             view.needsDisplay = true
