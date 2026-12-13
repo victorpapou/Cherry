@@ -61,7 +61,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 132, height: 92)
+    static let size = NSSize(width: 132, height: 98)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -82,7 +82,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 66) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 72) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -99,7 +99,7 @@ final class TreeTile: NSButton {
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 11).addClip()
         drawList()
         // The list goes on below: it fades into the plate.
-        let fade = NSRect(x: picture.minX, y: picture.maxY - 16, width: picture.width, height: 16)
+        let fade = NSRect(x: picture.minX, y: picture.maxY - 20, width: picture.width, height: 20)
         NSGradient(colors: [
             NSColor.controlBackgroundColor.withAlphaComponent(0), NSColor.controlBackgroundColor,
         ])?.draw(in: fade, angle: 90)
@@ -122,17 +122,19 @@ final class TreeTile: NSButton {
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1, 0, 1]
-        let widths: [CGFloat] = [58, 44, 33, 40, 50, 36]
-        let side: CGFloat = 10
+        let side: CGFloat = 9
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 14.5 / k
+        let pitch = 13 / k
         context.saveGState()
         defer { context.restoreGState() }
-        // Centred: two steps in, a box, a gap and the longest word.
-        let width = (step * 2 + box) * k + 7 + widths[2]
-        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 13)
+        // The first box sits in the plate's corner, concentric with it: the
+        // plate's 12 less the box's own corner.
+        let inset = (12 - Layout.checkboxRadius * k).rounded()
+        context.translateBy(x: picture.minX + inset, y: picture.minY + inset)
+        // Every word ends on one line, as far in from the right.
+        let right = (picture.width - 2 * inset) / k
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
@@ -147,13 +149,21 @@ final class TreeTile: NSButton {
         }
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
-            NSColor.tertiaryLabelColor.setStroke()
-            let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
-            border.lineWidth = 1.5 / k
-            border.stroke()
-            NSColor.labelColor.withAlphaComponent(0.14).setFill()
-            let bar = NSRect(x: frame.maxX + 7 / k, y: centre(row) - 3.5 / k, width: widths[row] / k, height: 7 / k)
-            NSBezierPath(roundedRect: bar, xRadius: 3.5 / k, yRadius: 3.5 / k).fill()
+            // The chosen picture shows its subtasks done.
+            if chosen, depth > 0, row < 3 {
+                NSColor.controlAccentColor.setFill()
+                TaskImages.continuous(frame, Layout.checkboxRadius).fill()
+                CheckboxView.drawTick(in: frame, flipped: true)
+            } else {
+                NSColor.tertiaryLabelColor.setStroke()
+                let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
+                border.lineWidth = 1.5 / k
+                border.stroke()
+            }
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            let start = frame.maxX + 6 / k
+            let bar = NSRect(x: start, y: centre(row) - 3 / k, width: right - start, height: 6 / k)
+            NSBezierPath(roundedRect: bar, xRadius: 3 / k, yRadius: 3 / k).fill()
             guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
                   let path = ColumnTextView.treePath(
                       style,
