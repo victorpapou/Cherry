@@ -489,7 +489,7 @@ final class BoardView: NSView {
         // The board runs under the pane: only what the pane leaves counts.
         // Traffic lights (92), help and the gaps (84), and the search as
         // wide as it now is.
-        tabScroller.room = safeAreaRect.width - 168 - searchWidth
+        tabScroller.room = safeAreaRect.width - 144 - searchWidth
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 
