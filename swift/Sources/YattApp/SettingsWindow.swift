@@ -383,7 +383,7 @@ private struct PageIcon: View {
 /// Radian's rows and cards (owner 2026-12-13: one to one), under square
 /// tabs, an icon over its name.
 private enum Radian {
-    static let row: CGFloat = 46
+    static let row: CGFloat = 40
     /// A row is 12 in from the card, its labels 4 more (owner 2026-12-13).
     static let inset: CGFloat = 12
     static let labelInset: CGFloat = 4
@@ -520,11 +520,26 @@ private struct BlockingSettings: View {
     }
 }
 
+extension View {
+    /// Every island of the settings: its wash, its clip, its hairline.
+    fileprivate func island() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
+        return background(Radian.card, in: shape)
+            // Rows coming and going stay within the island.
+            .clipShape(shape)
+            // The hairline lies just outside the fill, round the same centre.
+            .overlay(
+                RoundedRectangle(cornerRadius: Radian.radius + 1, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                    .padding(-1)
+            )
+    }
+}
+
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
                 ForEach(rows) { row in
@@ -535,15 +550,7 @@ private struct Card<Content: View>: View {
                 }
             }
         }
-        .background(Radian.card, in: shape)
-        // Rows coming and going stay within the island.
-        .clipShape(shape)
-        // The hairline lies just outside the fill, round the same centre.
-        .overlay(
-            RoundedRectangle(cornerRadius: Radian.radius + 1, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                .padding(-1)
-        )
+        .island()
     }
 }
 
@@ -780,12 +787,7 @@ private struct SettingsView: View {
             Titled("Спейсы") {
                 SwipeDemo(on: swipeSpaces)
                     .frame(height: 120)
-                    .background(Radian.card)
-                    .clipShape(RoundedRectangle(cornerRadius: Radian.radius, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                    }
+                    .island()
                     .opacity(swipeSpaces ? 1 : 0.4)
                 Card { toggle("Листать спейсы свайпом за край", $swipeSpaces) }
             }

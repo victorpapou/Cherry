@@ -270,10 +270,28 @@ final class SwipeFace: NSView {
         // White on the colour; off it, where white would be lost, as text.
         icon(.labelColor, at: middle)
         context.saveGState()
-        context.addPath(ring)
-        context.clip()
+        // The change from one to the other is blurred, not cut.
+        if let soft = Self.soft(ring, in: bounds) { context.clip(to: bounds, mask: soft) }
         icon(.white, at: middle)
         context.restoreGState()
+    }
+
+    /// `path` as a blurred mask: white where covered.
+    private static func soft(_ path: CGPath, in rect: CGRect) -> CGImage? {
+        let scale: CGFloat = 2, away: CGFloat = 1000
+        guard let context = CGContext(
+            data: nil, width: Int(rect.width * scale), height: Int(rect.height * scale), bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        // The shape stands out of sight and only its blurred shadow lands.
+        context.setShadow(offset: CGSize(width: away * scale, height: 0), blur: 5 * scale,
+                          color: CGColor(gray: 1, alpha: 1))
+        context.translateBy(x: -away, y: 0)
+        context.addPath(path)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fillPath()
+        return context.makeImage()
     }
 
     /// Set as a button sets its sign: the symbol's own frame for alignment
