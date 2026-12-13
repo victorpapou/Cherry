@@ -2,27 +2,29 @@ import AppKit
 import QuartzCore
 
 /// A new note's plate arrives as a sheet of paper on the wind (owner
-/// 2026-12-14): it sails in from above, swinging from side to side like a
-/// falling leaf, bending as it goes, and lies down flat. The sheet is cut into
-/// strips so it can bend; each frame is laid out ahead.
+/// 2026-12-14): it flies in from the words' side, goes round a loop, bending as
+/// it goes, and lies down flat. A note taken away is dropped. The sheet is cut
+/// into strips so it can bend; each frame is laid out ahead.
 final class NoteLanding: NSView {
     static let strips = 7
-    static let duration: CFTimeInterval = 1.1
-    private static let reach: CGFloat = 90
+    static let duration: CFTimeInterval = 1.0
+    private static let reach: CGFloat = 170
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// Where strip `index` of a sheet `size` big is at `t` of the flight
     /// (y up, about the spot it lands on).
     static func pose(_ index: Int, t: CGFloat, size: CGSize) -> CATransform3D {
-        // Fast at first, braking hard: the air holds the sheet before it lies.
-        let away = pow(1 - t, 2.2)
-        let swing = sin(t * .pi * 3.2)
-        let glide = cos(t * .pi * 3.2)
+        // Braking all the way: the air holds the sheet before it lies.
+        let along = 1 - pow(1 - t, 2)
+        let away = 1 - along
+        // The loop, in the middle of the way.
+        let turn = min(max((along - 0.2) / 0.65, 0), 1)
+        let angle = 2 * .pi * turn * turn * (3 - 2 * turn)
         // A wave running along the sheet, dying out as it settles.
         func bend(_ i: Int) -> CGFloat {
             let s = (CGFloat(i) + 0.5) / CGFloat(strips)
-            return 1.3 * pow(1 - t, 1.4) * sin(s * .pi * 1.6 - t * .pi * 5)
+            return 1.1 * pow(1 - t, 1.3) * sin(s * .pi * 1.6 - t * .pi * 5)
         }
         let width = size.width / CGFloat(strips)
         var x: CGFloat = 0, z: CGFloat = 0, mine = (x: CGFloat(0), z: CGFloat(0))
@@ -34,19 +36,50 @@ final class NoteLanding: NSView {
         }
         var m = CATransform3DMakeRotation(-bend(index), 0, 1, 0)
         m = CATransform3DConcat(m, CATransform3DMakeTranslation(mine.x - x / 2, 0, mine.z - z / 2))
-        let grow = 1 + 0.45 * away
+        let grow = 1 + 0.3 * away
         m = CATransform3DConcat(m, CATransform3DMakeScale(grow, grow, grow))
-        // It lies over on its side of the swing, nose down, and turns.
-        m = CATransform3DConcat(m, CATransform3DMakeRotation(1.15 * away * abs(glide) + 0.5 * away, 1, 0, 0))
-        m = CATransform3DConcat(m, CATransform3DMakeRotation(-0.75 * glide * pow(1 - t, 1.3), 0, 0, 1))
+        m = CATransform3DConcat(m, CATransform3DMakeRotation(0.9 * away, 1, 0, 0))
+        // Its nose follows the loop: one whole turn over.
+        m = CATransform3DConcat(m, CATransform3DMakeRotation(angle, 0, 0, 1))
         var lens = CATransform3DIdentity
         lens.m34 = -1 / 180
         m = CATransform3DConcat(m, lens)
-        // Each swing lifts it a little at its far end.
-        let lift = 9 * abs(swing) * (1 - t) * (1 - t)
+        let radius: CGFloat = 24
         return CATransform3DConcat(m, CATransform3DMakeTranslation(
-            54 * away + 24 * swing * (1 - t) * (1 - t), 46 * away + lift, 0
+            -130 * away + radius * sin(angle), radius * (1 - cos(angle)) - 8 * sin(.pi * along), 0
         ))
+    }
+
+    /// Lets `sheet` go from `target`: it tumbles down and fades.
+    static func drop(_ sheet: CGImage, from target: NSRect, in host: NSView) {
+        let view = NoteLanding(frame: target.insetBy(dx: -reach, dy: -reach))
+        view.wantsLayer = true
+        host.addSubview(view)
+        let paper = CALayer()
+        paper.bounds = CGRect(origin: .zero, size: target.size)
+        paper.position = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        paper.contents = sheet
+        paper.opacity = 0
+        view.layer?.addSublayer(paper)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { view.removeFromSuperview() } }
+        let times = (0...30).map { CGFloat($0) / 30 }
+        let fall = CAKeyframeAnimation(keyPath: "transform")
+        // A little toss up, then down, tipping over.
+        fall.values = times.map { t in
+            var m = CATransform3DMakeRotation(-2.2 * t, 0, 0, 1)
+            m = CATransform3DConcat(m, CATransform3DMakeRotation(1.6 * t, 1, 0, 0))
+            return NSValue(caTransform3D: CATransform3DConcat(
+                m, CATransform3DMakeTranslation(22 * t, 36 * t - 130 * t * t, 0)
+            ))
+        }
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = times.map { Float(1 - pow($0, 3)) }
+        let both = CAAnimationGroup()
+        both.animations = [fall, fade]
+        both.duration = 0.6
+        paper.add(both, forKey: "drop")
+        CATransaction.commit()
     }
 
     /// Flies `sheet` onto `target` (in `host`'s coordinates).
@@ -74,20 +107,6 @@ final class NoteLanding: NSView {
                 view.removeFromSuperview()
             }
         }
-        // The shadow closes in under the sheet as it comes down.
-        let shadow = CALayer()
-        shadow.bounds = CGRect(origin: .zero, size: size)
-        shadow.position = centre
-        shadow.shadowPath = CGPath(roundedRect: shadow.bounds, cornerWidth: 4.5, cornerHeight: 4.5, transform: nil)
-        shadow.shadowOpacity = 1
-        shadow.shadowOffset = .zero
-        ground.addSublayer(shadow)
-        animate(shadow, "shadowOpacity", times.map { Float(0.28 * min(1, (1 - $0) * 2.5) * min(1, $0 * 4)) })
-        animate(shadow, "shadowRadius", times.map { 1 + 9 * pow(1 - $0, 2) })
-        animate(shadow, "position", times.map {
-            let away = pow(1 - $0, 2.2)
-            return NSValue(point: NSPoint(x: centre.x + 40 * away, y: centre.y + 14 * away - 2 * (1 - $0)))
-        })
         for index in 0..<strips {
             let strip = CALayer()
             // A hair over one strip's width, so no seams show.

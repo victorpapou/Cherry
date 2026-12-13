@@ -713,7 +713,7 @@ private final class BandWatch: NSResponder {
 }
 
 /// A tab's plate, name and «⋯»; under the mouse the name melts into the dots.
-private final class TabFace: NSView {
+final class TabFace: NSView {
     var onMore: (() -> Void)?
     private let badge = BadgeView()
     private let label = NSTextField(labelWithString: "")
@@ -929,23 +929,32 @@ private final class TabFace: NSView {
         thought.forEach { $0.removeFromSuperlayer() }
         thought = []
         layer?.mask = nil
+        // The dots take the sign's place in the badge: nothing moves.
+        badge.subviews.forEach { $0.isHidden = on }
         guard on else { return }
         wantsLayer = true
         layoutSubtreeIfNeeded()
-        var ink = CGColor(gray: 0.5, alpha: 1)
-        effectiveAppearance.performAsCurrentDrawingAppearance { ink = Palette.textSecondary.cgColor }
+        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         for n in 0..<3 {
             let dot = CALayer()
-            dot.frame = CGRect(x: bounds.width - 18 + CGFloat(n) * 4.5, y: bounds.midY - 1.5, width: 3, height: 3)
+            dot.frame = CGRect(x: badge.frame.midX - 6.5 + CGFloat(n) * 5, y: badge.frame.midY - 1.5, width: 3, height: 3)
             dot.cornerRadius = 1.5
-            dot.backgroundColor = ink
-            let hop = CAKeyframeAnimation(keyPath: "opacity")
-            hop.values = [0.25, 1, 0.25, 0.25]
-            hop.keyTimes = [0, 0.25, 0.5, 1]
-            hop.duration = 1.1
-            hop.repeatCount = .infinity
-            hop.beginTime = CACurrentMediaTime() + Double(n) * 0.18
-            dot.add(hop, forKey: "hop")
+            dot.backgroundColor = NSColor.white.cgColor
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0.45, 1, 0.45, 0.45]
+            let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+            hop.values = calm ? [0, 0, 0, 0] : [0, 3, 0, 0]
+            let both = CAAnimationGroup()
+            both.animations = [fade, hop]
+            for animation in [fade, hop] {
+                animation.keyTimes = [0, 0.2, 0.4, 1]
+                animation.duration = 1.1
+                animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
+            }
+            both.duration = 1.1
+            both.repeatCount = .infinity
+            both.beginTime = CACurrentMediaTime() + Double(n) * 0.16
+            dot.add(both, forKey: "hop")
             layer?.addSublayer(dot)
             thought.append(dot)
         }
@@ -956,7 +965,7 @@ private final class TabFace: NSView {
         gleam.endPoint = CGPoint(x: 1, y: 0.5)
         let solid = NSColor.black.cgColor, thin = NSColor.black.withAlphaComponent(0.35).cgColor
         gleam.colors = [solid, solid, thin, solid, solid]
-        let from = Double(label.frame.minX / bounds.width), to = Double(min(label.frame.maxX / bounds.width, 0.86))
+        let from = Double(label.frame.minX / bounds.width), to = Double(min(label.frame.maxX / bounds.width, 0.9))
         func stops(_ at: Double) -> [NSNumber] { [0, at - 0.1, at, at + 0.1, 1].map { NSNumber(value: $0) } }
         gleam.locations = stops(from + 0.1)
         let run = CABasicAnimation(keyPath: "locations")

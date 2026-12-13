@@ -926,6 +926,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var hiddenBranches: [String: CGFloat] = [:]
     var drawnBranches: [String: CGFloat] = [:]
     func redrawDecorations() { overlay?.needsDisplay = true }
+    @objc private func agentMoved() { overlay?.needsDisplay = true }
 
     var hidesTree = false {
         didSet { needsDisplay = true }
@@ -1169,6 +1170,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         overlay.owner = self
         overlay.autoresizingMask = [.width, .height]
         self.overlay = overlay
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(agentMoved), name: AgentPresence.changed, object: nil
+        )
         addSubview(overlay)
     }
 
@@ -2632,6 +2636,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func land(_ newRows: [TaskRow]) {
         let bare = Set(rows.filter { !$0.hasNote }.map(\.taskId))
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        // A note emptied: its plate is dropped from where it was.
+        let kept = Set(newRows.filter { !$0.hasNote }.map(\.taskId))
+        for (index, row) in rows.enumerated() where row.hasNote && kept.contains(row.taskId) {
+            if let overlay, let rect = noteBadge(index), let sheet = noteSheet(index, rect) {
+                NoteLanding.drop(sheet, from: rect, in: overlay)
+            }
+        }
         let fresh = newRows.filter { $0.hasNote && bare.contains($0.taskId) }.map(\.taskId)
         guard !fresh.isEmpty else { return }
         noteFlying.formUnion(fresh)
@@ -2682,9 +2693,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The badge of a task that has a note: a small page right after the last
     /// word of its title.
     func noteBadge(_ index: Int) -> NSRect? {
+        guard rows.indices.contains(index), rows[index].hasNote, !isTitleRow(index), let end = lineEnd(index)
+        else { return nil }
+        return NSRect(x: min(end.x + 6, bounds.width - Self.badgeSize.width - 4), y: end.y - Self.badgeSize.height / 2,
+                      width: Self.badgeSize.width, height: Self.badgeSize.height)
+    }
+
+    /// Where a row's words end: x past the last one, y its line's middle.
+    private func lineEnd(_ index: Int) -> NSPoint? {
         let paragraph = index + firstRowParagraph
-        guard rows.indices.contains(index), rows[index].hasNote, !isTitleRow(index),
-              paragraph < paragraphStarts.count,
+        guard paragraph < paragraphStarts.count,
               let layoutManager = textLayoutManager,
               let content = layoutManager.textContentManager,
               let location = content.location(
@@ -2693,10 +2711,20 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
               let fragment = layoutManager.textLayoutFragment(for: location),
               let line = fragment.textLineFragments.last(where: { $0.characterRange.length > 0 })
         else { return nil }
-        let x = textContainerOrigin.x + fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX + 6
-        let y = textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.midY
-        return NSRect(x: min(x, bounds.width - Self.badgeSize.width - 4), y: y - Self.badgeSize.height / 2,
-                      width: Self.badgeSize.width, height: Self.badgeSize.height)
+        return NSPoint(
+            x: textContainerOrigin.x + fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX,
+            y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.midY
+        )
+    }
+
+    /// The agent's sign after the words of a task it is at.
+    private func drawAgentMark(_ index: Int) {
+        guard AgentPresence.shows(rows[index].taskId), !isTitleRow(index), let at = lineEnd(index) else { return }
+        let x = at.x + 6 + (rows[index].hasNote ? Self.badgeSize.width + 5 : 0)
+        AgentPresence.icon.draw(
+            in: NSRect(x: min(x, bounds.width - 18), y: at.y - 7.5, width: 15, height: 15),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
     }
 
     /// The space swatch's shape, a touch smaller, with a text mark in it.
@@ -2843,7 +2871,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         } else {
             drawCheckbox(rect, frame: frame, in: context)
         }
-        if rowIndex >= 0 { drawNoteBadge(rowIndex) }
+        if rowIndex >= 0 {
+            drawNoteBadge(rowIndex)
+            drawAgentMark(rowIndex)
+        }
         if rowIndex >= 0, isTitleRow(rowIndex), rows.count > 1 {
             drawSubtasksHeader(
                 top: origin.y + max(textHeight + (props == nil ? 0 : Self.propsHeight), lineHeight(rowIndex)) + Layout.rowSpacing,
@@ -3251,7 +3282,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard picksRows, let layoutManager = textLayoutManager,
               let content = layoutManager.textContentManager
         else { return [] }
-        return rows.indices.compactMap { index in
+        let plates: [NSRect] = rows.indices.compactMap { index in
             let paragraph = index + firstRowParagraph
             guard isPicked(index), paragraph < paragraphStarts.count,
                   let location = content.location(
@@ -3261,13 +3292,22 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             else { return nil }
             // The same plate ⌥ hover shows (owner 2026-12-13).
             if !isPage { return rowArea(index) }
-            let x = max(textContainerOrigin.x + checkboxLead - 6, 0)
+            clipsToBounds = false
+            let x = textContainerOrigin.x + checkboxLead - 10
             let images = TaskImages.blockHeight(rows[index].images)
             return NSRect(
                 x: x, y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY - 4,
-                width: bounds.width - x - (isPage ? 0 : 8),
+                width: bounds.width - x + 10,
                 height: fragment.textHeight + images + 8
             )
+        }
+        guard isPage else { return plates }
+        return plates.reduce(into: []) { merged, plate in
+            if let last = merged.last, plate.minY <= last.maxY + 1 {
+                merged[merged.count - 1] = last.union(plate)
+            } else {
+                merged.append(plate)
+            }
         }
     }
 

@@ -541,15 +541,17 @@ extension View {
 /// The button in a row, as Radian's «Check Now».
 private struct Plate: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        // Concentric with the island: 7 above, below and beside.
+        let shape = RoundedRectangle(cornerRadius: Radian.radius - 7, style: .continuous)
         return configuration.label
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
-            .frame(height: 25)
+            .frame(height: Radian.row - 14)
             .background(Color.primary.opacity(configuration.isPressed ? 0.13 : 0.07), in: shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(0.07)))
             .contentShape(shape)
+            .padding(.trailing, 7 - Radian.inset)
     }
 }
 

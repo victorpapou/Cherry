@@ -65,7 +65,6 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         pane.onEscape = { [weak window] in window?.performClose(nil) }
         windows[taskId] = (window, pane)
         if let yellow = window.standardWindowButton(.miniaturizeButton) {
-            pane.iconMiddle = yellow.convert(yellow.bounds, to: nil).midX
         }
         window.layoutIfNeeded()
         pane.show(taskId: taskId, column: column, store: store)

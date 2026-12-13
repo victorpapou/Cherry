@@ -22,6 +22,7 @@ enum AgentProtocol {
         var answer: [String: Any] = ["jsonrpc": "2.0", "id": id]
         switch message["method"] as? String {
         case "initialize":
+            if let name = (params["clientInfo"] as? [String: Any])?["name"] as? String { AgentPresence.met(name) }
             answer["result"] = [
                 "protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                 "capabilities": ["tools": [String: Any]()],

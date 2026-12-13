@@ -75,6 +75,7 @@ struct AgentTools {
             let before = Set(store.core.snapshot(column: column.id).map(\.taskId))
             try store.dispatch([.create(column: column.id, after: nil, parent: parent?.row.id, title: title)])
             let made = store.core.snapshot(column: column.id).first { !before.contains($0.taskId) }
+            made.map { AgentPresence.touch($0.taskId) }
             return json(["id": made?.taskId ?? ""])
         case "set_done":
             let found = try task(try text("id"))
@@ -129,6 +130,12 @@ struct AgentTools {
 
     /// A task by the id that stays with it from column to column.
     private func task(_ id: String) throws -> Found {
+        let found = try find(id)
+        AgentPresence.touch(found.row.taskId)
+        return found
+    }
+
+    private func find(_ id: String) throws -> Found {
         guard let found = rows().first(where: { $0.row.taskId == id }) else {
             throw AgentProtocol.Failure("Нет задачи с id \(id)")
         }
