@@ -685,14 +685,11 @@ private final class BadgeView: NSView {
         let top = isFlipped ? bounds.minY : bounds.maxY
         let bottom = isFlipped ? bounds.maxY : bounds.minY
         // 1. The ring: Rex's 14 on its 22 sidebar.
+        // On white there is no grey hairline round the bezel (owner
+        // 2026-12-13).
         context.addPath(round(0))
-        context.setFillColor(CGColor(gray: 0, alpha: paper ? 0.18 : 0.24))
+        context.setFillColor(CGColor(gray: paper ? 1 : 0, alpha: paper ? 1 : 0.24))
         context.fillPath()
-        if paper {
-            context.addPath(round(0.5))
-            context.setFillColor(CGColor(gray: 1, alpha: 1))
-            context.fillPath()
-        }
         let lip: CGFloat = paper ? 1.5 : 0.5
         context.saveGState()
         context.addPath(round(lip))
@@ -714,17 +711,16 @@ private final class BadgeView: NSView {
         context.drawRadialGradient(glow, startCenter: .zero, startRadius: 0, endCenter: .zero,
                                    endRadius: bounds.height / 2, options: [])
         context.restoreGState()
-        // 4. A light along the top edge only: a rim all round read as a second
-        // outline (owner 2026-12-13).
+        // 4. The rim: white 27 % along the top, 11 % at the sides, 8 % below.
         let rim = round(lip + 0.75).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
         context.addPath(rim)
         context.clip()
         // On a colour a plain white film is lost: it is laid over (overlay),
         // so it stays the colour's own.
-        var strengths: [CGFloat] = dark ? [0.27, 0, 0] : [0.04, 0.08, 0.12]
+        var strengths: [CGFloat] = dark ? [0.27, 0.11, 0.08] : [0.04, 0.08, 0.12]
         if tint != nil, dark {
             context.setBlendMode(.overlay)
-            strengths = [0.55, 0, 0]
+            strengths = [0.55, 0.35, 0.25]
         }
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,

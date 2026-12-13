@@ -12,7 +12,6 @@ public enum Palette {
     public static let dividerStrong = NSColor.separatorColor
     public static let textPrimary = NSColor.labelColor
     /// Sketch «Картинка»: the thin dark line just outside the image (#121212).
-    public static let imageHair = NSColor(srgbRed: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255, alpha: 1)
     /// The light rim inside the image edge: the space plate's rim at its mean,
     /// (27 + 11 + 8) / 3 % of white (owner 2026-12-13).
     public static let imageRim = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.15)
@@ -177,8 +176,7 @@ public enum Layout {
     /// Sketch «Картинка» (2026-12-12): three borders, bottom to top — 2 pt
     /// Outside (3 since 2026-12-12) in the window fill (#1e1e1e), 0.5 pt Outside #121212, 1 pt
     /// Inside white 25% (#ffffff40); all Normal blend.
-    public static let imageBorderWidth: CGFloat = 3
-    public static let imageHairWidth: CGFloat = 0.5
+    public static let imageShadowSpread: CGFloat = 2
     public static let imageRimWidth: CGFloat = 0.5
     /// Sketch Image Copy: three and more images as a stack of 82×40, radius 8,
     /// front one straight, the others turned +6° and −5°.

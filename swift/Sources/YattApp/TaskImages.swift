@@ -16,12 +16,6 @@ enum TaskImages {
         paths: [String], at point: CGPoint, background: NSColor, wiggle: Double? = nil,
         shuffle: (from: [String], progress: CGFloat)? = nil, in context: CGContext
     ) {
-        // The outer ring is a cut-out, not a colour: everything is drawn in
-        // a transparency layer and the ring clears the images behind it, so
-        // it shows whatever is under the block (window, selection active or
-        // inactive, light theme). Owner 2026-12-12: «пробуй маски».
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        defer { context.endTransparencyLayer() }
         let items = shuffle.map { moving(from: $0.from, to: paths, progress: $0.progress) } ?? layout(paths)
         for (index, item) in items.enumerated() {
             context.saveGState()
@@ -154,14 +148,12 @@ enum TaskImages {
             rect.fill()
         }
         NSGraphicsContext.restoreGraphicsState()
-        // Sketch «Картинка»: the rings sit Outside the image (it keeps its
-        // whole frame): 2 pt in the window fill, then 0.5 pt #121212 on top,
-        // and a 1 pt rim Inside in white 25%.
+        // Outside the image a soft shadow, no outline (owner 2026-12-13:
+        // 0 0, spread 2, blur 1).
         context.saveGState()
-        context.setBlendMode(.clear)
-        ring(rect, radius: radius, width: Layout.imageBorderWidth, color: .black)
+        context.setShadow(offset: .zero, blur: 1, color: CGColor(gray: 0, alpha: 0.08))
+        ring(rect, radius: radius, width: Layout.imageShadowSpread, color: NSColor.black.withAlphaComponent(0.08))
         context.restoreGState()
-        ring(rect, radius: radius, width: Layout.imageHairWidth, color: Palette.imageHair)
         let rim = continuous(
             rect.insetBy(dx: Layout.imageRimWidth / 2, dy: Layout.imageRimWidth / 2),
             radius - Layout.imageRimWidth / 2
