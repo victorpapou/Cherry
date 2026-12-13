@@ -36,6 +36,10 @@ final class TaskDrag {
         var blocks: [(block: ColumnTextView.Block, view: NSImageView)]
         /// What stands under the last row (the placeholder), moving with it.
         var tail: NSImageView?
+        /// The connectors, redrawn every frame over the pictures.
+        let tree: CAShapeLayer
+        /// Where the text starts in the editor, for the connectors.
+        let textX: CGFloat
         /// Where the task would land (Sketch «Drop preview» 6B3EB133).
         let preview: DragStage
     }
@@ -67,6 +71,7 @@ final class TaskDrag {
     /// The card's left edge, right of its block's: it starts at its level.
     private var shift: CGFloat = 0
     private var origin: (lane: Int, index: Int) = (0, 0)
+    private var trees: Timer?
     private var rowId = ""
     /// The space tabs: a task dropped on one moves to that space.
     var tabs: SpaceTabs?
@@ -130,7 +135,10 @@ final class TaskDrag {
         }
         for (laneColumn, editor) in editors {
             editor.rendersAll = true
-            defer { editor.rendersAll = false }
+            defer {
+                editor.rendersAll = false
+                editor.hidesTree = false
+            }
             let top = editor.blocksTop
             var rows = editor.rowBlocks()
             let bottom = rows.last?.frame.maxY ?? top
@@ -158,6 +166,10 @@ final class TaskDrag {
                 editor.needsDisplay = true
                 rows.removeSubrange(start..<end)
             }
+            // The card keeps its own inner connectors; the rows left behind
+            // are pictured without any.
+            editor.hidesTree = true
+            editor.display()
             var views: [(ColumnTextView.Block, NSImageView)] = []
             for block in rows {
                 guard let image = picture(block.frame, of: editor) else { continue }
@@ -185,8 +197,18 @@ final class TaskDrag {
                 preview.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.03).cgColor
             }
             stage.addSubview(preview)
+            let tree = CAShapeLayer()
+            tree.fillColor = nil
+            tree.lineWidth = Layout.treeLineWidth
+            tree.lineCap = .round
+            tree.zPosition = 1
+            editor.effectiveAppearance.performAsCurrentDrawingAppearance {
+                tree.strokeColor = Palette.opaqueTreeLine().cgColor
+            }
+            stage.layer?.addSublayer(tree)
             lanes.append(Lane(
-                column: laneColumn, editor: editor, stage: stage, blocks: views, tail: tail, preview: preview
+                column: laneColumn, editor: editor, stage: stage, blocks: views, tail: tail,
+                tree: tree, textX: editor.textContainerOrigin.x, preview: preview
             ))
         }
         guard let lifted else { return false }
@@ -215,6 +237,12 @@ final class TaskDrag {
             lane.editor.addSubview(lane.stage)
         }
         root.addSubview(card)
+        drawTrees()
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.drawTrees() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        trees = timer
         Glide.alpha(chrome, to: 1, law: Motion.faster.eased)
         swap(to: 1)
         return true
@@ -304,21 +332,42 @@ final class TaskDrag {
         }
     }
 
-    /// The checkbox turns into the handle (1) and back (0): one shrinks away
-    /// as the other grows out of the same spot.
+    /// The checkbox turns into the handle (1) and back (0) by a fade.
     private func swap(to target: CGFloat) {
         let (box, handle) = (box, handle)
         Glide.value(handle, "swap", from: 1 - target, to: target, law: Motion.fast.eased) { t in
-            for (view, shown) in [(box as NSView, 1 - t), (handle, t)] {
-                view.alphaValue = min(max(shown, 0), 1)
-                guard let layer = view.layer else { continue }
-                let scale = 0.6 + 0.4 * min(max(shown, 0), 1)
-                let dx = view.bounds.width * (0.5 - layer.anchorPoint.x)
-                let dy = view.bounds.height * (0.5 - layer.anchorPoint.y)
-                var shape = CATransform3DMakeTranslation(dx, dy, 0)
-                shape = CATransform3DScale(shape, scale, scale, 1)
-                layer.transform = CATransform3DTranslate(shape, -dx, -dy, 0)
+            box.alphaValue = min(max(1 - t, 0), 1)
+            handle.alphaValue = min(max(t, 0), 1)
+        }
+    }
+
+    // MARK: - Tree
+
+    private func drawTrees() {
+        for (number, lane) in lanes.enumerated() {
+            var rows: [(top: CGFloat, depth: Int)] = lane.blocks.map { ($0.view.frame.minY, $0.block.lastDepth) }
+            // The drop place takes its own branch.
+            if let target, target.lane == number {
+                rows.insert((lane.preview.frame.minY - Self.inset.height, depth), at: target.index)
             }
+            let path = CGMutablePath()
+            for (index, row) in rows.enumerated() where row.depth > 0 {
+                guard let parent = rows[..<index].last(where: { $0.depth == row.depth - 1 }) else { continue }
+                let textTop = Layout.rowSpacing / 2
+                if let branch = lane.editor.treePath(
+                    depth: CGFloat(row.depth),
+                    startY: parent.top + textTop + Typography.taskLineHeight + 2.5,
+                    centerY: row.top + textTop + Typography.taskLineHeight / 2,
+                    originX: lane.textX - 1
+                ) {
+                    path.addPath(branch)
+                }
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            lane.tree.frame = lane.stage.bounds
+            lane.tree.path = path
+            CATransaction.commit()
         }
     }
 
@@ -500,6 +549,9 @@ final class TaskDrag {
     /// The pictures melt into the columns drawn anew under them, so nothing
     /// that differs by a pixel pops.
     private func tearDown() {
+        drawTrees()
+        trees?.invalidate()
+        trees = nil
         let views = [card] + lanes.map(\.stage)
         lanes.forEach {
             $0.editor.layoutSubtreeIfNeeded()

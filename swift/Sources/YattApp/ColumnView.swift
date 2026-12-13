@@ -593,6 +593,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// The row on the drag card, drawn without its checkbox.
     var liftedRow: String?
+    /// Set while the rows are pictured to be dragged: their connectors are
+    /// drawn live over the pictures instead.
+    var hidesTree = false {
+        didSet { needsDisplay = true }
+    }
 
     /// Where the dragged row's checkbox is, for the card's handle.
     func checkboxFrame(of rowId: String) -> NSRect? {
@@ -2235,7 +2240,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             )
         }
         // A lifted row leaves its connector behind.
-        if depth > 0, rowIndex < 0 || rows[rowIndex].id != liftedRow {
+        if depth > 0, !hidesTree, rowIndex < 0 || rows[rowIndex].id != liftedRow {
             drawTreeLine(depth: depth, row: rowIndex, origin: origin, in: context)
         }
         if hinted {
@@ -2267,6 +2272,26 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
+    /// The connector of a row `depth` levels in, in the editor's x:
+    /// from `startY` down to `centerY`, then right to the checkbox.
+    func treePath(depth: CGFloat, startY: CGFloat, centerY: CGFloat, originX: CGFloat) -> CGPath? {
+        let parentX = originX + Layout.treeLineXFromRow - Layout.listInnerPadX + checkboxLead - 8
+            + (depth - 1) * Layout.nestingStep
+        let endX = originX + checkboxLead + depth * Layout.nestingStep - 8
+        let radius: CGFloat = 4
+        guard centerY - startY > radius else { return nil }
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: parentX, y: startY))
+        path.addLine(to: CGPoint(x: parentX, y: centerY - radius))
+        path.addArc(
+            tangent1End: CGPoint(x: parentX, y: centerY),
+            tangent2End: CGPoint(x: endX, y: centerY),
+            radius: radius
+        )
+        path.addLine(to: CGPoint(x: endX, y: centerY))
+        return path
+    }
+
     /// The connector runs from just below the parent's first line to the
     /// child's line centre, then turns right and stops before the child
     /// checkbox (Sketch: Path AB20B530 — вертикаль 1 px с центром x=20 от
@@ -2278,11 +2303,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         in context: CGContext
     ) {
         let centerY = origin.y + Typography.taskLineHeight / 2
-        // x от края ряда = treeLineXFromRow; край ряда левее контейнера на
-        // listInnerPadX, каждый уровень вложенности сдвигает на nestingStep.
-        let parentX = origin.x + Layout.treeLineXFromRow - Layout.listInnerPadX + checkboxLead - 8
-            + (depth - 1) * Layout.nestingStep
-        let endX = origin.x + checkboxLead + depth * Layout.nestingStep - 8
         // Path AB20B530: y=2.5 в Stack 2 (0,24) — 26.5 от верха текста
         // родителя, т.е. на 2.5 ниже низа первой строки.
         let treeLineTopOffset: CGFloat = 2.5
@@ -2293,8 +2313,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             .map { $0 + Typography.taskLineHeight + treeLineTopOffset }
             ?? (centerY - parentSpacing - Typography.taskLineHeight / 2
                 + treeLineTopOffset)
-        let radius: CGFloat = 4
-        guard centerY - startY > radius else { return }
+        guard let path = treePath(depth: depth, startY: startY, centerY: centerY, originX: origin.x)
+        else { return }
 
         var lineColor = Palette.treeLine
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -2304,14 +2324,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         context.setStrokeColor(lineColor.cgColor)
         context.setLineWidth(Layout.treeLineWidth)
         context.setLineCap(.round)
-        context.move(to: CGPoint(x: parentX, y: startY))
-        context.addLine(to: CGPoint(x: parentX, y: centerY - radius))
-        context.addArc(
-            tangent1End: CGPoint(x: parentX, y: centerY),
-            tangent2End: CGPoint(x: endX, y: centerY),
-            radius: radius
-        )
-        context.addLine(to: CGPoint(x: endX, y: centerY))
+        context.addPath(path)
         context.strokePath()
         context.restoreGState()
     }
