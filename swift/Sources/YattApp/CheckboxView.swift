@@ -126,7 +126,7 @@ final class CheckboxView: NSView {
 }
 
 /// What a column's checkboxes are doing between two states (owner
-/// 2026-12-13): the fill comes in softly, a check presses the box to .96 and
+/// 2026-12-13): the fill comes in softly, a check presses the box to .9 and
 /// lets it spring back while the tick is written.
 @MainActor
 final class CheckboxMotion {
@@ -145,7 +145,7 @@ final class CheckboxMotion {
         let start: CFTimeInterval
     }
 
-    private static let length: CFTimeInterval = 0.5
+    private static let length: CFTimeInterval = 0.32
     /// Shared by the columns: a checked task that moves to another one
     /// finishes its motion there.
     private static var states: [AnyHashable: CheckboxState] = [:]
@@ -171,14 +171,14 @@ final class CheckboxMotion {
             return frame
         }
         frame.from = change.from
-        frame.progress = Self.eased(t / 0.18)
+        frame.progress = Self.eased(t / 0.11)
         if state == .checked {
-            frame.tick = Self.eased((t - 0.06) / 0.22)
-            let press = 0.08
+            frame.tick = Self.eased((t - 0.035) / 0.14)
+            let press = 0.05
             let depth: Double = t < press
                 ? Self.eased(t / press)
-                : exp(-(t - press) * 11) * cos((t - press) * 24)
-            frame.scale = 1 - 0.04 * depth
+                : exp(-(t - press) * 18) * cos((t - press) * 38)
+            frame.scale = 1 - 0.1 * depth
         }
         run(redraw: view)
         return frame
