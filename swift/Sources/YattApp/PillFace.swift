@@ -23,10 +23,9 @@ struct PillFace: View {
     var body: some View {
         HStack(spacing: 3) {
             if let symbol = model.symbol {
-                Image(systemName: symbol)
+                SwapIcon(symbol: symbol)
                     .font(.system(size: model.size, weight: .semibold))
                     .foregroundStyle(Color(nsColor: model.tint))
-                    .contentTransition(.symbolEffect(.replace.downUp))
                     .rotationEffect(.degrees(model.angle))
             }
             if !model.title.isEmpty {
