@@ -610,7 +610,7 @@ private final class TabFace: NSView {
 /// hanging from the top edge's middle (twice as wide as tall), and a 0.5 pt
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
-    private static let radius: CGFloat = 5
+    private static let radius: CGFloat = 6
     /// Swells a touch and settles, slow and a little springy, while a faint
     /// glint darts across it at the top of the swell (owner 2026-12-13).
     func toss() {
@@ -714,16 +714,17 @@ private final class BadgeView: NSView {
         context.drawRadialGradient(glow, startCenter: .zero, startRadius: 0, endCenter: .zero,
                                    endRadius: bounds.height / 2, options: [])
         context.restoreGState()
-        // 4. The rim: white 27 % along the top, 11 % at the sides, 8 % below.
+        // 4. A light along the top edge only: a rim all round read as a second
+        // outline (owner 2026-12-13).
         let rim = round(lip + 0.75).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
         context.addPath(rim)
         context.clip()
         // On a colour a plain white film is lost: it is laid over (overlay),
         // so it stays the colour's own.
-        var strengths: [CGFloat] = dark ? [0.27, 0.11, 0.08] : [0.04, 0.08, 0.12]
+        var strengths: [CGFloat] = dark ? [0.27, 0, 0] : [0.04, 0.08, 0.12]
         if tint != nil, dark {
             context.setBlendMode(.overlay)
-            strengths = [0.55, 0.35, 0.25]
+            strengths = [0.55, 0, 0]
         }
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,

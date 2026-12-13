@@ -181,7 +181,12 @@ enum TaskImages {
         ) as? [URL], !urls.isEmpty {
             return (urls.map(\.path), {})
         }
-        if pasteboard.string(forType: .string) != nil { return nil }
+        // A picture copied in a browser carries its address as text too.
+        if let text = pasteboard.string(forType: .string),
+           !(text.hasPrefix("http") && !text.contains(where: \.isWhitespace))
+        {
+            return nil
+        }
         guard let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff),
               let bitmap = NSBitmapImageRep(data: data),
               let png = bitmap.representation(using: .png, properties: [:])

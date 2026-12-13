@@ -1717,6 +1717,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
+    /// A plain text view disables «Вставить» for a picture, so ⌘V never
+    /// reached `paste(_:)`.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)),
+           NSPasteboard.general.availableType(from: [.png, .tiff, .fileURL]) != nil
+        {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
     /// ⌘V with an image (or image files) on the pasteboard adds it to the
     /// task under the caret; anything else pastes as text.
     override func paste(_ sender: Any?) {
@@ -1796,6 +1807,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             #selector(menuAddImage(_:)),
             #selector(menuDelete(_:)),
         ]
+        // The menu asks here, not `validateUserInterfaceItem`.
+        if menuItem.action == #selector(paste(_:)),
+           NSPasteboard.general.availableType(from: [.png, .tiff, .fileURL]) != nil
+        {
+            return true
+        }
         guard let action = menuItem.action, taskActions.contains(action) else {
             return super.validateMenuItem(menuItem)
         }
@@ -2026,7 +2043,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         path.stroke()
     }
 
-    private static let badgeSize = NSSize(width: 21, height: 17)
+    private static let badgeSize = NSSize(width: 19, height: 15)
 
     /// The badge of a task that has a note: a small page right after the last
     /// word of its title.
@@ -2048,19 +2065,23 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                       width: Self.badgeSize.width, height: Self.badgeSize.height)
     }
 
-    /// The space swatch's shape, quiet, with «Аа» in it.
+    /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
         Palette.textPrimary.withAlphaComponent(0.16).setStroke()
-        let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 5)
+        let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
         rim.stroke()
-        let text = NSAttributedString(string: "Аа", attributes: [
-            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: Palette.textSecondary,
-        ])
-        let size = text.size()
-        text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+        let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+            .applying(.init(paletteColors: [Palette.textPrimary.withAlphaComponent(0.7)]))
+        guard let glyph = NSImage(systemSymbolName: "text.menu", accessibilityDescription: "Заметка")?
+            .withSymbolConfiguration(configuration)
+        else { return }
+        glyph.draw(
+            in: NSRect(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
+                       width: glyph.size.width, height: glyph.size.height),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
     }
 
     /// Draw the checkbox and the subtask tree line for one paragraph.
