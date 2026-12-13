@@ -459,6 +459,7 @@ private final class ColumnsContainerView: NSView {
                     spring: Motion.slow.bouncy1, change: change
                 )
             }
+            view.onSweep = { [weak self] in self?.sweepDone(column) }
             view.editor.onDragTask = { [weak self] taskId, event in
                 self?.dragTask(taskId, from: column, event: event)
             }
@@ -512,6 +513,21 @@ private final class ColumnsContainerView: NSView {
     override func mouseExited(with event: NSEvent) {
         Glide.alpha(addColumn, to: 0)
         columnViews.last?.plusShown = false
+    }
+
+    /// Everything finished in `column` goes to the end of «Готово», one undo.
+    private func sweepDone(_ column: ColumnId) {
+        flushPendingEdits()
+        let picked = DoneSweep.pick(store.snapshot(column))
+        guard let target = store.columns.first(where: { $0.done })?.id, !picked.roots.isEmpty else { return }
+        slide.run(taskIds: picked.all, editors: columnViews.map(\.editor), spring: Motion.slow.bouncy1) {
+            do {
+                try store.dispatch([.move(ids: picked.roots, to: target, after: nil)])
+            } catch {
+                NSSound.beep()
+                store.reloadAll()
+            }
+        }
     }
 
     private func askColumn() {

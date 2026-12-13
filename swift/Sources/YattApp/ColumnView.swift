@@ -30,6 +30,8 @@ final class ColumnView: NSView {
         didSet { if plusShown != oldValue { fadeTitle() } }
     }
     var onTitle: (() -> Void)?
+    var onSweep: (() -> Void)?
+    private let sweep = DoneSweepButton()
     /// A click on the icon; the view is where to open the choice.
     var onIcon: ((NSView) -> Void)?
     private let iconControl = HeaderControl("Значок колонки")
@@ -140,6 +142,9 @@ final class ColumnView: NSView {
         }
         header.addSubview(iconControl)
         header.addSubview(titleControl)
+        sweep.isHidden = true
+        sweep.onClick = { [weak self] in self?.onSweep?() }
+        header.addSubview(sweep)
 
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -150,6 +155,7 @@ final class ColumnView: NSView {
 
         editor.onTaskTap = { [weak self] id in self?.onTaskTap?(id) }
         editor.apply(rows: store.snapshot(column))
+        countDone()
     }
 
     @available(*, unavailable)
@@ -163,7 +169,8 @@ final class ColumnView: NSView {
         guard bounds.width > 0 else { return }
         let length: CGFloat = 32
         let limit = bounds.width - Layout.columnHeaderPadX - (plusShown ? Self.plusRoom + 4 : 0)
-        let room = max(0, limit - Self.titleLeft - (pencilShown ? 18 : 0))
+        let room = max(0, limit - Self.titleLeft - (pencilShown ? 18 : 0)
+            - (sweep.isHidden ? 0 : sweep.size.width + 8))
         let width = titleWidth
         let shown = min(width, room)
         let pencilX = Self.titleLeft + shown + 4
@@ -171,6 +178,12 @@ final class ColumnView: NSView {
         titleControl.frame = NSRect(
             x: Self.titleLeft - 4, y: (Layout.columnHeaderHeight - 24) / 2,
             width: shown + 4 + (pencilShown ? 22 : 8), height: 24
+        )
+        // Right after the name; it steps aside for the pencil.
+        sweep.frame = NSRect(
+            x: Self.titleLeft + shown + (pencilShown ? 24 : 8),
+            y: (Layout.columnHeaderHeight - sweep.size.height) / 2,
+            width: sweep.size.width, height: sweep.size.height
         )
         let wide = width + length
         let end = width > room ? room : wide
@@ -190,6 +203,22 @@ final class ColumnView: NSView {
 
     func apply(snapshot: [TaskRow]) {
         editor.apply(rows: snapshot)
+        countDone()
+    }
+
+    /// Counted on the whole column, whatever a search hides.
+    private func countDone() {
+        let done = store.columns.first { $0.id == column }
+        let target = store.columns.contains { $0.done }
+        let count = target && done?.done != true ? DoneSweep.pick(store.snapshot(column)).roots.count : 0
+        if count > 0 { sweep.count = count }
+        guard sweep.isHidden == (count > 0) else { return fadeTitle() }
+        sweep.isHidden = count == 0
+        if count > 0 {
+            sweep.alphaValue = 0
+            Glide.alpha(sweep, to: 1, law: Motion.fast.eased)
+        }
+        fadeTitle()
     }
 
     func flushPendingEdits() {

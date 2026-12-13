@@ -574,18 +574,24 @@ final class TaskDrag {
 @MainActor
 final class TaskSlide {
     private var stages: [DragStage] = []
-    private var card: NSImageView?
+    private var cards: [NSImageView] = []
+
+    func run(
+        taskId: String, editors: [ColumnTextView], spring: Spring = Motion.faster.bouncy1, change: () -> Void
+    ) {
+        run(taskIds: [taskId], editors: editors, spring: spring, change: change)
+    }
 
     /// Runs `change` (which must leave the columns redrawn) and animates it.
     func run(
-        taskId: String, editors: [ColumnTextView], spring: Spring = Motion.faster.bouncy1, change: () -> Void
+        taskIds: Set<String>, editors: [ColumnTextView], spring: Spring, change: () -> Void
     ) {
         finish()
         guard let root = editors.first?.window?.contentView else { return change() }
         editors.forEach { $0.rendersAll = true }
         defer { editors.forEach { $0.rendersAll = false } }
         var old: [[String: (frame: NSRect, image: NSImage)]] = []
-        var lifted: (image: NSImage, frame: NSRect)?
+        var lifted: [String: (image: NSImage, frame: NSRect)] = [:]
         for editor in editors {
             var lane: [String: (NSRect, NSImage)] = [:]
             for block in editor.blocks() {
@@ -594,21 +600,23 @@ final class TaskSlide {
                 let image = NSImage(size: block.frame.size)
                 image.addRepresentation(rep)
                 lane[block.taskId] = (block.frame, image)
-                if block.taskId == taskId { lifted = (image, editor.convert(block.frame, to: root)) }
+                if taskIds.contains(block.taskId) {
+                    lifted[block.taskId] = (image, editor.convert(block.frame, to: root))
+                }
             }
             old.append(lane)
         }
 
         change()
 
-        guard let lifted else { return }
+        guard !lifted.isEmpty else { return }
         var moves: [(view: NSView, to: NSPoint)] = []
-        let flying = NSImageView(frame: lifted.frame)
-        flying.image = lifted.image
-        flying.imageScaling = .scaleNone
+        var flying: [NSImageView] = []
         for (editor, before) in zip(editors, old) {
             let after = editor.blocks()
-            guard after.contains(where: { before[$0.taskId]?.frame.minY != $0.frame.minY || $0.taskId == taskId })
+            guard after.contains(where: {
+                before[$0.taskId]?.frame.minY != $0.frame.minY || taskIds.contains($0.taskId)
+            })
                 || after.count != before.count
             else { continue }
             let top = editor.blocksTop
@@ -622,16 +630,20 @@ final class TaskSlide {
                 stage.layer?.backgroundColor = Palette.contentBG.cgColor
             }
             for block in after {
-                if block.taskId == taskId {
+                if taskIds.contains(block.taskId), let from = lifted[block.taskId] {
+                    let card = NSImageView(frame: from.frame)
+                    card.image = from.image
+                    card.imageScaling = .scaleNone
                     let landing = editor.convert(block.frame, to: root)
                     // It flies as it will land: a ticked box stays ticked.
                     if let rep = editor.bitmapImageRepForCachingDisplay(in: block.frame) {
                         editor.cacheDisplay(in: block.frame, to: rep)
                         let image = NSImage(size: block.frame.size)
                         image.addRepresentation(rep)
-                        flying.image = image
+                        card.image = image
                     }
-                    moves.append((flying, landing.origin))
+                    flying.append(card)
+                    moves.append((card, landing.origin))
                     continue
                 }
                 guard let was = before[block.taskId] else { continue }
@@ -644,21 +656,21 @@ final class TaskSlide {
             editor.addSubview(stage)
             stages.append(stage)
         }
-        root.addSubview(flying)
-        card = flying
+        flying.forEach { root.addSubview($0) }
+        cards = flying
         var left = moves.count
         for move in moves {
-            Glide.origin(move.view, to: move.to, spring: spring) { [weak self, weak flying] in
+            Glide.origin(move.view, to: move.to, spring: spring) { [weak self, weak marker = flying.first] in
                 left -= 1
                 // A later press has its own pictures by now.
-                if left == 0, let self, self.card === flying { self.finish() }
+                if left == 0, let self, self.cards.first === marker { self.finish() }
             }
         }
     }
 
     private func finish() {
-        card?.removeFromSuperview()
-        card = nil
+        cards.forEach { $0.removeFromSuperview() }
+        cards = []
         stages.forEach { $0.removeFromSuperview() }
         stages = []
     }
