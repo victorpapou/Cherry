@@ -156,8 +156,9 @@ final class SwipeScrollView: NSScrollView {
 /// 2026-12-13).
 final class SwipeSign: NSView {
     static let size: CGFloat = 36
-    private var target = SwipeTarget(icon: "tray", color: .systemGray)
-    private var part: CGFloat = 0
+    /// Disc and icon, drawn once at their size and scaled whole. Its own
+    /// geometry never changes, so nothing is rasterized anew on the way.
+    let face = SwipeFace(frame: NSRect(x: 0, y: 0, width: SwipeSign.size, height: SwipeSign.size))
     private let icon = NSImageView()
     private var shownIcon = ("", false)
     /// 0 is lost in the blur, 1 is there.
@@ -168,7 +169,10 @@ final class SwipeSign: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         icon.imageScaling = .scaleNone
-        addSubview(icon)
+        icon.frame = face.bounds
+        face.wantsLayer = true
+        face.addSubview(icon)
+        addSubview(face)
         wantsLayer = true
         layerUsesCoreImageFilters = true
     }
@@ -181,10 +185,9 @@ final class SwipeSign: NSView {
     func show(_ target: SwipeTarget, part: CGFloat, appear: CGFloat = 1) {
         self.appear = appear
         pose()
-        self.target = target
-        self.part = part
+        face.target = target
+        face.part = part
         let full = part >= 0.78
-        icon.frame = bounds
         // Set only when it changes: a new image would cut the bounce short.
         if shownIcon != (target.icon, full) {
             shownIcon = (target.icon, full)
@@ -193,15 +196,20 @@ final class SwipeSign: NSView {
             icon.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
                 .withSymbolConfiguration(look)
         }
-        needsDisplay = true
+        face.needsDisplay = true
     }
 
     /// Armed: the disc pops lightly and then the icon hops.
     func pop() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        Glide.value(self, "swell", from: 1.22, to: 1, law: Motion.slow.bouncy1, apply: { [weak self] in
+        // Up from where it is, then down on a spring: no jump to the top.
+        let grow: (CGFloat) -> Void = { [weak self] in
             self?.swell = $0
             self?.pose()
+        }
+        Glide.value(self, "swell", from: swell, to: 1.22, law: Motion.fast.eased, apply: grow, done: { [weak self] in
+            guard let self else { return }
+            Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
             self?.icon.addSymbolEffect(.bounce.up.byLayer, options: .nonRepeating)
@@ -219,16 +227,28 @@ final class SwipeSign: NSView {
     /// Size, haze and presence, all from `appear` and the swell.
     private func pose() {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        // By the bounds, about the middle: AppKit moved a layer's scale to
-        // the foot of the disc.
-        let side = Self.size / (still ? 1 : (0.6 + 0.4 * appear) * swell)
-        bounds = NSRect(x: (Self.size - side) / 2, y: (Self.size - side) / 2, width: side, height: side)
-        needsDisplay = true
+        if let layer = face.layer {
+            // About the middle, wherever AppKit keeps the anchor.
+            let scale = still ? 1 : (0.6 + 0.4 * appear) * swell
+            let dx = Self.size * (0.5 - layer.anchorPoint.x), dy = Self.size * (0.5 - layer.anchorPoint.y)
+            var shape = CATransform3DMakeTranslation(dx, dy, 0)
+            shape = CATransform3DScale(shape, scale, scale, 1)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.transform = CATransform3DTranslate(shape, -dx, -dy, 0)
+            CATransaction.commit()
+        }
         alphaValue = appear
         let haze = still ? 0 : (1 - appear) * 8
         contentFilters = haze > 0.1
             ? [CIFilter(name: "CIGaussianBlur", parameters: ["inputRadius": haze])!] : []
     }
+}
+
+/// The disc of the sign: a ring that fills round, then closes in.
+final class SwipeFace: NSView {
+    var target = SwipeTarget(icon: "tray", color: .systemGray)
+    var part: CGFloat = 0
 
     /// Where the ring has gone all the way round and starts to thicken.
     private static let round: CGFloat = 0.7
