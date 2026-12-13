@@ -73,13 +73,13 @@ final class SwipeScrollView: NSScrollView {
     private func show() {
         guard over != 0, let found = target?(over < 0) else {
             // Nothing that way: the board gives a little and no more.
-            shift(over == 0 ? 0 : (over > 0 ? 1 : -1) * min(abs(over) * 0.1, 16))
+            shift(over * 0.1)
             armed = false
             sign.removeFromSuperview()
             return
         }
         let part = min(abs(over) / Self.pull, 1)
-        shift((over > 0 ? 1 : -1) * min(abs(over) * 0.3, 56))
+        shift(over * 0.3)
         if sign.superview == nil { superview?.addSubview(sign, positioned: .above, relativeTo: self) }
         // It comes up out of a blur where it stands: sliding in from past
         // the edge, it showed through the pane's glass.

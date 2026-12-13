@@ -797,6 +797,7 @@ final class TabFace: NSView {
     func plateIcon(_ name: String) { badge.icon = name }
 
     func tintPlate(_ color: UInt8) {
+        if plateColor != nil, plateColor != color { badge.wipe() }
         plateColor = color
         badge.tint = SpacePalette.color(color)
     }
@@ -1171,6 +1172,42 @@ private final class BadgeView: NSView {
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
         didSet { needsDisplay = true }
+    }
+
+    /// The next colour comes across the face behind a soft edge, as quick
+    /// as the gleam over a name (owner 2026-12-14): the old face, as it
+    /// stands now, is wiped off over the new one.
+    func wipe() {
+        guard window != nil, bounds.width > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let shot = bitmapImageRepForCachingDisplay(in: bounds)
+        else { return }
+        wantsLayer = true
+        layer?.sublayers?.filter { $0.name == "wipe" }.forEach { $0.removeFromSuperlayer() }
+        cacheDisplay(in: bounds, to: shot)
+        let old = CALayer()
+        old.name = "wipe"
+        old.frame = bounds
+        old.contents = shot.cgImage
+        old.zPosition = 1
+        let edge = CAGradientLayer()
+        edge.startPoint = CGPoint(x: 0, y: 0.5)
+        edge.endPoint = CGPoint(x: 1, y: 0.5)
+        edge.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
+        edge.locations = [0, 0.4]
+        // Clear, the soft edge, then solid: it slides off to the right.
+        let wide = bounds.width * 2.5
+        edge.frame = CGRect(x: bounds.width, y: 0, width: wide, height: bounds.height)
+        old.mask = edge
+        layer?.addSublayer(old)
+        let run = CABasicAnimation(keyPath: "position.x")
+        run.fromValue = -wide * 0.4 + wide / 2
+        run.toValue = bounds.width + wide / 2
+        run.duration = 0.65
+        run.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { old.removeFromSuperlayer() }
+        edge.add(run, forKey: "run")
+        CATransaction.commit()
     }
 
     var pulses = false {

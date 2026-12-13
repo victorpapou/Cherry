@@ -286,6 +286,15 @@ final class MainWindowFactory {
         // scroll edge stood over the page as a flat plate that cut the big
         // checkbox (owner 2026-12-14).
 
+        // The system's soft scroll edge over the page (WWDC25, session 310):
+        // a split item accessory with the soft style.
+        if #available(macOS 26.1, *) {
+            let accessory = NSSplitViewItemAccessoryViewController()
+            accessory.view = NSView()
+            accessory.preferredScrollEdgeEffectStyle = .soft
+            inspectorItem.addTopAlignedAccessoryViewController(accessory)
+        }
+
         // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
         // The system's unified bar carries the search glass at the trailing
         // edge of the main area and the pane's toggle/close in its own
