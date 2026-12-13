@@ -31,13 +31,13 @@ final class TextCenteringTests: XCTestCase {
         view.cacheDisplay(in: view.bounds, to: rep)
         let scale = CGFloat(rep.pixelsWide) / view.bounds.width
         let origin = view.textContainerOrigin
-        func inkRows(x0: CGFloat, x1: CGFloat) -> (CGFloat, CGFloat)? {
+        func inkRows(x0: CGFloat, x1: CGFloat, over: CGFloat = 0.35) -> (CGFloat, CGFloat)? {
             var top: Int?
             var bottom: Int?
             for py in 0..<rep.pixelsHigh {
                 for px in Int(x0 * scale)..<Int(x1 * scale) {
                     guard let c = rep.colorAt(x: px, y: py) else { continue }
-                    if c.alphaComponent > 0.3, c.brightnessComponent > 0.35 {
+                    if c.alphaComponent > 0.3, c.brightnessComponent > over {
                         top = top ?? py
                         bottom = py
                         break
@@ -47,7 +47,8 @@ final class TextCenteringTests: XCTestCase {
             guard let top, let bottom else { return nil }
             return (CGFloat(top) / scale, CGFloat(bottom + 1) / scale)
         }
-        let box = try XCTUnwrap(inkRows(x0: origin.x + 8, x1: origin.x + 24))
+        // The box is its quiet fill (#333 on dark), dimmer than the text.
+        let box = try XCTUnwrap(inkRows(x0: origin.x + 8, x1: origin.x + 24, over: 0.15))
         let text = try XCTUnwrap(inkRows(x0: origin.x + 32, x1: origin.x + 120))
         let boxMid = (box.0 + box.1) / 2
         let textMid = (text.0 + text.1) / 2

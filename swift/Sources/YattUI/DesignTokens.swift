@@ -82,8 +82,19 @@ public enum Palette {
     }
     /// Live Sketch: both Active/False and Inactive/False use `#4D4D4D`
     /// (1.5 Inside), so both borders map to the same system color.
-    public static let checkboxOffBorder = NSColor.tertiaryLabelColor
-    public static let checkboxInactiveBorder = NSColor.tertiaryLabelColor
+    /// A half-point frame, barely there, as in the owner's picture
+    /// (2026-12-13); the empty row's box has no fill, so its frame is a
+    /// little stronger to be seen at all.
+    public static let checkboxOffBorder = ink(0.08)
+    public static let checkboxInactiveBorder = ink(0.22)
+    /// The light rim round a filled box.
+    public static let checkboxOnRim = NSColor.white.withAlphaComponent(0.2)
+
+    private static func ink(_ alpha: CGFloat) -> NSColor {
+        NSColor(name: nil) {
+            NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 1 : 0, alpha: alpha)
+        }
+    }
     public static let dragCardBG = NSColor.controlBackgroundColor
     public static let dragCardBorder = NSColor.separatorColor
     public static let dropPreviewBG = NSColor.quaternarySystemFill
@@ -166,7 +177,7 @@ public enum Layout {
     public static let checkboxSize: CGFloat = 16
     public static let checkboxRadius: CGFloat = 5
     /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
-    public static let checkboxBorderWidth: CGFloat = 1
+    public static let checkboxBorderWidth: CGFloat = 0.5
     public static let rowTextGap: CGFloat = 8
     public static let nestingStep: CGFloat = 24
     /// Единый зазор между всеми соседними строками списка: карточка→карточка,

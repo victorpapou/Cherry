@@ -2426,7 +2426,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             context.addPath(path)
             context.fillPath()
             // Live Sketch (2026-12-11): one fill, no separate 5 % highlight.
-            context.setStrokeColor(Palette.checkboxOn.cgColor)
+            context.setStrokeColor(Palette.checkboxOnRim.cgColor)
         case .placeholder:
             context.setStrokeColor(Palette.checkboxInactiveBorder.cgColor)
         }
@@ -2436,45 +2436,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         context.restoreGState()
 
         if state == .checked {
-            // A tight dark shadow lifts the mark off the blue.
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 1, color: CGColor(gray: 0, alpha: 0.28))
-            drawCheckmark(in: rect, context: context)
-            context.restoreGState()
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            CheckboxView.drawTick(in: rect, flipped: true)
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
 
-    /// Sketch: глиф в поле 14×14 в (1,1) у 16×16 (7596990F). Теперь нативный
-    /// SF Symbol `checkmark` (owner 2026-12-12: все иконки — SF Symbols),
-    /// point size `Typography.checkmarkSymbolSize` (11 — чернила 9.5×9.4 как
-    /// у прежнего PUA-рендера и в допуске 1 px @2x к Sketch), weight medium
-    /// (решение владельца). Цвет — как в системном чекбоксе (белый в обеих
-    /// темах); template-изображение красится рендер-цветом.
-    private func drawCheckmark(in rect: CGRect, context: CGContext) {
-        let configuration = NSImage.SymbolConfiguration(
-            pointSize: Typography.checkmarkSymbolSize,
-            weight: .medium
-        ).applying(NSImage.SymbolConfiguration(paletteColors: [Palette.checkmark]))
-        guard
-            let image = NSImage(
-                systemSymbolName: SymbolName.checkmark,
-                accessibilityDescription: nil
-            )?.withSymbolConfiguration(configuration)
-        else { return }
-        let size = image.size
-        let field = rect.insetBy(dx: 1, dy: 1)
-        let target = CGRect(
-            x: field.midX - size.width / 2,
-            y: field.midY - size.height / 2,
-            width: size.width,
-            height: size.height
-        )
-        let graphics = NSGraphicsContext(cgContext: context, flipped: true)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphics
-        image.draw(in: target)
-        NSGraphicsContext.restoreGraphicsState()
-    }
 
     // CUSTOM-VIEW: AppKit has no control for a per-task checkbox and subtask
     // tree line inside a text line, and `NSTextView` has no placeholder

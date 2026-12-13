@@ -34,38 +34,6 @@ final class CheckboxView: NSView {
             object: nil
         )
 
-        if state == .checked {
-            // Sketch: глиф в поле 14×14 в (1,1) у 16×16 (7596990F), чернила
-            // 10×9.5 pt. Нативный SF Symbol `checkmark` (owner 2026-12-12:
-            // все иконки — SF Symbols), point size
-            // `Typography.checkmarkSymbolSize` — 11, чернила 9.5×9.4, в
-            // допуске 1 px @2x к Sketch; weight medium — решение владельца.
-            // Цвет — как в системном чекбоксе (белый в обеих темах).
-            let configuration = NSImage.SymbolConfiguration(
-                pointSize: Typography.checkmarkSymbolSize,
-                weight: .medium
-            )
-            let imageView = NSImageView()
-            imageView.image = NSImage(
-                systemSymbolName: SymbolName.checkmark,
-                accessibilityDescription: nil
-            )?.withSymbolConfiguration(configuration)
-            imageView.contentTintColor = Palette.checkmark
-            let field = CGRect(
-                x: 1,
-                y: 1,
-                width: Layout.checkboxSize - 2,
-                height: Layout.checkboxSize - 2
-            )
-            let size = imageView.image?.size ?? .zero
-            imageView.frame = CGRect(
-                x: field.midX - size.width / 2,
-                y: field.midY - size.height / 2,
-                width: size.width,
-                height: size.height
-            )
-            addSubview(imageView)
-        }
     }
 
     @available(*, unavailable)
@@ -122,10 +90,29 @@ final class CheckboxView: NSView {
             path.lineWidth = Layout.checkboxBorderWidth
             path.stroke()
         case .checked:
-            // Live Sketch (2026-12-11): Active/True has a single fill layer
-            // and no separate 5 % highlight anymore; the fill lives on the
-            // layer, the glyph is the only subview.
-            break
+            // The fill lives on the layer; the rim and the tick are drawn.
+            Palette.checkboxOnRim.setStroke()
+            path.lineWidth = Layout.checkboxBorderWidth
+            path.stroke()
+            Self.drawTick(in: bounds, flipped: isFlipped)
         }
+    }
+
+    /// The tick measured off the owner's picture (2026-12-13): a white
+    /// 2 pt round stroke in the 16 pt box.
+    static func drawTick(in rect: NSRect, flipped: Bool) {
+        let k = rect.width / 16
+        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: rect.minX + x * k, y: flipped ? rect.minY + y * k : rect.maxY - y * k)
+        }
+        let tick = NSBezierPath()
+        tick.move(to: point(4.2, 8.4))
+        tick.line(to: point(7, 11.4))
+        tick.line(to: point(11.8, 4.7))
+        tick.lineWidth = 2 * k
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        Palette.checkmark.setStroke()
+        tick.stroke()
     }
 }

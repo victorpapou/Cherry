@@ -29,23 +29,9 @@ enum PageLists {
                 if checked {
                     Palette.checkboxOn.setFill()
                     TaskImages.continuous(rect, Layout.checkboxRadius).fill()
-                    let mark = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-                        .withSymbolConfiguration(NSImage.SymbolConfiguration(
-                            pointSize: Typography.checkmarkSymbolSize, weight: .medium
-                        ).applying(.init(paletteColors: [Palette.checkmark])))
-                    if let mark {
-                        NSGraphicsContext.saveGraphicsState()
-                        defer { NSGraphicsContext.restoreGraphicsState() }
-                        let shadow = NSShadow()
-                        shadow.shadowOffset = NSSize(width: 0, height: -1)
-                        shadow.shadowBlurRadius = 1
-                        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
-                        shadow.set()
-                        mark.draw(in: NSRect(
-                            x: (size - mark.size.width) / 2, y: rect.minY + (size - mark.size.height) / 2,
-                            width: mark.size.width, height: mark.size.height
-                        ))
-                    }
+                    Palette.checkboxOnRim.setStroke()
+                    path.stroke()
+                    CheckboxView.drawTick(in: rect, flipped: false)
                 } else {
                     Palette.checkboxOffFill.setFill()
                     path.fill()
