@@ -2444,6 +2444,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let startY = style == .elbows ? centerY - 10 : startY
         guard centerY - startY > radius else { return nil }
         let path = CGMutablePath()
+        if style == .off { return nil }
         if style == .dots {
             // A solid dot: filled, not stroked like the lines.
             path.addEllipse(in: CGRect(x: parentX - 2, y: centerY - 2, width: 4, height: 4))
@@ -2451,7 +2452,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         path.move(to: CGPoint(x: parentX, y: startY))
         switch style {
-        case .dots:
+        case .dots, .off:
             break
         case .lines:
             // Down to the last box's foot, 1 pt short of it.

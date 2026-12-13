@@ -6,7 +6,7 @@ import YattUI
 /// How subtasks are tied to their parent (owner 2026-12-13: two to live
 /// with and choose from).
 enum TreeStyle: String, CaseIterable {
-    case corner, lines, dots, elbows
+    case corner, lines, dots, elbows, off
 
     static let key = "yatt.treeStyle"
     static var current: TreeStyle {
@@ -19,6 +19,7 @@ enum TreeStyle: String, CaseIterable {
         case .lines: "Полосы"
         case .dots: "Точки"
         case .elbows: "Уголки"
+        case .off: "Ничего"
         }
     }
 }
@@ -66,7 +67,7 @@ final class TreeTile: NSButton {
     /// The lines are 1.5 pt whatever this is (owner 2026-12-13).
     private static let shrink: CGFloat = 0.8
     /// The plate's corner (owner 2026-12-13).
-    static let radius: CGFloat = 12
+    static let radius: CGFloat = 8
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -210,10 +211,10 @@ final class TileStrip: NSScrollView {
         super.init(frame: .zero)
         let row = NSView(frame: NSRect(
             x: 0, y: 0,
-            width: CGFloat(tiles.count) * (TreeTile.size.width + 4) + 12, height: TreeTile.size.height
+            width: CGFloat(tiles.count) * TreeTile.size.width + 16, height: TreeTile.size.height
         ))
         for (index, tile) in tiles.enumerated() {
-            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * (TreeTile.size.width + 4), y: 0)
+            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * TreeTile.size.width, y: 0)
             row.addSubview(tile)
         }
         documentView = row
@@ -353,13 +354,26 @@ final class SettingsModel: ObservableObject {
 
 private struct PageIcon: View {
     let page: SettingsModel.Page
+    /// Goes up each time the page is picked; the picture inside answers.
+    let picked: Int
 
     var body: some View {
-        Image(systemName: page.symbol)
+        symbol
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
             .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    /// Each in its own way: the gear turns, the timer's hand and the brush
+    /// shake.
+    @ViewBuilder private var symbol: some View {
+        let image = Image(systemName: page.symbol)
+        switch page {
+        case .general: image.symbolEffect(.rotate, options: .nonRepeating, value: picked)
+        case .pomodoro: image.symbolEffect(.rotate.byLayer, options: .nonRepeating, value: picked)
+        case .look: image.symbolEffect(.wiggle, options: .nonRepeating, value: picked)
+        }
     }
 }
 
@@ -472,6 +486,7 @@ private struct Row<Control: View>: View {
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @State private var hovered: SettingsModel.Page?
+    @State private var picks: [SettingsModel.Page: Int] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -514,9 +529,10 @@ private struct SettingsView: View {
         let chosen = model.page == page
         return Button {
             model.page = page
+            picks[page, default: 0] += 1
         } label: {
             VStack(spacing: 4) {
-                PageIcon(page: page)
+                PageIcon(page: page, picked: picks[page] ?? 0)
                 Text(page.title)
                     .font(.system(size: 11, weight: chosen ? .semibold : .medium))
                     .foregroundStyle(chosen ? .primary : .secondary)
@@ -643,7 +659,7 @@ private struct SettingsView: View {
                 Row("Акцент") { swatches }
             }
         }
-        Titled("Разделители") {
+        Titled("Вложенные") {
             Card {
                 TreePictures(accent: model.accent) {
                     // The boards on screen take it at once.
