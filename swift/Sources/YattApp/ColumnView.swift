@@ -573,9 +573,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
-    // MARK: - ⌘ hover and press
+    // MARK: - ⌥ hover
 
-    /// With ⌘ held, the task under the mouse shows what a click will open
+    /// With ⌥ held, the task under the mouse shows what a click will open
     /// (owner 2026-12-12): a soft fill on hover, a stronger one pressed.
     private(set) var commandHover: (row: Int, pressed: Bool)? {
         didSet {
@@ -619,7 +619,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func updateCommandHover(flags: NSEvent.ModifierFlags) {
         guard let window else { return }
         updateCommandHover(
-            command: flags.contains(.command) && window.isKeyWindow,
+            command: flags.contains(.option) && window.isKeyWindow,
             at: convert(window.mouseLocationOutsideOfEventStream, from: nil)
         )
     }
@@ -695,23 +695,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     @objc private func keyChanged() { needsDisplay = true }
-
-    /// ⌘ pressed on a task: it stays pressed while the button is held, and
-    /// opens on a release inside it.
-    private func pressToOpen(_ index: Int) {
-        commandHover = (index, true)
-        displayIfNeeded()
-        while let next = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            let inside = rowArea(index)?.contains(convert(next.locationInWindow, from: nil)) == true
-            if next.type == .leftMouseUp {
-                commandHover = inside ? (index, false) : nil
-                if inside, rows.indices.contains(index) { onTaskTap?(rows[index].id) }
-                return
-            }
-            commandHover = (index, inside)
-            displayIfNeeded()
-        }
-    }
 
     /// A view of its own under the text: what the text view draws itself is
     /// clipped to its text container, which cut the fill's sides.
@@ -2206,12 +2189,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        // ⌥ picks tasks one by one; ⌥ and pull carries a copy.
-        if event.modifierFlags.contains(.option), let index = row(at: point) {
-            if !isPage, startsDrag(event) {
+        // ⌘ picks tasks one by one.
+        if event.modifierFlags.contains(.command), let index = row(at: point) {
+            togglePick(index)
+            return
+        }
+        // ⌥ opens the task in the panel; ⌥ and pull carries a copy.
+        if !isPage, event.modifierFlags.contains(.option), let index = row(at: point) {
+            if startsDrag(event) {
                 onDragTask?(rows[index].taskId, event)
             } else {
-                togglePick(index)
+                commandHover = (index, false)
+                onTaskTap?(rows[index].id)
             }
             return
         }
@@ -2243,13 +2232,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 NSSound.beep()
                 store.reloadAll()
             }
-            return
-        }
-
-        if !isPage, event.modifierFlags.contains(.command), event.clickCount == 1,
-           let index = row(at: point)
-        {
-            pressToOpen(index)
             return
         }
 
@@ -2290,7 +2272,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let hitTask = hitParagraph >= firstRowParagraph
             && hitParagraph - firstRowParagraph < rows.count
         super.mouseDown(with: event)
-        // The inspector opens on ⌘-click only (owner decision; phase 4d:
+        // The inspector opens on ⌥-click only (owner decision; phase 4d:
         // a double click is the native word selection — no column rebuild,
         // no scroll change, no inspector). A single click places the cursor,
         // a checkbox click toggles (above).
@@ -2299,10 +2281,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
-    /// Pure tap decision (unit-tested): the inspector opens on ⌘-click on a
+    /// Pure tap decision (unit-tested): the inspector opens on ⌥-click on a
     /// task. A double click is the native word selection instead.
     func inspectorTapOpens(on event: NSEvent, hitTask: Bool) -> Bool {
-        hitTask && event.modifierFlags.contains(.command)
+        hitTask && event.modifierFlags.contains(.option)
     }
 
     private func checkboxRow(at point: NSPoint) -> TaskRow? {
@@ -2880,7 +2862,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                   ),
                   let fragment = layoutManager.textLayoutFragment(for: location)
             else { return nil }
-            // The same plate ⌘ hover shows (owner 2026-12-13).
+            // The same plate ⌥ hover shows (owner 2026-12-13).
             if !isPage { return rowArea(index) }
             let x = max(textContainerOrigin.x + checkboxLead - 6, 0)
             let images = TaskImages.blockHeight(rows[index].images)
@@ -3141,7 +3123,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 }
 
 
-/// The fill under a task while ⌘ points at it.
+/// The fill under a task while ⌥ points at it.
 private final class RowHighlight: NSView {
     var row = 0
     /// 0 hovered, 1 pressed, in between while it moves.

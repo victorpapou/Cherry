@@ -117,7 +117,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         .action("Выделить пункт целиком", "⎋"),
         .action("Дублировать", "⌘D"),
         .action("Перетащить копию", "⌥"),
-        .action("Добавить пункт в выделение", "⌥"),
+        .action("Добавить пункт в выделение", "⌘"),
+        .action("Открыть в боковой панели", "⌥"),
         .action("Расширить выделение пунктов", "⇧↑ / ⇧↓"),
     ]
 

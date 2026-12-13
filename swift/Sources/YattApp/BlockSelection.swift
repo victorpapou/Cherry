@@ -2,7 +2,7 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// Tasks picked one by one with ⌥-click, from any columns (owner
+/// Tasks picked one by one with ⌘-click, from any columns (owner
 /// 2026-12-13). A range picked as text stays the editor's own selection.
 @MainActor
 enum BlockPick {
@@ -36,7 +36,7 @@ extension ColumnTextView {
         redrawPick()
     }
 
-    /// ⌥-click: the task and what is under it join the pick, or leave it.
+    /// ⌘-click: the task and what is under it join the pick, or leave it.
     func togglePick(_ index: Int) {
         guard rows.indices.contains(index), !(isPage && index == 0) else { return }
         flushPendingRename()

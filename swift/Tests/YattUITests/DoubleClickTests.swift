@@ -6,7 +6,7 @@ import XCTest
 
 /// Phase 4d (owner 2026-12-12): a double click on task text is the native
 /// word selection — the inspector does not open, the column does not
-/// rebuild and the scroll does not move. ⌘-click still opens the inspector.
+/// rebuild and the scroll does not move. ⌥-click still opens the inspector.
 ///
 /// A real `mouseDown` cannot run here: `NSTextView` starts a tracking loop
 /// that waits for a real event stream, so the tap decision is tested via
@@ -91,11 +91,11 @@ final class DoubleClickTests: XCTestCase {
         )
     }
 
-    func test_command_click_opens_the_inspector_on_a_task() throws {
+    func test_option_click_opens_the_inspector_on_a_task() throws {
         let view = try XCTUnwrap(view)
         XCTAssertTrue(
             view.inspectorTapOpens(
-                on: try event(clickCount: 1, modifiers: [.command]),
+                on: try event(clickCount: 1, modifiers: [.option]),
                 hitTask: true
             )
         )
@@ -105,10 +105,10 @@ final class DoubleClickTests: XCTestCase {
         let view = try XCTUnwrap(view)
         XCTAssertFalse(
             view.inspectorTapOpens(
-                on: try event(clickCount: 1, modifiers: [.command]),
+                on: try event(clickCount: 1, modifiers: [.option]),
                 hitTask: false
             ),
-            "⌘-click on the placeholder line or below the rows does nothing"
+            "⌥-click on the placeholder line or below the rows does nothing"
         )
     }
 

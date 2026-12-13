@@ -15,7 +15,7 @@ final class DetailPaneView: NSView {
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
     let emptyHint: NSTextField = {
-        let field = NSTextField(wrappingLabelWithString: "⌘-клик по задаче,\nчтобы открыть её здесь")
+        let field = NSTextField(wrappingLabelWithString: "⌥-клик по задаче,\nчтобы открыть её здесь")
         field.font = .systemFont(ofSize: Typography.taskSize)
         field.textColor = Palette.textSecondary
         field.alignment = .center
