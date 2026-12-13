@@ -158,8 +158,6 @@ final class SwipeSign: NSView {
     /// Disc and icon, drawn once at their size and scaled whole. Its own
     /// geometry never changes, so nothing is rasterized anew on the way.
     let face = SwipeFace(frame: NSRect(x: 0, y: 0, width: SwipeSign.size, height: SwipeSign.size))
-    private let icon = NSImageView()
-    private var shownIcon = ("", false)
     /// 0 is lost in the blur, 1 is there.
     private var appear: CGFloat = 0
     /// The swell at the trigger, over 1.
@@ -169,10 +167,7 @@ final class SwipeSign: NSView {
         super.init(frame: NSRect(origin: frame.origin, size: NSSize(width: Self.size, height: Self.size))
             .insetBy(dx: -Self.room, dy: -Self.room))
         face.setFrameOrigin(NSPoint(x: Self.room, y: Self.room))
-        icon.imageScaling = .scaleNone
-        icon.frame = face.bounds
         face.wantsLayer = true
-        face.addSubview(icon)
         addSubview(face)
         wantsLayer = true
         layerUsesCoreImageFilters = true
@@ -184,25 +179,14 @@ final class SwipeSign: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func show(_ target: SwipeTarget, part: CGFloat, appear: CGFloat = 1) {
-        // Its mass sits below its box's middle, a star's most: lift by eye.
-        icon.frame = face.bounds.offsetBy(dx: 0, dy: target.icon == "star.fill" ? 1 : 0.5)
         self.appear = appear
         pose()
         face.target = target
         face.part = part
-        let full = part >= 0.78
-        // Set only when it changes: a new image would cut the bounce short.
-        if shownIcon != (target.icon, full) {
-            shownIcon = (target.icon, full)
-            let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
-                .applying(.init(paletteColors: [full ? .white : .labelColor]))
-            icon.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
-                .withSymbolConfiguration(look)
-        }
         face.needsDisplay = true
     }
 
-    /// Armed: the disc pops lightly, and the icon with it.
+    /// Armed: the disc pops lightly, its icon with it.
     func pop() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         // Up from where it is, then down on a spring: no jump to the top.
@@ -214,11 +198,6 @@ final class SwipeSign: NSView {
             guard let self else { return }
             Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
-        // The icon swells and comes back where it is: nothing moves up.
-        icon.addSymbolEffect(.scale.up.byLayer)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-            self?.icon.removeSymbolEffect(ofType: .scale)
-        }
     }
 
     /// Back into the blur, where it stands.
@@ -272,14 +251,41 @@ final class SwipeFace: NSView {
         let thin: CGFloat = 3.5
         let thick = thin + (radius - thin) * max(0, (part - Self.round) / (1 - Self.round))
         let sweep = 360 * min(part / Self.round, 1)
-        target.color.set()
-        guard part < 1 else { return disc(radius).fill() }
-        let ring = NSBezierPath()
-        ring.appendArc(
-            withCenter: middle, radius: radius - thick / 2, startAngle: 90, endAngle: 90 - sweep, clockwise: true
-        )
-        ring.lineWidth = thick
-        ring.lineCapStyle = .round
-        ring.stroke()
+        // What the colour covers, as one shape: the icon over it is white.
+        let ring = CGMutablePath()
+        if part < 1 {
+            let arc = CGMutablePath()
+            arc.addArc(
+                center: middle, radius: radius - thick / 2, startAngle: .pi / 2,
+                endAngle: .pi / 2 - sweep * .pi / 180, clockwise: true
+            )
+            ring.addPath(arc.copy(strokingWithWidth: thick, lineCap: .round, lineJoin: .round, miterLimit: 1))
+        } else {
+            ring.addEllipse(in: bounds)
+        }
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.setFillColor(target.color.cgColor)
+        context.addPath(ring)
+        context.fillPath()
+        icon(.labelColor, at: middle)
+        context.saveGState()
+        context.addPath(ring)
+        context.clip()
+        icon(.white, at: middle)
+        context.restoreGState()
+    }
+
+    private func icon(_ color: NSColor, at middle: NSPoint) {
+        let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            .applying(.init(paletteColors: [color]))
+        guard let image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
+            .withSymbolConfiguration(look)
+        else { return }
+        // Its mass sits below its box's middle, a star's most: lift by eye.
+        let lift: CGFloat = target.icon == "star.fill" ? 1 : 0.5
+        image.draw(in: NSRect(
+            x: middle.x - image.size.width / 2, y: middle.y - image.size.height / 2 + lift,
+            width: image.size.width, height: image.size.height
+        ))
     }
 }

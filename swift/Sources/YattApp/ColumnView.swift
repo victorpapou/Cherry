@@ -2652,43 +2652,52 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // Under the pointer: a light grey ground, and the top corner turns
         // down as a book's page does.
         let turned = noteFold[rows[index].taskId] ?? 0
-        let fold = 6 * turned
-        if turned > 0 {
-            NSColor.labelColor.withAlphaComponent(0.09 * turned).setFill()
-        }
+        // The view is flipped: the top is minY.
         let edge = rect.insetBy(dx: 0.5, dy: 0.5)
-        let rim = NSBezierPath.smooth(edge, radius: 4.5)
-        NSGraphicsContext.saveGraphicsState()
-        if fold > 0.2 {
-            // The view is flipped: the top is minY.
-            let cut = NSBezierPath(rect: rect.insetBy(dx: -2, dy: -2))
-            cut.move(to: NSPoint(x: edge.maxX - fold, y: edge.minY - 2))
-            cut.line(to: NSPoint(x: edge.maxX - fold, y: edge.minY))
-            cut.line(to: NSPoint(x: edge.maxX, y: edge.minY + fold))
-            cut.line(to: NSPoint(x: edge.maxX + 2, y: edge.minY + fold))
-            cut.line(to: NSPoint(x: edge.maxX + 2, y: edge.minY - 2))
-            cut.close()
-            cut.windingRule = .evenOdd
-            cut.addClip()
+        let cut = 4.5 + 1.5 * turned
+        let from = NSPoint(x: edge.maxX - cut, y: edge.minY)
+        let to = NSPoint(x: edge.maxX, y: edge.minY + cut)
+        // The top corner eases from round to a straight crease, never
+        // leaving the plate.
+        func ease(_ round: NSPoint, _ third: CGFloat) -> NSPoint {
+            let straight = NSPoint(x: from.x + cut * third, y: from.y + cut * third)
+            return NSPoint(x: round.x + (straight.x - round.x) * turned, y: round.y + (straight.y - round.y) * turned)
         }
-        if turned > 0 { rim.fill() }
+        let rim = NSBezierPath()
+        let r: CGFloat = 4.5, k = r * 0.45
+        rim.move(to: NSPoint(x: edge.minX + r, y: edge.minY))
+        rim.line(to: from)
+        rim.curve(
+            to: to, controlPoint1: ease(NSPoint(x: from.x + cut * 0.55, y: from.y), 1 / 3),
+            controlPoint2: ease(NSPoint(x: to.x, y: to.y - cut * 0.55), 2 / 3)
+        )
+        rim.line(to: NSPoint(x: edge.maxX, y: edge.maxY - r))
+        rim.curve(to: NSPoint(x: edge.maxX - r, y: edge.maxY),
+                  controlPoint1: NSPoint(x: edge.maxX, y: edge.maxY - k), controlPoint2: NSPoint(x: edge.maxX - k, y: edge.maxY))
+        rim.line(to: NSPoint(x: edge.minX + r, y: edge.maxY))
+        rim.curve(to: NSPoint(x: edge.minX, y: edge.maxY - r),
+                  controlPoint1: NSPoint(x: edge.minX + k, y: edge.maxY), controlPoint2: NSPoint(x: edge.minX, y: edge.maxY - k))
+        rim.line(to: NSPoint(x: edge.minX, y: edge.minY + r))
+        rim.curve(to: NSPoint(x: edge.minX + r, y: edge.minY),
+                  controlPoint1: NSPoint(x: edge.minX, y: edge.minY + k), controlPoint2: NSPoint(x: edge.minX + k, y: edge.minY))
+        rim.close()
+        if turned > 0 {
+            NSColor.labelColor.withAlphaComponent(0.045 * turned).setFill()
+            rim.fill()
+        }
         ink.setStroke()
         rim.lineWidth = 1
         rim.stroke()
-        NSGraphicsContext.restoreGraphicsState()
-        if fold > 0.2 {
+        if turned > 0.01 {
+            let inner = NSPoint(x: from.x, y: to.y)
             let leaf = NSBezierPath()
-            leaf.move(to: NSPoint(x: edge.maxX - fold, y: edge.minY))
-            leaf.line(to: NSPoint(x: edge.maxX - fold, y: edge.minY + fold - 1.5))
-            leaf.curve(
-                to: NSPoint(x: edge.maxX - fold + 1.5, y: edge.minY + fold),
-                controlPoint1: NSPoint(x: edge.maxX - fold, y: edge.minY + fold - 0.5),
-                controlPoint2: NSPoint(x: edge.maxX - fold + 0.5, y: edge.minY + fold)
-            )
-            leaf.line(to: NSPoint(x: edge.maxX, y: edge.minY + fold))
+            leaf.move(to: from)
+            leaf.line(to: NSPoint(x: inner.x, y: inner.y - 1.5))
+            leaf.curve(to: NSPoint(x: inner.x + 1.5, y: inner.y),
+                       controlPoint1: NSPoint(x: inner.x, y: inner.y - 0.5), controlPoint2: NSPoint(x: inner.x + 0.5, y: inner.y))
+            leaf.line(to: to)
             leaf.lineWidth = 1
-            leaf.lineJoinStyle = .round
-            ink.setStroke()
+            ink.withAlphaComponent(ink.alphaComponent * turned).setStroke()
             leaf.stroke()
         }
         // The bare symbol painted over with the rim's own colour: a palette
@@ -2704,7 +2713,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             return true
         }
         inked.draw(
-            in: NSRect(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
+            in: NSRect(x: rect.midX - glyph.size.width / 2 - 2 * (noteFold[rows[index].taskId] ?? 0), y: rect.midY - glyph.size.height / 2,
                        width: glyph.size.width, height: glyph.size.height),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
         )

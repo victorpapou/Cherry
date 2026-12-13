@@ -397,7 +397,10 @@ private enum Radian {
     }
 
     static let ground = dynamic(0.902, 0.13)
-    static let card = dynamic(0.965, 0.175)
+    /// A wash over the frosted ground, so the desk shows through the islands.
+    static let card = Color(nsColor: NSColor(name: nil) {
+        NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.06 : 0.6)
+    })
     static let tab = NSSize(width: 80, height: 52)
 }
 
@@ -517,6 +520,18 @@ private struct BlockingSettings: View {
     }
 }
 
+private struct Frosted: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -610,7 +625,7 @@ private struct SettingsView: View {
     @State private var picks: [SettingsModel.Page: Int] = [:]
 
     /// Over the tabs, down to the page, and the soft foot.
-    private static let above: CGFloat = 16
+    private static let above: CGFloat = 46
     private static var header: CGFloat { above + Radian.tab.height + 12 }
     private static let foot: CGFloat = 24
     /// Air under the last card at the end of the scroll.
@@ -667,7 +682,7 @@ private struct SettingsView: View {
             .padding(.top, Self.above)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Radian.ground)
+        .background(Frosted().ignoresSafeArea())
         .tint(Color(nsColor: model.accent.color))
         .ignoresSafeArea()
     }
@@ -778,7 +793,7 @@ private struct SettingsView: View {
             Titled("Спейсы") {
                 SwipeDemo(on: swipeSpaces)
                     .frame(height: 120)
-                    .background(Radian.ground)
+                    .background(Radian.card)
                     .clipShape(RoundedRectangle(cornerRadius: Radian.radius, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
@@ -951,6 +966,13 @@ final class SettingsWindow {
         window.title = "Настройки"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        // As the note's own window: the lights set in and down.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+        // The desk shows through, frosted.
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
         window.center()
 
