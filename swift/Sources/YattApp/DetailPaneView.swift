@@ -15,15 +15,48 @@ final class DetailPaneView: NSView {
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
     let emptyHint: NSTextField = {
-        let field = NSTextField(wrappingLabelWithString: "⌥-клик по задаче,\nчтобы открыть её здесь")
-        field.font = .systemFont(ofSize: Typography.taskSize)
-        field.textColor = Palette.textSecondary
-        field.alignment = .center
+        let field = NSTextField(wrappingLabelWithString: "")
         field.isSelectable = false
+        field.attributedStringValue = DetailPaneView.hint()
         field.translatesAutoresizingMaskIntoConstraints = false
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return field
     }()
+    /// The key on a plate, as the help sheet shows it.
+    private static func hint() -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineSpacing = 4
+        let text: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: Typography.taskSize),
+            .foregroundColor: Palette.textSecondary,
+            .paragraphStyle: paragraph,
+        ]
+        let size = NSSize(width: 20, height: 16)
+        let plate = NSImage(size: size, flipped: false) { rect in
+            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let path = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4)
+            NSColor(white: 1, alpha: dark ? 0.1 : 1).setFill()
+            path.fill()
+            NSColor.separatorColor.setStroke()
+            path.stroke()
+            let key = NSAttributedString(string: "⌥", attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+            let drawn = key.size()
+            key.draw(at: NSPoint(x: (rect.width - drawn.width) / 2, y: (rect.height - drawn.height) / 2))
+            return true
+        }
+        let attachment = NSTextAttachment()
+        attachment.image = plate
+        attachment.bounds = NSRect(x: 0, y: -3, width: size.width, height: size.height)
+        let result = NSMutableAttributedString(attachment: attachment)
+        result.addAttributes(text, range: NSRange(location: 0, length: result.length))
+        result.append(NSAttributedString(string: " + клик по задаче,\nчтобы открыть её здесь", attributes: text))
+        return result
+    }
+
     /// Esc in the page: the caret goes back to the board.
     var onEscape: (() -> Void)?
     /// A checkbox of the page was clicked: the board glides the task.
