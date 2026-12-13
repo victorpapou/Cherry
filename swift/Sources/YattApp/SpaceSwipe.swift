@@ -198,6 +198,15 @@ final class SwipeSign: NSView {
             guard let self else { return }
             Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
+        // The sign on the disc hops on its own, over the disc's pop.
+        let hop: (CGFloat) -> Void = { [weak self] in
+            self?.face.iconScale = $0
+            self?.face.needsDisplay = true
+        }
+        Glide.value(face, "icon", from: face.iconScale, to: 1.3, law: Motion.fast.eased, apply: hop, done: { [weak self] in
+            guard let self else { return }
+            Glide.value(face, "icon", from: face.iconScale, to: 1, law: Motion.slow.bouncy1, apply: hop)
+        })
     }
 
     /// Back into the blur, where it stands.
@@ -234,6 +243,7 @@ final class SwipeSign: NSView {
 final class SwipeFace: NSView {
     var target = SwipeTarget(icon: "tray", color: .systemGray)
     var part: CGFloat = 0
+    var iconScale: CGFloat = 1
 
     /// Where the ring has gone all the way round and starts to thicken.
     private static let round: CGFloat = 0.7
@@ -297,7 +307,7 @@ final class SwipeFace: NSView {
     /// Set as a button sets its sign: the symbol's own frame for alignment
     /// (`alignmentRect`) in the middle, not its pixels.
     private func icon(_ color: NSColor, at middle: NSPoint) {
-        let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        let look = NSImage.SymbolConfiguration(pointSize: 15 * iconScale, weight: .semibold)
             .applying(.init(paletteColors: [color]))
         guard let image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
             .withSymbolConfiguration(look)
