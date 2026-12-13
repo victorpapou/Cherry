@@ -687,9 +687,12 @@ private final class BadgeView: NSView {
         let bottom = isFlipped ? bounds.maxY : bounds.minY
         // 1. The ring: the same in both themes (owner 2026-12-13).
         context.addPath(round(0))
-        // Grey has no depth of its own on white: its ring is a dark grey, as
-        // strong as a colour's edge reads.
-        context.setFillColor(paper && tint == nil ? rgb(112, 112, 117) : CGColor(gray: 0, alpha: 0.24))
+        // On white the ring is solid and crisp, a darker shade of the face; a
+        // film of black read as a shadow (owner 2026-12-13).
+        let edgeInk = paper
+            ? tint?.blended(withFraction: 0.5, of: .black)?.cgColor ?? rgb(112, 112, 117)
+            : CGColor(gray: 0, alpha: 0.24)
+        context.setFillColor(edgeInk)
         context.fillPath()
         let lip: CGFloat = 0.5
         context.saveGState()
