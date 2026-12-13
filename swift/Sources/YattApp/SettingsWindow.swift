@@ -267,42 +267,147 @@ private struct PageIcon: View {
     }
 }
 
-/// Radian's settings (owner 2026-12-13): a sidebar of pages with coloured
-/// icons, and every page the same grouped cards of the system's controls,
-/// which follow the accent colour.
-private struct SettingsView: View {
-    @ObservedObject var model: SettingsModel
+/// Radian's rows and cards (owner 2026-12-13: one to one), under square
+/// tabs, an icon over its name.
+private enum Radian {
+    static let row: CGFloat = 42
+    static let inset: CGFloat = 12
+    static let radius: CGFloat = 14
+
+    static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
+        Color(nsColor: NSColor(name: nil) {
+            NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light, alpha: 1)
+        })
+    }
+
+    static let ground = dynamic(0.933, 0.13)
+    static let card = dynamic(0.965, 0.175)
+}
+
+private struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { model.page }, set: { if let page = $0 { model.page = page } })) {
-                ForEach(SettingsModel.Page.allCases, id: \.self) { page in
-                    Label { Text(page.title) } icon: { PageIcon(page: page) }.tag(page)
+        let shape = RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
+        VStack(spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id {
+                        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                            .padding(.horizontal, Radian.inset)
+                    }
+                    row
                 }
             }
-            .navigationSplitViewColumnWidth(190)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            Form {
+        }
+        .background(Radian.card, in: shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+    }
+}
+
+private struct Row<Control: View>: View {
+    let title: String
+    @ViewBuilder var control: Control
+
+    init(_ title: String, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.control = control()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Spacer(minLength: 8)
+            control
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, Radian.inset)
+        .frame(height: Radian.row)
+    }
+}
+
+private struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+    @Namespace private var tabs
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            VStack(alignment: .leading, spacing: 20) {
                 if model.page == .pomodoro { pomodoro } else { look }
             }
-            .formStyle(.grouped)
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    HStack(spacing: 10) {
-                        PageIcon(page: model.page)
-                        Text(model.page.title).font(.headline)
-                    }
-                    .padding(.horizontal, 6)
-                }
-                .sharedBackgroundVisibility(.hidden)
+            .padding(.horizontal, 16)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Radian.ground)
+        .ignoresSafeArea()
+    }
+
+    private func tab(_ page: SettingsModel.Page) -> some View {
+        let chosen = model.page == page
+        return Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.page = page }
+        } label: {
+            VStack(spacing: 4) {
+                PageIcon(page: page)
+                Text(page.title)
+                    .font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                    .foregroundStyle(chosen ? .primary : .secondary)
             }
+            .frame(width: 66, height: 52)
+            .background {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .matchedGeometryEffect(id: "chosen", in: tabs)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menu<T: Hashable>(
+        _ title: String, _ value: Binding<T>, _ options: [T], name: @escaping (T) -> String
+    ) -> some View {
+        Row(title) {
+            // Radian's pop-up: the value, then a small round chevron.
+            Menu {
+                Picker(title, selection: value) {
+                    ForEach(options, id: \.self) { Text(name($0)).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 7) {
+                    Text(name(value.wrappedValue))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .frame(width: 17, height: 17)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .opacity(model.locked && title != "Рабочая колонка" ? 0.4 : 1)
         }
     }
 
     private func minutes(_ title: String, _ value: Binding<UInt32>, _ usual: [UInt32]) -> some View {
-        Picker(title, selection: value) {
-            ForEach(Set(usual).union([value.wrappedValue]).sorted(), id: \.self) { Text("\($0) мин").tag($0) }
+        menu(title, value, Set(usual).union([value.wrappedValue]).sorted()) { "\($0) мин" }
+    }
+
+    private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
+        Row(title) {
+            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.regular)
         }
     }
 
@@ -311,33 +416,36 @@ private struct SettingsView: View {
     }
 
     @ViewBuilder private var pomodoro: some View {
-        Section {
-            minutes("Работа", bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
-            minutes("Короткий перерыв", bound(\.shortBreak), [3, 5, 10, 15])
-            minutes("Длинный перерыв", bound(\.longBreak), [10, 15, 20, 30])
-            Picker("Длинный перерыв после каждой", selection: bound(\.every)) {
-                ForEach(2...8 as ClosedRange<UInt32>, id: \.self) { Text("\($0)-й").tag($0) }
+        Group {
+            Card {
+                minutes("Работа", bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
+                minutes("Короткий перерыв", bound(\.shortBreak), [3, 5, 10, 15])
+                minutes("Длинный перерыв", bound(\.longBreak), [10, 15, 20, 30])
+                menu("Длинный перерыв после каждой", bound(\.every), Array(2...8)) { "\($0)-й" }
             }
-        } footer: {
-            if model.locked { Text("Идёт помидор: остановите его, чтобы настроить") }
+            Card {
+                toggle("Перерыв стартует сам", bound(\.autoBreak))
+                toggle("Работа стартует сама", bound(\.autoWork))
+            }
         }
         .disabled(model.locked)
-        Section {
-            Toggle("Перерыв стартует сам", isOn: bound(\.autoBreak))
-            Toggle("Работа стартует сама", isOn: bound(\.autoWork))
+        Card {
+            menu(
+                "Рабочая колонка",
+                Binding(get: { model.column }, set: { model.column = $0; model.onColumn($0) }),
+                model.columns.map(\.id)
+            ) { id in model.columns.first { $0.id == id }?.title ?? id }
         }
-        .disabled(model.locked)
-        Section {
-            Picker("Рабочая колонка", selection: Binding(
-                get: { model.column }, set: { model.column = $0; model.onColumn($0) }
-            )) {
-                ForEach(model.columns, id: \.id) { Text($0.title).tag($0.id) }
-            }
+        if model.locked {
+            Text("Идёт помидор: остановите его, чтобы настроить")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.horizontal, Radian.inset).padding(.top, -12)
         }
     }
 
     private var look: some View {
-        Section("Линии подзадач") {
+        Card {
+            Row("Линии подзадач") { EmptyView() }
             TreePictures {
                 // The boards on screen take it at once.
                 func redraw(_ view: NSView) {
@@ -347,7 +455,8 @@ private struct SettingsView: View {
                 NSApp.windows.compactMap(\.contentView).forEach(redraw)
             }
             .frame(height: TreeTile.size.height)
-            .listRowInsets(EdgeInsets(top: 10, leading: 2, bottom: 6, trailing: 2))
+            .padding(.vertical, 10)
+            .padding(.horizontal, 2)
         }
     }
 }
@@ -373,22 +482,19 @@ final class SettingsWindow {
 
     init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 440),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 460),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 660, height: 440))
-        // The bar with the page's name is SwiftUI's.
-        host.sceneBridgingOptions = [.toolbars]
+        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 480, height: 460))
         // One size for every page.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 660, height: 440))
+        window.setContentSize(NSSize(width: 480, height: 460))
         window.title = "Настройки"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.center()
 
