@@ -479,7 +479,12 @@ private struct SettingsView: View {
                     .frame(width: Radian.tab.width, height: Radian.tab.height)
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .offset(x: at * (Radian.tab.width + 4))
-                    .animation(.interpolatingSpring(stiffness: 710, damping: 42), value: model.page)
+                    .animation(
+                        .interpolatingSpring(
+                            stiffness: Motion.slow.stiffness, damping: Motion.slow.eased.damping
+                        ),
+                        value: model.page
+                    )
             }
             .padding(.top, 8)
             .padding(.bottom, 12)
