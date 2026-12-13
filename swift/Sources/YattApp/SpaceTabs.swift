@@ -1986,7 +1986,7 @@ final class TabScroller: NSScrollView {
         let step = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
         let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
-        contentView.scroll(to: NSPoint(x: x, y: 0))
+        contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
     }
 }
