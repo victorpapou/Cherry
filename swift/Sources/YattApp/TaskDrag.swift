@@ -76,6 +76,8 @@ final class TaskDrag {
     /// Everything carried, top to bottom: one task, or all the picked ones.
     private var carried: [String] = []
     private var picked: Set<String> = []
+    /// The tasks in hand, to draw their branches once they have landed.
+    private var moved: Set<String> = []
 
     /// The rest of a carried stack: a sheet each, under the card, trailing
     /// it on a spring of its own.
@@ -194,12 +196,14 @@ final class TaskDrag {
                 editor.needsDisplay = true
                 rows.removeSubrange(start..<end)
                 carried = [rowId]
+                moved = [taskId]
                 var next = start
                 while next < rows.count {
                     guard picked.contains(rows[next].taskId) else { next += 1; continue }
                     var last = next + 1
                     while last < rows.count, rows[last].lastDepth > rows[next].lastDepth { last += 1 }
                     carried.append(rows[next].rowId)
+                    moved.insert(rows[next].taskId)
                     let whole = rows[next..<last].reduce(rows[next].frame) { $0.union($1.frame) }
                     if let image = picture(whole, of: editor) {
                         extras.append((image, editor.convert(whole, to: root), rows[next].lastDepth))
@@ -398,11 +402,11 @@ final class TaskDrag {
         for index in sheets.indices {
             var sheet = sheets[index]
             let level = CGFloat(min(index + 1, 2))
-            let goal = CGPoint(x: card.frame.minX + 6 * level, y: card.frame.minY + 5 * level * down)
+            let goal = CGPoint(x: card.frame.minX + 6 * level, y: card.frame.minY + 7 * level * down)
             // Further down the stack, the softer the pull.
-            let pull = 0.09 / (1 + 0.35 * CGFloat(index))
-            sheet.velocity.dx = (sheet.velocity.dx + (goal.x - sheet.at.x) * pull) * 0.72
-            sheet.velocity.dy = (sheet.velocity.dy + (goal.y - sheet.at.y) * pull) * 0.72
+            let pull = 0.055 / (1 + 0.5 * CGFloat(index))
+            sheet.velocity.dx = (sheet.velocity.dx + (goal.x - sheet.at.x) * pull) * 0.76
+            sheet.velocity.dy = (sheet.velocity.dy + (goal.y - sheet.at.y) * pull) * 0.76
             sheet.at.x += sheet.velocity.dx
             sheet.at.y += sheet.velocity.dy
             if calm { sheet.at = goal }
@@ -415,7 +419,7 @@ final class TaskDrag {
                     height: size.height + (card.frame.height - size.height) * 0.15
                 )
             )
-            if !calm { sheet.view.frameCenterRotation = max(-4, min(4, -sheet.velocity.dx * 0.5)) }
+            if !calm { sheet.view.frameCenterRotation = max(-1.5, min(1.5, -sheet.velocity.dx * 0.15)) }
             sheets[index] = sheet
         }
     }
@@ -473,7 +477,9 @@ final class TaskDrag {
                 rows.insert((lane.preview.frame.minY - Self.inset.height, depth), at: target.index)
             }
             let path = CGMutablePath()
-            for (index, row) in rows.enumerated() where row.depth > 0 {
+            // No branch to the drop place: it is not at rest.
+            let gap = target?.lane == number ? target?.index : nil
+            for (index, row) in rows.enumerated() where row.depth > 0 && index != gap {
                 guard let parent = rows[..<index].last(where: { $0.depth == row.depth - 1 }) else { continue }
                 let textTop = Layout.rowSpacing / 2
                 let next = rows[(index + 1)...].first { $0.depth <= row.depth }
@@ -744,6 +750,7 @@ final class TaskDrag {
             $0.editor.display()
         }
         lanes = []
+        editors.forEach { $0.1.connect(moved) }
         views.forEach { $0.removeFromSuperview() }
     }
 }
@@ -754,6 +761,7 @@ final class TaskDrag {
 final class TaskSlide {
     private var stages: [DragStage] = []
     private var cards: [NSImageView] = []
+    private var landed: (editors: [ColumnTextView], taskIds: Set<String>)?
 
     func run(
         taskId: String, editors: [ColumnTextView], spring: Spring = Motion.faster.bouncy1, change: () -> Void
@@ -766,6 +774,7 @@ final class TaskSlide {
         taskIds: Set<String>, editors: [ColumnTextView], spring: Spring, change: () -> Void
     ) {
         finish()
+        landed = (editors, taskIds)
         guard let root = editors.first?.window?.contentView else { return change() }
         editors.forEach { $0.rendersAll = true }
         defer { editors.forEach { $0.rendersAll = false } }
@@ -849,6 +858,7 @@ final class TaskSlide {
 
     private func finish() {
         cards.forEach { $0.removeFromSuperview() }
+        if !cards.isEmpty { landed.map { done in done.editors.forEach { $0.connect(done.taskIds) } } }
         cards = []
         stages.forEach { $0.removeFromSuperview() }
         stages = []

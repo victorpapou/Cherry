@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Quartz
 import YattFFIBindings
 import YattUI
@@ -367,7 +368,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// Page mode (the inspector): this task's title as the first line, its
     /// subtasks below. `nil` for a board column.
     let pageTaskId: String?
-    private var isPage: Bool { pageTaskId != nil }
+    var isPage: Bool { pageTaskId != nil }
 
     /// Last snapshot shown in this column, in paragraph order.
     var rows: [TaskRow] = []
@@ -630,6 +631,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private var highlight: RowHighlight?
 
     private func showCommandHover() {
+        syncTreeStates()
         guard let hover = commandHover, let area = rowArea(hover.row) else {
             dismissHighlight()
             return
@@ -674,6 +676,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var liftedRow: String?
     /// Set while the rows are pictured to be dragged: their connectors are
     /// drawn live over the pictures instead.
+    var blockEnds: (Int, Int)?
+    var litBranches: Set<String> = []
+    var hiddenBranches: [String: CGFloat] = [:]
+    var drawnBranches: [String: CGFloat] = [:]
+    func redrawDecorations() { overlay?.needsDisplay = true }
+
     var hidesTree = false {
         didSet { needsDisplay = true }
     }
@@ -1641,6 +1649,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if !isPage, flags.contains(.command), flags.isDisjoint(with: [.shift, .option, .control]),
            (123...126).contains(key)
         {
+            if picksRows {
+                movePicked(key)
+                return
+            }
             switch key {
             case 123, 124:
                 let index = column.index + (key == 123 ? -1 : 1)
@@ -1652,7 +1664,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         if !isPage, blockKey(event) { return }
         if key == 48 {
-            performIndent(outdent: flags.contains(.shift))
+            keepingPicked { performIndent(outdent: flags.contains(.shift)) }
             return
         }
         super.keyDown(with: event)
@@ -2473,11 +2485,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         effectiveAppearance.performAsCurrentDrawingAppearance {
             lineColor = Palette.opaqueTreeLine()
         }
+        let shown = branch(into: index)
+        guard shown.alpha > 0, shown.length > 0 else { return }
         context.saveGState()
+        context.setAlpha(shown.alpha)
         context.setStrokeColor(lineColor.cgColor)
         context.setLineWidth(Layout.treeLineWidth)
         context.setLineCap(.round)
-        context.addPath(path)
+        context.addPath(
+            shown.length < 1 && TreeStyle.current != .dots
+                ? Path(path).trimmedPath(from: 0, to: shown.length).cgPath : path
+        )
         if TreeStyle.current == .dots {
             context.setFillColor(lineColor.cgColor)
             context.fillPath()
@@ -2779,6 +2797,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         overlay?.needsDisplay = true
         needsDisplay = true
+        if !isApplyingSnapshot { syncTreeStates() }
         syncTypingAttributes()
         pinEmptyLineCaret()
         DispatchQueue.main.async { [weak self] in self?.pinEmptyLineCaret() }

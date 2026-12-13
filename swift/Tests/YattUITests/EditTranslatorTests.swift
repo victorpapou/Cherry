@@ -641,7 +641,7 @@ final class EditTranslatorTests: XCTestCase {
         XCTAssertEqual(
             decision,
             .dispatch(
-                [.outdent(id: "s1"), .outdent(id: "s2")],
+                [.outdent(id: "s2"), .outdent(id: "s1")],
                 caretAfter: 1,
                 expectedText: "\nA\nS1\nS2"
             )

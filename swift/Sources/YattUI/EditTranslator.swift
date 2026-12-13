@@ -201,6 +201,8 @@ public struct EditTranslator: Sendable {
                 commands.append(.indent(id: row.id))
             }
         }
+        // Out from the bottom up: taken from the top, two siblings swap.
+        if outdent { commands.reverse() }
         return .dispatch(commands, caretAfter: offset, expectedText: render(rows))
     }
 

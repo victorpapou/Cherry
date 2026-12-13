@@ -1,5 +1,6 @@
 import AppKit
 import YattFFIBindings
+import YattUI
 
 /// A selection that shows plates is a selection of tasks: the keys act on
 /// them whole, subtasks along (owner 2026-12-13).
@@ -52,17 +53,16 @@ extension ColumnTextView {
     func blockKey(_ event: NSEvent) -> Bool {
         guard let span = pickedSpan else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 51 || event.keyCode == 117 {
+            deletePicked()
+            return true
+        }
         switch Int(event.keyCode) {
         case 125, 126:
             guard flags.subtracting(.shift).isEmpty else { return false }
             let down = event.keyCode == 125
             if flags.contains(.shift) {
-                if down {
-                    let next = subtreeEnd(span.last)
-                    if next < rows.count { pick(span.first, next) }
-                } else if span.first > 0 {
-                    pick(span.first - 1, span.last)
-                }
+                extend(down: down, span: span)
             } else {
                 let next = down ? subtreeEnd(span.first) : span.first - 1
                 if rows.indices.contains(next) { pick(next, next) }
@@ -70,13 +70,89 @@ extension ColumnTextView {
         case 36:
             guard flags.isEmpty else { return false }
             toggleBlockSelection()
-        case 51, 117:
-            guard flags.isEmpty else { return false }
-            deletePicked()
         default:
             return false
         }
         return true
+    }
+
+    /// ⇧↑↓ moves the far end from where the picking began, both ways.
+    private func extend(down: Bool, span: (first: Int, last: Int)) {
+        var (anchor, head) = blockEnds ?? (0, 0)
+        if blockEnds == nil || picked(anchor, head) != selectedRange() {
+            (anchor, head) = down ? (span.first, span.last) : (span.last, span.first)
+        }
+        let next: Int
+        if down {
+            next = head >= anchor ? subtreeEnd(head) : min(subtreeEnd(head), anchor)
+        } else {
+            next = head - 1
+        }
+        guard rows.indices.contains(next) else { return }
+        blockEnds = (anchor, next)
+        pick(min(anchor, next), max(anchor, next))
+    }
+
+    private func picked(_ one: Int, _ other: Int) -> NSRange? {
+        guard rows.indices.contains(one), rows.indices.contains(other),
+              let start = titleRange(min(one, other)),
+              let end = titleRange(subtreeEnd(max(one, other)) - 1)
+        else { return nil }
+        return NSRange(location: start.location, length: NSMaxRange(end) - start.location)
+    }
+
+    /// Runs a change and picks the same tasks again.
+    func keepingPicked(_ change: () -> Void) {
+        guard picksRows, let span = pickedSpan else { return change() }
+        let (first, last) = (rows[span.first].taskId, rows[span.last].taskId)
+        change()
+        apply(rows: fetchRows())
+        guard let start = rows.firstIndex(where: { $0.taskId == first }),
+              let end = rows.firstIndex(where: { $0.taskId == last }),
+              let from = titleRange(start), let to = titleRange(end), NSMaxRange(to) >= from.location
+        else { return }
+        setSelectedRange(NSRange(location: from.location, length: NSMaxRange(to) - from.location))
+    }
+
+    /// ⌘ with an arrow takes every picked block along.
+    func movePicked(_ key: Int) {
+        flushPendingRename()
+        let roots = pickedRoots
+        guard let first = roots.first, let last = roots.last else { return }
+        var commands: [Command] = []
+        if key == 123 || key == 124 {
+            let index = column.index + (key == 123 ? -1 : 1)
+            guard ColumnId.all.indices.contains(index) else { return }
+            commands = [.move(ids: roots.map(\.id), to: ColumnId.all[index], after: nil)]
+        } else {
+            // Among siblings only, past the neighbour.
+            guard roots.allSatisfy({ $0.parent == first.parent }),
+                  let start = rows.firstIndex(where: { $0.id == first.id }),
+                  let end = rows.firstIndex(where: { $0.id == last.id })
+            else { return NSSound.beep() }
+            let before: String?
+            if key == 126 {
+                guard let previous = rows[..<start].last(where: { $0.depth <= first.depth }),
+                      previous.depth == first.depth
+                else { return }
+                before = previous.id
+            } else {
+                let next = subtreeEnd(end)
+                guard next < rows.count, rows[next].depth == last.depth else { return }
+                let after = subtreeEnd(next)
+                before = after < rows.count && rows[after].depth == last.depth ? rows[after].id : nil
+            }
+            commands = roots.map { .place(id: $0.id, to: column, parent: $0.parent, before: before) }
+        }
+        keepingPicked {
+            do {
+                try store.dispatch(commands)
+            } catch {
+                NSSound.beep()
+                store.reloadAll()
+            }
+            apply(rows: fetchRows())
+        }
     }
 
     func copyPicked(cut: Bool) {
