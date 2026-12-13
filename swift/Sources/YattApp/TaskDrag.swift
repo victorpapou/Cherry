@@ -869,6 +869,7 @@ final class TaskDrag {
 @MainActor
 final class TaskSlide {
     private var stages: [DragStage] = []
+    private var sky: NSView?
     private var cards: [NSImageView] = []
     private var landed: (editors: [ColumnTextView], taskIds: Set<String>)?
 
@@ -953,9 +954,12 @@ final class TaskSlide {
             editor.addSubview(stage)
             stages.append(stage)
         }
-        let sky = Self.under(header: editors.first, in: root)
-        flying.forEach { sky.addSubview($0) }
-        stages.append(sky)
+        let ends = flying.map(\.frame) + moves.compactMap { move in
+            flying.contains(where: { $0 === move.view }) ? NSRect(origin: move.to, size: move.view.frame.size) : nil
+        }
+        let sky = Self.sky(ends, editor: editors.first, in: root)
+        flying.forEach { (sky ?? root).addSubview($0) }
+        self.sky = sky
         cards = flying
         var left = moves.count
         for move in moves {
@@ -967,37 +971,47 @@ final class TaskSlide {
         }
     }
 
-    /// Where cards fly: the window below the columns' headers, melting at
-    /// their line. It counts as the root does, so frames need no converting.
-    private static func under(header editor: NSView?, in root: NSView) -> DragStage {
-        var rect = root.bounds
+    /// A sheet exactly over the window, for cards that pass under the
+    /// columns' headers: they melt at the line. Nil when none goes there,
+    /// and then they fly in the window itself.
+    private static func sky(_ frames: [NSRect], editor: NSView?, in root: NSView) -> NSView? {
         var view = editor
         while let now = view, !(now is BoardView) { view = now.superview }
-        let flipped = root.isFlipped
-        if let board = view as? BoardView {
-            let line = root.convert(NSPoint(x: 0, y: board.headerLine), from: board).y
-            if flipped { rect = NSRect(x: 0, y: line, width: rect.width, height: rect.maxY - line) }
-            else { rect.size.height = line }
-        }
-        let sky = DragStage(frame: rect)
-        sky.bounds = rect
+        guard let board = view as? BoardView,
+              frames.contains(where: { board.convert($0, from: root).minY < board.headerLine })
+        else { return nil }
+        let sky = Sky(frame: root.bounds)
+        sky.upsideDown = root.isFlipped
         sky.wantsLayer = true
-        let mask = CAGradientLayer()
-        mask.frame = sky.layer?.bounds ?? rect
-        let downward = sky.layer?.contentsAreFlipped() ?? true
-        mask.startPoint = CGPoint(x: 0.5, y: downward ? 0 : 1)
-        mask.endPoint = CGPoint(x: 0.5, y: downward ? 1 : 0)
-        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
-        mask.locations = [0, NSNumber(value: Double(min(16 / max(rect.height, 1), 1)))]
-        sky.layer?.mask = mask
         root.addSubview(sky)
+        let line = sky.convert(NSPoint(x: 0, y: board.headerLine), from: board).y
+        let size = sky.bounds.size, band: CGFloat = 16
+        // The layer counts from the top only when the view does.
+        let fromTop = sky.layer?.contentsAreFlipped() ?? sky.isFlipped
+        let mask = CAGradientLayer()
+        mask.frame = fromTop
+            ? CGRect(x: 0, y: line, width: size.width, height: max(size.height - line, 1))
+            : CGRect(x: 0, y: 0, width: size.width, height: max(line, 1))
+        mask.startPoint = CGPoint(x: 0.5, y: fromTop ? 0 : 1)
+        mask.endPoint = CGPoint(x: 0.5, y: fromTop ? 1 : 0)
+        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
+        mask.locations = [0, NSNumber(value: Double(min(band / mask.frame.height, 1)))]
+        sky.layer?.mask = mask
         return sky
+    }
+
+    private final class Sky: NSView {
+        var upsideDown = false
+        override var isFlipped: Bool { upsideDown }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
     private func finish() {
         cards.forEach { $0.removeFromSuperview() }
         if !cards.isEmpty { landed.map { done in done.editors.forEach { $0.connect(done.taskIds) } } }
         cards = []
+        sky?.removeFromSuperview()
+        sky = nil
         stages.forEach { $0.removeFromSuperview() }
         stages = []
     }

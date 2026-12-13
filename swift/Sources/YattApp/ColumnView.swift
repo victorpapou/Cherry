@@ -1944,6 +1944,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let key = Int(event.keyCode)
         let character = event.charactersIgnoringModifiers?.lowercased()
 
+        // ← with nothing before the caret: the same way out, to the title's end.
+        if key == 123, !isPage, !picksRows, flags.isDisjoint(with: [.command, .shift, .option, .control]),
+           selectedRange() == NSRange(location: 0, length: 0), let onUpOut
+        {
+            return onUpOut(.greatestFiniteMagnitude)
+        }
         if key == 126, !isPage, !picksRows, flags.isDisjoint(with: [.command, .shift, .option, .control]),
            selectedRange().length == 0, let window, let onUpOut
         {

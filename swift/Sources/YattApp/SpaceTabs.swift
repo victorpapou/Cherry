@@ -339,19 +339,25 @@ final class SpaceTabs: NSView {
             lifted = now.id
             dropdown?.close()
             setHovered(nil)
-            if now.id != current { onSelect?(now.id) }
+            // Carrying a tab does not open it. The glass stays on the open
+            // one, with its name, wherever that goes.
             strip.addSubview(tabs[from].button)
-            tabs.forEach { $0.twin.alphaValue = $0.id == now.id ? 1 : 0 }
-            plate.held = from
-            // What is carried goes over the rest, glass and name both.
-            addSubview(plate, positioned: .above, relativeTo: strip)
+            tabs.forEach { $0.twin.alphaValue = $0.id == current ? 1 : 0 }
+            plate.held = tabs.firstIndex { $0.id == current }
+            // What is carried goes over the rest.
+            if now.id == current {
+                addSubview(plate, positioned: .above, relativeTo: strip)
+            } else {
+                raise(tabs[from].button, true)
+            }
         }
         let button = tabs[from].button
         let width = button.frame.width
         let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
         let x = min(max(now.home + travel, 0), total - width - Self.gap)
-        button.setFrameOrigin(NSPoint(x: x, y: 0))
-        Glide.span(plate, x: x, width: width, spring: Motion.faster.eased)
+        // One spring for the tab and its glass: they never come apart.
+        Glide.span(button, x: x, width: width, spring: Motion.faster.eased)
+        if now.id == current { Glide.span(plate, x: x, width: width, spring: Motion.faster.eased) }
         // Its place: past the middles of the tabs before it.
         var edge: CGFloat = 0
         var place = 0
@@ -387,16 +393,28 @@ final class SpaceTabs: NSView {
             defer { x += tab.face.width + Self.gap }
             return NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
         })
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             // Already carrying again: it stays on top.
             guard let self, pull?.moving != true else { return }
             addSubview(plate, positioned: .below, relativeTo: strip)
+            tabs.forEach { self.raise($0.button, false) }
             lifted = nil
             tabs.forEach { $0.twin.alphaValue = 1 }
             needsLayout = true
             if now.to != from { onMove?(now.id, now.to) }
         }
         return true
+    }
+
+    /// A carried tab that is not the open one gets a solid back, so the
+    /// others do not show through it.
+    private func raise(_ button: NSView, _ on: Bool) {
+        button.wantsLayer = true
+        button.layer?.cornerRadius = Self.height / 2
+        button.layer?.cornerCurve = .continuous
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            button.layer?.backgroundColor = on ? Palette.contentBG.cgColor : nil
+        }
     }
 
     private func settle(from: Int, to: Int, held: Bool) {
@@ -407,8 +425,10 @@ final class SpaceTabs: NSView {
         for index in order {
             let tab = tabs[index]
             if index != from || !held {
-                Glide.span(tab.button, x: x, width: tab.face.width, spring: Motion.faster.bouncy1)
-                if tab.id == current { Glide.span(plate, x: x, width: tab.face.width, spring: Motion.faster.bouncy1) }
+                // Coming to rest is softer than making way.
+                let spring = held ? Motion.faster.bouncy1 : Motion.normal.eased
+                Glide.span(tab.button, x: x, width: tab.face.width, spring: spring)
+                if tab.id == current { Glide.span(plate, x: x, width: tab.face.width, spring: spring) }
             }
             x += tab.face.width + Self.gap
         }
@@ -1322,6 +1342,11 @@ private final class TabPlate: NSView {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.style = .regular
+            // In the dark the bare glass stood too light.
+            glass.tintColor = NSColor(name: nil) {
+                $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    ? NSColor.black.withAlphaComponent(0.25) : .clear
+            }
             if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             glass.contentView = content
             surface = glass
