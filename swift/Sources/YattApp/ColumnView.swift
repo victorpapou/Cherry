@@ -2654,7 +2654,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let turned = noteFold[rows[index].taskId] ?? 0
         // The view is flipped: the top is minY.
         let edge = rect.insetBy(dx: 0.5, dy: 0.5)
-        let cut = 4.5 + 1.5 * turned
+        let cut = 4.5 + 3 * turned
         let from = NSPoint(x: edge.maxX - cut, y: edge.minY)
         let to = NSPoint(x: edge.maxX, y: edge.minY + cut)
         // The top corner eases from round to a straight crease, never
@@ -2682,7 +2682,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                   controlPoint1: NSPoint(x: edge.minX, y: edge.minY + k), controlPoint2: NSPoint(x: edge.minX + k, y: edge.minY))
         rim.close()
         if turned > 0 {
-            NSColor.labelColor.withAlphaComponent(0.045 * turned).setFill()
+            NSColor.labelColor.withAlphaComponent(0.022 * turned).setFill()
             rim.fill()
         }
         ink.setStroke()
@@ -2706,6 +2706,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard let glyph = NSImage(systemSymbolName: "text.menu", accessibilityDescription: "Заметка")?
             .withSymbolConfiguration(configuration)
         else { return }
+        // The sign stays put; the turned corner cuts it.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if turned > 0.01 {
+            let size = cut * turned
+            let clip = NSBezierPath(rect: rect)
+            clip.appendRect(NSRect(x: edge.maxX - size - 1, y: edge.minY, width: size + 1, height: size + 1))
+            clip.windingRule = .evenOdd
+            clip.addClip()
+        }
         let inked = NSImage(size: glyph.size, flipped: false) { area in
             glyph.draw(in: area)
             ink.set()
@@ -2713,7 +2723,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             return true
         }
         inked.draw(
-            in: NSRect(x: rect.midX - glyph.size.width / 2 - 2 * (noteFold[rows[index].taskId] ?? 0), y: rect.midY - glyph.size.height / 2,
+            in: NSRect(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
                        width: glyph.size.width, height: glyph.size.height),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
         )

@@ -399,7 +399,7 @@ private enum Radian {
     static let ground = dynamic(0.902, 0.13)
     /// A wash over the frosted ground, so the desk shows through the islands.
     static let card = Color(nsColor: NSColor(name: nil) {
-        NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.06 : 0.6)
+        NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.06 : 0.5)
     })
     static let tab = NSSize(width: 80, height: 52)
 }
@@ -518,18 +518,6 @@ private struct BlockingSettings: View {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?
             .deletingPathExtension().lastPathComponent ?? id
     }
-}
-
-private struct Frosted: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 private struct Card<Content: View>: View {
@@ -682,7 +670,6 @@ private struct SettingsView: View {
             .padding(.top, Self.above)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Frosted().ignoresSafeArea())
         .tint(Color(nsColor: model.accent.color))
         .ignoresSafeArea()
     }
@@ -961,7 +948,19 @@ final class SettingsWindow {
         let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 420, height: 580))
         // One size for every page.
         host.sizingOptions = []
-        window.contentViewController = host
+        // The glass is the window's own view, the pages lie on it: put
+        // behind them from SwiftUI it stayed a flat grey.
+        let glass = NSVisualEffectView()
+        glass.material = .popover
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        host.view.frame = glass.bounds
+        host.view.autoresizingMask = [.width, .height]
+        glass.addSubview(host.view)
+        let frame = NSViewController()
+        frame.view = glass
+        frame.addChild(host)
+        window.contentViewController = frame
         window.setContentSize(NSSize(width: 420, height: 580))
         window.title = "Настройки"
         window.titleVisibility = .hidden
