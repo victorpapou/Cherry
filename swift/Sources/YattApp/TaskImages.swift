@@ -17,8 +17,8 @@ enum TaskImages {
         shuffle: (from: [String], progress: CGFloat)? = nil, lift: [String: CGFloat] = [:],
         in context: CGContext
     ) {
-        // The halo is a cut-out, not a colour: everything is drawn in a
-        // transparency layer and it thins the images behind it softly, so
+        // The outer ring is a cut-out, not a colour: everything is drawn in
+        // a transparency layer and the ring clears the images behind it, so
         // it shows whatever is under the block (window, selection active or
         // inactive, light theme). Owner 2026-12-12: «пробуй маски».
         context.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -151,14 +151,6 @@ enum TaskImages {
         context: CGContext
     ) {
         let shape = continuous(rect, radius)
-        // Sketch «Картинка»: three shadows of blur 4 in the window's colour.
-        // Here a mask: they erase what lies behind, and the window shows.
-        context.saveGState()
-        context.setBlendMode(.destinationOut)
-        context.setShadow(offset: .zero, blur: Layout.imageHaloBlur, color: NSColor.black.cgColor)
-        NSColor.black.setFill()
-        for _ in 0..<3 { shape.fill() }
-        context.restoreGState()
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         if let image = thumbnail(path) {
@@ -176,6 +168,10 @@ enum TaskImages {
         NSGraphicsContext.restoreGraphicsState()
         // A hair just outside the image (it keeps its whole frame) and a rim
         // inside; under the pointer the outline darkens, no thicker.
+        context.saveGState()
+        context.setBlendMode(.clear)
+        ring(rect, radius: radius, width: Layout.imageBorderWidth, color: .black)
+        context.restoreGState()
         ring(rect, radius: radius, width: Layout.imageHairWidth, color: Palette.imageHair)
         if weight > 0 {
             ring(rect, radius: radius, width: Layout.imageHairWidth, color: NSColor.black.withAlphaComponent(0.35 * weight))
