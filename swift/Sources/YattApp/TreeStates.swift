@@ -32,7 +32,7 @@ extension ColumnTextView {
         guard !isPage, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         for id in taskIds where rows.contains(where: { $0.taskId == id }) {
             drawnBranches[id] = 0
-            Glide.value(self, "draw-\(id)", from: 0, to: 1, law: Motion.slow.eased, apply: { [weak self] value in
+            Glide.value(self, "draw-\(id)", from: 0, to: 1, law: Motion.normal.eased, apply: { [weak self] value in
                 self?.drawnBranches[id] = min(max(value, 0), 1)
                 self?.redrawDecorations()
             }, done: { [weak self] in

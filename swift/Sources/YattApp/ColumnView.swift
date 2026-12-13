@@ -2487,42 +2487,25 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         effectiveAppearance.performAsCurrentDrawingAppearance {
             lineColor = Palette.opaqueTreeLine()
         }
-        let line = shown.length < 1 && TreeStyle.current != .dots
-            ? Path(path).trimmedPath(from: 0, to: shown.length).cgPath : path
-        func paint() {
-            context.setStrokeColor(lineColor.cgColor)
-            context.setLineWidth(Layout.treeLineWidth)
-            context.setLineCap(.round)
-            context.addPath(line)
-            if TreeStyle.current == .dots {
-                context.setFillColor(lineColor.cgColor)
-                context.fillPath()
-            } else {
-                context.strokePath()
-            }
-        }
-        guard shown.inside < 1, let plate = rowArea(index) else {
-            context.saveGState()
-            paint()
-            context.restoreGState()
-            return
-        }
-        // The way down stays; the turn into the lit task fades.
-        let turn = line.boundingBoxOfPath.minX + 1
-        let shape = CGPath(rect: NSRect(
-            x: turn, y: plate.minY, width: plate.maxX - turn, height: plate.height
-        ), transform: nil)
+        // Everything moves along the path (owner 2026-12-13): the turn into a
+        // lit task runs back the way a moved branch runs out. Dots only fade.
+        let box = path.boundingBoxOfPath
+        let dots = TreeStyle.current == .dots
+        let way = box.width > 1 ? max(box.height - 6, 0) / (box.height + box.width) : 1
+        let length = shown.length * (way + (1 - way) * max(min(shown.inside, 1), 0))
         context.saveGState()
-        context.addRect(bounds)
-        context.addPath(shape)
-        context.clip(using: .evenOdd)
-        paint()
-        context.restoreGState()
-        context.saveGState()
-        context.addPath(shape)
-        context.clip()
-        context.setAlpha(max(shown.inside, 0))
-        paint()
+        context.setStrokeColor(lineColor.cgColor)
+        context.setLineWidth(Layout.treeLineWidth)
+        context.setLineCap(.round)
+        if dots {
+            context.setAlpha(max(shown.inside, 0))
+            context.addPath(path)
+            context.setFillColor(lineColor.cgColor)
+            context.fillPath()
+        } else if length > 0 {
+            context.addPath(length < 1 ? Path(path).trimmedPath(from: 0, to: length).cgPath : path)
+            context.strokePath()
+        }
         context.restoreGState()
     }
 
