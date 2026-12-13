@@ -343,6 +343,8 @@ final class SpaceTabs: NSView {
             strip.addSubview(tabs[from].button)
             tabs.forEach { $0.twin.alphaValue = $0.id == now.id ? 1 : 0 }
             plate.held = from
+            // What is carried goes over the rest, glass and name both.
+            addSubview(plate, positioned: .above, relativeTo: strip)
         }
         let button = tabs[from].button
         let width = button.frame.width
@@ -380,7 +382,9 @@ final class SpaceTabs: NSView {
         }
         plate.show(tabs.map(\.twin))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self else { return }
+            // Already carrying again: it stays on top.
+            guard let self, pull?.moving != true else { return }
+            addSubview(plate, positioned: .below, relativeTo: strip)
             lifted = nil
             tabs.forEach { $0.twin.alphaValue = 1 }
             needsLayout = true
