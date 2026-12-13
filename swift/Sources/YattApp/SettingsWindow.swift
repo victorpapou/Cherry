@@ -31,7 +31,7 @@ enum TreeStyle: String, CaseIterable {
 private final class TreeCard: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.labelColor.withAlphaComponent(0.04).setFill()
-        TaskImages.continuous(bounds, 14).fill()
+        TaskImages.continuous(bounds, 12).fill()
     }
 }
 
@@ -47,40 +47,36 @@ final class TreeTile: NSButton {
         }
     }
 
-    private static let height: CGFloat = 114
+    static let size = NSSize(width: 118, height: 116)
 
     init(_ style: TreeStyle) {
         self.style = style
-        super.init(frame: .zero)
+        super.init(frame: NSRect(origin: .zero, size: Self.size))
         title = ""
         isBordered = false
         setAccessibilityRole(.radioButton)
         setAccessibilityLabel(style.title)
-        translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: Self.height).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: Self.height) }
-
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 10).fill()
+        TaskImages.continuous(picture, 14).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 3, y: 3, width: bounds.width - 6, height: 92) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 90) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 10).fill()
+        TaskImages.continuous(picture, 14).fill()
         let ring = chosen ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.1)
         ring.setStroke()
-        let edge = TaskImages.continuous(chosen ? picture.insetBy(dx: -1.5, dy: -1.5) : picture.insetBy(dx: 0.5, dy: 0.5), chosen ? 11.5 : 10)
-        edge.lineWidth = chosen ? 2.5 : 1
+        let edge = TaskImages.continuous(chosen ? picture.insetBy(dx: -2, dy: -2) : picture.insetBy(dx: 0.5, dy: 0.5), chosen ? 16 : 14)
+        edge.lineWidth = chosen ? 3 : 1
         edge.stroke()
         drawList()
 
@@ -88,54 +84,98 @@ final class TreeTile: NSButton {
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
             .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
-        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 5))
+        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 6))
     }
 
-    /// A task with two under it and one more under the first, in the board's
-    /// own points, drawn at half size.
+    /// Opaque: the pieces of a line overlap.
+    private static let lineInk = NSColor(name: nil) {
+        NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.42 : 0.74, alpha: 1)
+    }
+
+    /// A task with two under it and one more under the first, without words.
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1]
-        let titles = ["Задача", "Подзадача", "Глубже", "Ещё одна"]
-        let pitch = Typography.taskLineHeight + Layout.rowSpacing
-        let step = Layout.nestingStep
-        let box = Layout.checkboxSize
-        let font = NSFont.systemFont(ofSize: Typography.taskSize)
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: (picture.midX - 33).rounded(), y: picture.minY + 2)
-        context.scaleBy(x: 0.5, y: 0.5)
-
-        func centre(_ row: Int) -> CGFloat { pitch * (CGFloat(row) + 0.5) }
+        let widths: [CGFloat] = [48, 36, 26, 32]
+        func frame(_ row: Int) -> NSRect {
+            NSRect(x: picture.minX + 14 + CGFloat(depths[row]) * 18, y: picture.minY + 12 + CGFloat(row) * 19, width: 10, height: 10)
+        }
         for (row, depth) in depths.enumerated() {
-            let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
-            Palette.checkboxOffFill.setFill()
-            TaskImages.continuous(frame, Layout.checkboxRadius).fill()
-            Palette.checkboxOffBorder.setStroke()
-            let inset = Layout.checkboxBorderWidth / 2
-            let border = TaskImages.continuous(frame.insetBy(dx: inset, dy: inset), Layout.checkboxRadius - inset)
-            border.lineWidth = Layout.checkboxBorderWidth
-            border.stroke()
-            let text = NSAttributedString(string: titles[row], attributes: [.font: font, .foregroundColor: Palette.textPrimary])
-            text.draw(at: NSPoint(x: frame.maxX + 8, y: centre(row) - text.size().height / 2))
-
+            let box = frame(row)
+            NSColor.tertiaryLabelColor.setStroke()
+            TaskImages.continuous(box.insetBy(dx: 0.5, dy: 0.5), 3).stroke()
+            NSColor.labelColor.withAlphaComponent(0.14).setFill()
+            NSBezierPath(roundedRect: NSRect(x: box.maxX + 6, y: box.midY - 2.5, width: widths[row], height: 5), xRadius: 2.5, yRadius: 2.5).fill()
             guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
                   let path = ColumnTextView.treePath(
                       style,
-                      parentX: CGFloat(depth - 1) * step + box / 2,
-                      endX: CGFloat(depth) * step - 8,
-                      startY: centre(parent) + Typography.taskLineHeight / 2 + 2.5,
-                      centerY: centre(row),
+                      parentX: box.minX - 13,
+                      endX: box.minX - 3,
+                      startY: frame(parent).maxY + 2,
+                      centerY: box.midY,
                       last: !depths[(row + 1)...].prefix { $0 >= depth }.contains(depth)
                   )
             else { continue }
-            context.setStrokeColor(Palette.opaqueTreeLine().cgColor)
-            // The hairline keeps its real weight at half size.
-            context.setLineWidth(Layout.treeLineWidth * 2)
+            context.saveGState()
+            context.setStrokeColor(Self.lineInk.cgColor)
+            context.setLineWidth(1)
             context.setLineCap(.round)
             context.addPath(path)
             context.strokePath()
+            context.restoreGState()
         }
+    }
+}
+
+/// The row of choices: it scrolls sideways in its card, as Rex's app icons
+/// do, fading where there is more.
+final class TileStrip: NSScrollView {
+    private let fade = CAGradientLayer()
+
+    init(tiles: [TreeTile]) {
+        super.init(frame: .zero)
+        let row = NSView(frame: NSRect(
+            x: 0, y: 0,
+            width: CGFloat(tiles.count) * (TreeTile.size.width + 6) + 14, height: TreeTile.size.height
+        ))
+        for (index, tile) in tiles.enumerated() {
+            tile.frame.origin = NSPoint(x: 10 + CGFloat(index) * (TreeTile.size.width + 6), y: 0)
+            row.addSubview(tile)
+        }
+        documentView = row
+        drawsBackground = false
+        hasHorizontalScroller = false
+        verticalScrollElasticity = .none
+        wantsLayer = true
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        layer?.mask = fade
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        refade()
+    }
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        refade()
+    }
+
+    private func refade() {
+        guard let documentView, bounds.width > 0 else { return }
+        let offset = contentView.bounds.minX
+        let edge = NSNumber(value: Double(min(28 / bounds.width, 0.4)))
+        let solid = NSColor.black.cgColor
+        let clear = NSColor.clear.cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        fade.colors = [offset > 1 ? clear : solid, solid, solid, offset + bounds.width < documentView.frame.width - 1 ? clear : solid]
+        fade.locations = [0, edge, NSNumber(value: 1 - edge.doubleValue), 1]
+        CATransaction.commit()
     }
 }
 
@@ -250,6 +290,8 @@ final class SettingsWindow {
         columnPopup.selectItem(at: ColumnId.all.firstIndex(of: workingColumn) ?? 0)
 
         markTiles()
+        // The one in use is in sight.
+        if let tile = treeTiles.first(where: \.chosen) { tile.scrollToVisible(tile.bounds.insetBy(dx: -28, dy: 0)) }
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -303,36 +345,33 @@ final class SettingsWindow {
         return viewController
     }
 
-    /// A grouped card with a picture of every kind of line, as Radian and
-    /// Rex show their choices (owner 2026-12-13), two by two, in a window that
-    /// keeps the size of the other tab.
+    /// A titled card with a picture of every kind of line, as Rex shows its
+    /// choices (owner 2026-12-13), in a window that keeps the size of the
+    /// other tab.
     private func makeLookTab(size: NSSize) -> NSViewController {
-        let rows = stride(from: 0, to: treeTiles.count, by: 2).map { start in
-            let row = NSStackView(views: Array(treeTiles[start..<min(start + 2, treeTiles.count)]))
-            row.orientation = .horizontal
-            row.distribution = .fillEqually
-            row.spacing = 8
-            return row
-        }
-        let grid = NSStackView(views: rows)
-        grid.orientation = .vertical
-        grid.spacing = 8
+        let heading = NSTextField(labelWithString: "Линии подзадач")
+        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        let strip = TileStrip(tiles: treeTiles)
         let card = TreeCard()
-        card.addSubview(grid)
+        card.addSubview(strip)
         let container = NSView()
+        container.addSubview(heading)
         container.addSubview(card)
-        for view in [card, grid] + rows { view.translatesAutoresizingMaskIntoConstraints = false }
+        for view in [heading, card, strip] { view.translatesAutoresizingMaskIntoConstraints = false }
         NSLayoutConstraint.activate([
             container.widthAnchor.constraint(equalToConstant: size.width),
             container.heightAnchor.constraint(equalToConstant: size.height),
-            card.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            card.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            grid.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
-            grid.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
-            grid.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
-            grid.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
-        ] + rows.map { $0.widthAnchor.constraint(equalTo: grid.widthAnchor) })
+            heading.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
+            heading.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            card.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+            card.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
+            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
+            strip.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
+            strip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            strip.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            strip.heightAnchor.constraint(equalToConstant: TreeTile.size.height),
+        ])
         let viewController = NSViewController()
         viewController.view = container
         viewController.preferredContentSize = size
