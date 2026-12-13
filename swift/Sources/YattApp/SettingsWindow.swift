@@ -23,6 +23,32 @@ enum TreeStyle: String, CaseIterable {
     }
 }
 
+/// The app's look: the system's, or held light or dark.
+enum AppTheme: String, CaseIterable {
+    case system, light, dark
+
+    static let key = "yatt.theme"
+    static var current: AppTheme {
+        UserDefaults.standard.string(forKey: key).flatMap(AppTheme.init) ?? .system
+    }
+
+    var title: String {
+        switch self {
+        case .system: "Как в системе"
+        case .light: "Светлая"
+        case .dark: "Тёмная"
+        }
+    }
+
+    @MainActor func apply() {
+        NSApp.appearance = switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 /// One choice: the list as it really looks, at half size — the board's own
 /// metrics, colours and line shapes — with the name under it and the accent
 /// ring around the one in use.
@@ -51,7 +77,7 @@ final class TreeTile: NSButton {
     override var isFlipped: Bool { true }
 
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 14).fill()
+        TaskImages.continuous(picture, 12).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
@@ -60,12 +86,12 @@ final class TreeTile: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 14).fill()
+        TaskImages.continuous(picture, 12).fill()
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 10).stroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 11.5).stroke()
         if chosen {
             NSColor.controlAccentColor.setStroke()
-            let ring = TaskImages.continuous(picture.insetBy(dx: -2.75, dy: -2.75), 12.5)
+            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 15)
             ring.lineWidth = 2
             ring.stroke()
         }
@@ -241,17 +267,41 @@ final class SettingsModel: ObservableObject {
     @Published var autoWork = false
     @Published var column = ""
     @Published var locked = false
-    @Published var page = Page.pomodoro
+    @Published var autoMoveDone = true
+    @Published var sound = PomodoroNotifications.playsSound
+    @Published var theme = AppTheme.current
+    @Published var page = Page.general
     var columns: [(id: String, title: String)] = []
     var onTimer: () -> Void = {}
     var onColumn: (String) -> Void = { _ in }
+    var onAutoMove: (Bool) -> Void = { _ in }
 
     enum Page: String, CaseIterable {
-        case pomodoro, look
+        case general, pomodoro, look
 
-        var title: String { self == .pomodoro ? "Помидор" : "Вид" }
-        var symbol: String { self == .pomodoro ? "timer" : "paintbrush.fill" }
-        var tint: Color { self == .pomodoro ? .red : .blue }
+        var title: String {
+            switch self {
+            case .general: "Общие"
+            case .pomodoro: "Помидор"
+            case .look: "Вид"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .general: "gearshape.fill"
+            case .pomodoro: "timer"
+            case .look: "paintbrush.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .general: .gray
+            case .pomodoro: .red
+            case .look: .blue
+            }
+        }
     }
 }
 
@@ -294,7 +344,6 @@ private struct Card<Content: View>: View {
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
                         Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
-                            .padding(.horizontal, Radian.inset)
                     }
                     row
                 }
@@ -329,16 +378,23 @@ private struct Row<Control: View>: View {
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @Namespace private var tabs
+    @State private var hovered: SettingsModel.Page?
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
+            GlassEffectContainer {
+                HStack(spacing: 4) {
+                    ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
+                }
             }
             .padding(.top, 8)
             .padding(.bottom, 12)
             VStack(alignment: .leading, spacing: 20) {
-                if model.page == .pomodoro { pomodoro } else { look }
+                switch model.page {
+                case .general: general
+                case .pomodoro: pomodoro
+                case .look: look
+                }
             }
             .padding(.horizontal, 16)
             Spacer(minLength: 0)
@@ -359,17 +415,24 @@ private struct SettingsView: View {
                     .font(.system(size: 11, weight: chosen ? .semibold : .medium))
                     .foregroundStyle(chosen ? .primary : .secondary)
             }
-            .frame(width: 66, height: 52)
-            .background {
-                if chosen {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.primary.opacity(0.08))
-                        .matchedGeometryEffect(id: "chosen", in: tabs)
-                }
-            }
+            .frame(width: 96, height: 52)
+            // As the space tabs: the one in use is glass, the one under the
+            // pointer grey. The glass is the label's own, so it lies under
+            // the icon and the name.
+            .background(
+                Color.primary.opacity(!chosen && hovered == page ? 0.07 : 0),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .glassEffect(chosen ? .regular : .identity, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassEffectID(page, in: tabs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) {
+                if inside { hovered = page } else if hovered == page { hovered = nil }
+            }
+        }
     }
 
     private func menu<T: Hashable>(
@@ -384,11 +447,11 @@ private struct SettingsView: View {
                 .labelsHidden()
                 .pickerStyle(.inline)
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Text(name(value.wrappedValue))
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 8, weight: .bold))
-                        .frame(width: 17, height: 17)
+                        .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 20, height: 20)
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .contentShape(Rectangle())
@@ -397,7 +460,7 @@ private struct SettingsView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .opacity(model.locked && title != "Рабочая колонка" ? 0.4 : 1)
+            .opacity(model.locked && model.page == .pomodoro && title != "Рабочая колонка" ? 0.4 : 1)
         }
     }
 
@@ -407,12 +470,25 @@ private struct SettingsView: View {
 
     private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
         Row(title) {
-            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.regular)
+            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
     }
 
     private func bound<T>(_ path: ReferenceWritableKeyPath<SettingsModel, T>) -> Binding<T> {
         Binding(get: { model[keyPath: path] }, set: { model[keyPath: path] = $0; model.onTimer() })
+    }
+
+    private var general: some View {
+        Card {
+            menu("Тема", Binding(get: { model.theme }, set: {
+                model.theme = $0
+                UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
+                $0.apply()
+            }), AppTheme.allCases) { $0.title }
+            toggle("Отмеченная задача уезжает в «Готово»", Binding(
+                get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
+            ))
+        }
     }
 
     @ViewBuilder private var pomodoro: some View {
@@ -426,6 +502,10 @@ private struct SettingsView: View {
             Card {
                 toggle("Перерыв стартует сам", bound(\.autoBreak))
                 toggle("Работа стартует сама", bound(\.autoWork))
+                toggle("Звук в конце фазы", Binding(get: { model.sound }, set: {
+                    model.sound = $0
+                    UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundKey)
+                }))
             }
         }
         .disabled(model.locked)
@@ -467,6 +547,7 @@ private struct SettingsView: View {
 final class SettingsWindow {
     var onTimerSettings: ((TimerSettings) -> Void)?
     var onWorkingColumn: ((ColumnId) -> Void)?
+    var onAutoMoveDone: ((Bool) -> Void)?
 
     let model = SettingsModel()
     let window: NSWindow
@@ -482,16 +563,16 @@ final class SettingsWindow {
 
     init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 500),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 480, height: 460))
+        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 480, height: 500))
         // One size for every page.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 480, height: 460))
+        window.setContentSize(NSSize(width: 480, height: 500))
         window.title = "Настройки"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -499,6 +580,7 @@ final class SettingsWindow {
         window.center()
 
         model.onTimer = { [weak self] in self?.timerChanged() }
+        model.onAutoMove = { [weak self] in self?.onAutoMoveDone?($0) }
         model.onColumn = { [weak self] value in
             if let column = ColumnId.all.first(where: { $0.value == value }) {
                 self?.onWorkingColumn?(column)
@@ -507,7 +589,7 @@ final class SettingsWindow {
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
-    func show(settings: TimerSettings, workingColumn: ColumnId, locked: Bool = false) {
+    func show(settings: TimerSettings, workingColumn: ColumnId, autoMoveDone: Bool = true, locked: Bool = false) {
         current = settings
         model.work = settings.workSecs / 60
         model.shortBreak = settings.shortBreakSecs / 60
@@ -515,6 +597,8 @@ final class SettingsWindow {
         model.every = min(max(settings.longBreakEvery, 2), 8)
         model.autoBreak = settings.autoStartBreaks
         model.autoWork = settings.autoStartWork
+        model.autoMoveDone = autoMoveDone
+        model.sound = PomodoroNotifications.playsSound
         model.columns = ColumnId.all.map { ($0.value, $0.presentation.title) }
         model.column = workingColumn.value
         // A cycle under way is not to be set up.

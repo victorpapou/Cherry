@@ -74,12 +74,16 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         UNUserNotificationCenter.current().setNotificationCategories([workDone, breakDone])
     }
 
+    /// The settings' «Звук в конце фазы», on unless turned off.
+    static let soundKey = "yatt.phaseSound"
+    static var playsSound: Bool { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true }
+
     /// The v1 texts (`yatt_app::app.rs`), verbatim. The Glass sound plays
     /// here, whatever the notification permission is (owner fix).
     @MainActor
     func phaseFinished(phase: Phase, next: Phase) {
         pendingStartPhase = next
-        NSSound(named: "Glass")?.play()
+        if Self.playsSound { NSSound(named: "Glass")?.play() }
         let title: String
         let body: String
         let category: String

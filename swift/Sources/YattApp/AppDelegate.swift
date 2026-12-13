@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Light and dark themes follow the system (owner decision 2026-12-11,
         // part 3); every color is a semantic system color, no forced look.
+        AppTheme.current.apply()
         installMainMenu()
         PicturePreview.shared.install()
 
@@ -133,6 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow = SettingsWindow()
         settingsWindow?.onTimerSettings = { [weak self] settings in
             self?.dispatchTimer(.setTimerSettings(settings: settings))
+        }
+        settingsWindow?.onAutoMoveDone = { [weak self] enabled in
+            self?.dispatchTimer(.setAutoMoveDone(enabled: enabled))
         }
         settingsWindow?.onWorkingColumn = { [weak self] column in
             self?.dispatchTimer(.setWorkingColumn(column: column))
@@ -268,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.show(
             settings: store.settings.timer,
             workingColumn: store.settings.workingColumn,
+            autoMoveDone: store.settings.autoMoveDone,
             locked: scene?.board.inPomodoro ?? false
         )
     }
