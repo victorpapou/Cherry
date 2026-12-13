@@ -690,7 +690,11 @@ final class SpaceTabs: NSView {
             })
         }
         let color = shown.first { $0.id == id }?.color ?? 0
-        let content = TabMenu(rows, color: color, pick: { [weak self] in self?.onColor?(id, $0) }, icon: (
+        let content = TabMenu(rows, color: color, tryColor: { [weak self] tried in
+            // Put on for a look; none takes the space's own back.
+            guard let self, let own = shown.first(where: { $0.id == id })?.color else { return }
+            faces(of: id).forEach { $0.tintPlate(tried ?? own) }
+        }, pick: { [weak self] in self?.onColor?(id, $0) }, icon: (
             SpaceIcons.of(id),
             { [weak self] name in
                 SpaceIcons.set(name, for: id)
@@ -1432,14 +1436,20 @@ final class TabMenu: NSView {
     private static let paletteRow: CGFloat = 36
     private static let rule: CGFloat = 1
     private let shut: () -> Void
+    private let tryColor: (UInt8?) -> Void
+    private var restore: () -> Void = {}
+    private var picked: UInt8 = 0
     private var swatches: [Swatch] = []
 
     init(
-        _ rows: [Row], color: UInt8, pick: @escaping (UInt8) -> Void,
+        _ rows: [Row], color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
+        pick: @escaping (UInt8) -> Void,
         icon: (current: String, pick: (String) -> Void), shut: @escaping () -> Void
     ) {
         self.shut = shut
+        self.tryColor = tryColor
         var tried = icon.current
+        restore = { icon.pick(tried) }
         let grid = IconGrid(
             SpaceIcons.all, current: icon.current,
             preview: { icon.pick($0 ?? tried) },
@@ -1473,6 +1483,7 @@ final class TabMenu: NSView {
             addSubview(view)
         }
         // The palette stands over the rows, and stays open while one tries.
+        picked = color
         let count = UInt8(SpacePalette.count)
         // As wide as the tab's «⋯» button, on the column the icons stand in.
         let side: CGFloat = 22
@@ -1482,7 +1493,13 @@ final class TabMenu: NSView {
             let swatch = Swatch(number) { [weak self, weak grid] in
                 grid?.tint = SpacePalette.color(number) ?? .systemGray
                 self?.swatches.forEach { $0.chosen = $0.number == number }
+                self?.picked = number
                 pick(number)
+            }
+            swatch.onHover = { [weak self, weak grid] inside in
+                guard let self else { return }
+                grid?.tint = SpacePalette.color(inside ? number : picked) ?? .systemGray
+                self.tryColor(inside ? number : nil)
             }
             swatch.frame = NSRect(
                 x: left + CGFloat(number) * step, y: top + Self.rule + (Self.paletteRow - side) / 2,
@@ -1496,6 +1513,14 @@ final class TabMenu: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Shut with the pointer still on a try: the space's own comes back.
+    override func viewWillMove(toWindow window: NSWindow?) {
+        super.viewWillMove(toWindow: window)
+        guard window == nil, self.window != nil else { return }
+        tryColor(nil)
+        restore()
+    }
 
     override var isFlipped: Bool { true }
 }
@@ -1533,6 +1558,7 @@ enum SpacePalette {
 
 private final class Swatch: NSView {
     let number: UInt8
+    var onHover: ((Bool) -> Void)?
     var chosen = false {
         didSet { needsDisplay = true }
     }
@@ -1549,6 +1575,17 @@ private final class Swatch: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
 
     override func draw(_ dirtyRect: NSRect) {
         // The ring stays inside the 22, so every circle takes the same room.

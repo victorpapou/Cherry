@@ -198,15 +198,8 @@ final class SwipeSign: NSView {
             guard let self else { return }
             Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
-        // The sign on the disc hops on its own, over the disc's pop.
-        let hop: (CGFloat) -> Void = { [weak self] in
-            self?.face.iconScale = $0
-            self?.face.needsDisplay = true
-        }
-        Glide.value(face, "icon", from: face.iconScale, to: 1.3, law: Motion.fast.eased, apply: hop, done: { [weak self] in
-            guard let self else { return }
-            Glide.value(face, "icon", from: face.iconScale, to: 1, law: Motion.slow.bouncy1, apply: hop)
-        })
+        // The sign bounces layer by layer, the system's own.
+        face.bounce()
     }
 
     /// Back into the blur, where it stands.
@@ -243,7 +236,34 @@ final class SwipeSign: NSView {
 final class SwipeFace: NSView {
     var target = SwipeTarget(icon: "tray", color: .systemGray)
     var part: CGFloat = 0
-    var iconScale: CGFloat = 1
+    /// The sign as text, and in white over it, cut to what the colour covers.
+    private let dark = NSImageView(), light = NSImageView()
+    private let over = NSView()
+    private let cut = CALayer()
+    private var shownIcon = ""
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        over.frame = bounds
+        over.wantsLayer = true
+        for view in [dark, light] {
+            view.frame = bounds
+            view.imageScaling = .scaleNone
+        }
+        addSubview(dark)
+        over.addSubview(light)
+        addSubview(over)
+        cut.frame = bounds
+        over.layer?.mask = cut
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func bounce() {
+        dark.addSymbolEffect(.bounce.byLayer)
+        light.addSymbolEffect(.bounce.byLayer)
+    }
 
     /// Where the ring has gone all the way round and starts to thicken.
     private static let round: CGFloat = 0.7
@@ -278,12 +298,21 @@ final class SwipeFace: NSView {
         context.addPath(ring)
         context.fillPath()
         // White on the colour; off it, where white would be lost, as text.
-        icon(.labelColor, at: middle)
-        context.saveGState()
         // The change from one to the other is blurred, not cut.
-        if let soft = Self.soft(ring, in: bounds) { context.clip(to: bounds, mask: soft) }
-        icon(.white, at: middle)
-        context.restoreGState()
+        if shownIcon != target.icon {
+            shownIcon = target.icon
+            let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+            for view in [dark, light] {
+                view.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(look)
+            }
+            dark.contentTintColor = .labelColor
+            light.contentTintColor = .white
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cut.contents = Self.soft(ring, in: bounds)
+        CATransaction.commit()
     }
 
     /// `path` as a blurred mask: white where covered.
@@ -291,7 +320,8 @@ final class SwipeFace: NSView {
         let scale: CGFloat = 2, away: CGFloat = 1000
         guard let context = CGContext(
             data: nil, width: Int(rect.width * scale), height: Int(rect.height * scale), bitsPerComponent: 8,
-            bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         context.scaleBy(x: scale, y: scale)
         // The shape stands out of sight and only its blurred shadow lands.
@@ -304,18 +334,4 @@ final class SwipeFace: NSView {
         return context.makeImage()
     }
 
-    /// Set as a button sets its sign: the symbol's own frame for alignment
-    /// (`alignmentRect`) in the middle, not its pixels.
-    private func icon(_ color: NSColor, at middle: NSPoint) {
-        let look = NSImage.SymbolConfiguration(pointSize: 15 * iconScale, weight: .semibold)
-            .applying(.init(paletteColors: [color]))
-        guard let image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
-            .withSymbolConfiguration(look)
-        else { return }
-        let frame = image.alignmentRect
-        image.draw(in: NSRect(
-            x: middle.x - frame.midX, y: middle.y - frame.midY,
-            width: image.size.width, height: image.size.height
-        ))
-    }
 }
