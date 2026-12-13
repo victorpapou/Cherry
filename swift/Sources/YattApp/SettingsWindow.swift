@@ -61,7 +61,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 124, height: 88)
+    static let size = NSSize(width: 148, height: 102)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -82,7 +82,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 62) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 76) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -122,17 +122,17 @@ final class TreeTile: NSButton {
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1, 0, 1]
-        let widths: [CGFloat] = [50, 38, 28, 34, 44, 32]
-        let side: CGFloat = 8
+        let widths: [CGFloat] = [66, 50, 38, 46, 58, 42]
+        let side: CGFloat = 11
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 11.5 / k
+        let pitch = 16 / k
         context.saveGState()
         defer { context.restoreGState() }
         // Centred: two steps in, a box, a gap and the longest word.
-        let width = (step * 2 + box) * k + 6 + widths[2]
-        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 20)
+        let width = (step * 2 + box) * k + 7 + widths[2]
+        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 16)
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
@@ -140,7 +140,7 @@ final class TreeTile: NSButton {
         defer {
             context.setStrokeColor(Self.lineInk.cgColor)
             // One point on screen, whatever the shrink.
-            context.setLineWidth(1 / k)
+            context.setLineWidth(2 / k)
             context.setLineCap(.round)
             context.addPath(lines)
             context.strokePath()
@@ -148,12 +148,12 @@ final class TreeTile: NSButton {
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
             NSColor.tertiaryLabelColor.setStroke()
-            let border = TaskImages.continuous(frame.insetBy(dx: 0.5 / k, dy: 0.5 / k), Layout.checkboxRadius - 0.5 / k)
-            border.lineWidth = 1 / k
+            let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
+            border.lineWidth = 1.5 / k
             border.stroke()
             NSColor.labelColor.withAlphaComponent(0.14).setFill()
-            let bar = NSRect(x: frame.maxX + 6 / k, y: centre(row) - 2.5 / k, width: widths[row] / k, height: 5 / k)
-            NSBezierPath(roundedRect: bar, xRadius: 2.5 / k, yRadius: 2.5 / k).fill()
+            let bar = NSRect(x: frame.maxX + 7 / k, y: centre(row) - 3.5 / k, width: widths[row] / k, height: 7 / k)
+            NSBezierPath(roundedRect: bar, xRadius: 3.5 / k, yRadius: 3.5 / k).fill()
             guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
                   let path = ColumnTextView.treePath(
                       style,
