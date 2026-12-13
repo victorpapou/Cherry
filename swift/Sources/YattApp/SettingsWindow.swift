@@ -145,7 +145,12 @@ final class TreeTile: NSButton {
             context.setLineWidth(1.5 / k)
             context.setLineCap(.round)
             context.addPath(lines)
-            context.strokePath()
+            if style == .dots {
+                context.setFillColor(Self.lineInk.cgColor)
+                context.fillPath()
+            } else {
+                context.strokePath()
+            }
         }
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
@@ -156,7 +161,8 @@ final class TreeTile: NSButton {
                 // The tick is the lines' own weight.
                 CheckboxView.drawTick(in: frame, flipped: true, width: 1.5 / k)
             } else {
-                NSColor.tertiaryLabelColor.setStroke()
+                // One ink for the boxes and the tree.
+                Self.lineInk.setStroke()
                 let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
                 border.lineWidth = 1.5 / k
                 border.stroke()
@@ -168,9 +174,10 @@ final class TreeTile: NSButton {
             NSBezierPath(roundedRect: bar, xRadius: 3 / k, yRadius: 3 / k).addClip()
             let ink = NSColor.labelColor
             NSGradient(colorsAndLocations:
-                (ink.withAlphaComponent(0.08), 0), (ink.withAlphaComponent(0.066), 0.25),
-                (ink.withAlphaComponent(0.04), 0.5), (ink.withAlphaComponent(0.014), 0.75),
-                (ink.withAlphaComponent(0), 1)
+                // Down to 30 %, not to nothing.
+                (ink.withAlphaComponent(0.08), 0), (ink.withAlphaComponent(0.071), 0.25),
+                (ink.withAlphaComponent(0.052), 0.5), (ink.withAlphaComponent(0.033), 0.75),
+                (ink.withAlphaComponent(0.024), 1)
             )?.draw(
                 // `right` counts from the list's origin, `inset` in from the plate.
                 from: NSPoint(x: right - (inset + 58) / k, y: 0), to: NSPoint(x: right - (inset + 2) / k, y: 0),

@@ -2305,10 +2305,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard centerY - startY > radius else { return nil }
         let path = CGMutablePath()
         if style == .dots {
-            // Stroked with the tree's width, the two rings make one 4 pt dot.
-            for size: CGFloat in [3, 1] {
-                path.addEllipse(in: CGRect(x: parentX - size / 2, y: centerY - size / 2, width: size, height: size))
-            }
+            // A solid dot: filled, not stroked like the lines.
+            path.addEllipse(in: CGRect(x: parentX - 2, y: centerY - 2, width: 4, height: 4))
             return path
         }
         // A corner alone keeps only a short way down from above it.
@@ -2370,7 +2368,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         context.setLineWidth(Layout.treeLineWidth)
         context.setLineCap(.round)
         context.addPath(path)
-        context.strokePath()
+        if TreeStyle.current == .dots {
+            context.setFillColor(lineColor.cgColor)
+            context.fillPath()
+        } else {
+            context.strokePath()
+        }
         context.restoreGState()
     }
 

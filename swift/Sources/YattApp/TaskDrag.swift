@@ -369,6 +369,9 @@ final class TaskDrag {
             CATransaction.setDisableActions(true)
             lane.tree.frame = lane.stage.bounds
             lane.tree.path = path
+            let dots = TreeStyle.current == .dots
+            lane.tree.fillColor = dots ? lane.tree.strokeColor : nil
+            lane.tree.lineWidth = dots ? 0 : Layout.treeLineWidth
             CATransaction.commit()
         }
     }
