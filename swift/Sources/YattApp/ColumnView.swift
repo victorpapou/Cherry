@@ -2630,42 +2630,54 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         noteBadge(index)?.insetBy(dx: -9, dy: -9)
     }
 
-    /// Plates still in the air: not drawn in place until they lie down.
+    /// Tasks whose sheet is in the air: their plate is not drawn in place, and
+    /// a change meanwhile waits for the sheet to finish.
     private var noteFlying: Set<String> = []
 
     private func land(_ newRows: [TaskRow]) {
-        let bare = Set(rows.filter { !$0.hasNote }.map(\.taskId))
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        // A note emptied: its plate is dropped from where it was.
-        let kept = Set(newRows.filter { !$0.hasNote }.map(\.taskId))
-        for (index, row) in rows.enumerated() where row.hasNote && kept.contains(row.taskId) {
-            if let overlay, let rect = noteBadge(index) { NoteLanding.drop(from: rect, in: overlay) }
-        }
-        let fresh = newRows.filter { $0.hasNote && bare.contains($0.taskId) }.map(\.taskId)
-        guard !fresh.isEmpty else { return }
-        noteFlying.formUnion(fresh)
-        // Once the rows are in and laid out, the plate has a place to fly to.
+        let had = Dictionary(rows.map { ($0.taskId, $0.hasNote) }, uniquingKeysWith: { a, _ in a })
+        let changed = newRows.filter { had[$0.taskId] != nil && had[$0.taskId] != $0.hasNote && !noteFlying.contains($0.taskId) }
+        guard !changed.isEmpty else { return }
+        noteFlying.formUnion(changed.map(\.taskId))
+        // Once the rows are in and laid out, the plate has its place.
         DispatchQueue.main.async { [weak self] in
-            guard let self, let overlay else { return }
-            for id in fresh {
-                guard let index = rows.firstIndex(where: { $0.taskId == id }), let rect = noteBadge(index) else {
-                    noteFlying.remove(id)
-                    continue
-                }
-                NoteLanding.fly(to: rect, in: overlay) { [weak self] in
-                    self?.noteFlying.remove(id)
-                    self?.overlay?.needsDisplay = true
-                }
+            for row in changed { self?.sail(row.taskId, arrives: row.hasNote) }
+            self?.overlay?.needsDisplay = true
+        }
+    }
+
+    private func sail(_ id: String, arrives: Bool) {
+        guard let overlay, let index = rows.firstIndex(where: { $0.taskId == id }), let rect = plateRect(index) else {
+            noteFlying.remove(id)
+            return
+        }
+        let done: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            // Written or wiped while it flew: only now does the next one go.
+            if let row = rows.first(where: { $0.taskId == id }), row.hasNote != arrives {
+                sail(id, arrives: row.hasNote)
+            } else {
+                noteFlying.remove(id)
             }
-            overlay.needsDisplay = true
+            self.overlay?.needsDisplay = true
+        }
+        if arrives {
+            NoteLanding.fly(to: rect, in: overlay, done: done)
+        } else {
+            NoteLanding.drop(from: rect, in: overlay, done: done)
         }
     }
 
     /// The badge of a task that has a note: a small page right after the last
     /// word of its title.
     func noteBadge(_ index: Int) -> NSRect? {
-        guard rows.indices.contains(index), rows[index].hasNote, !isTitleRow(index), let end = lineEnd(index)
-        else { return nil }
+        rows.indices.contains(index) && rows[index].hasNote ? plateRect(index) : nil
+    }
+
+    /// Where a row's plate stands, note or no note.
+    private func plateRect(_ index: Int) -> NSRect? {
+        guard rows.indices.contains(index), !isTitleRow(index), let end = lineEnd(index) else { return nil }
         return NSRect(x: min(end.x + 6, bounds.width - Self.badgeSize.width - 4), y: end.y - Self.badgeSize.height / 2,
                       width: Self.badgeSize.width, height: Self.badgeSize.height)
     }
@@ -2714,32 +2726,22 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // The view is flipped: the top is minY.
         let edge = rect.insetBy(dx: 0.5, dy: 0.5)
         let cut = 4.5 + 3 * turned
-        let from = NSPoint(x: edge.maxX - cut, y: edge.minY)
-        let to = NSPoint(x: edge.maxX, y: edge.minY + cut)
-        // The top corner eases from round to a straight crease, never
-        // leaving the plate.
-        func ease(_ round: NSPoint, _ third: CGFloat) -> NSPoint {
-            let straight = NSPoint(x: from.x + cut * third, y: from.y + cut * third)
-            return NSPoint(x: round.x + (straight.x - round.x) * turned, y: round.y + (straight.y - round.y) * turned)
-        }
+        let centre = CGPoint(x: rect.midX, y: rect.midY)
+        // The very outline that lands, so nothing swaps when it does. Under
+        // the pointer the top corner is pressed down onto the crease.
+        let flat = NoteLanding.Pose()
         let rim = NSBezierPath()
-        let r: CGFloat = 4.5, k = r * 0.45
-        rim.move(to: NSPoint(x: edge.minX + r, y: edge.minY))
-        rim.line(to: from)
-        rim.curve(
-            to: to, controlPoint1: ease(NSPoint(x: from.x + cut * 0.55, y: from.y), 1 / 3),
-            controlPoint2: ease(NSPoint(x: to.x, y: to.y - cut * 0.55), 2 / 3)
-        )
-        rim.line(to: NSPoint(x: edge.maxX, y: edge.maxY - r))
-        rim.curve(to: NSPoint(x: edge.maxX - r, y: edge.maxY),
-                  controlPoint1: NSPoint(x: edge.maxX, y: edge.maxY - k), controlPoint2: NSPoint(x: edge.maxX - k, y: edge.maxY))
-        rim.line(to: NSPoint(x: edge.minX + r, y: edge.maxY))
-        rim.curve(to: NSPoint(x: edge.minX, y: edge.maxY - r),
-                  controlPoint1: NSPoint(x: edge.minX + k, y: edge.maxY), controlPoint2: NSPoint(x: edge.minX, y: edge.maxY - k))
-        rim.line(to: NSPoint(x: edge.minX, y: edge.minY + r))
-        rim.curve(to: NSPoint(x: edge.minX + r, y: edge.minY),
-                  controlPoint1: NSPoint(x: edge.minX, y: edge.minY + k), controlPoint2: NSPoint(x: edge.minX + k, y: edge.minY))
+        for (n, point) in NoteLanding.points(flat).enumerated() {
+            var p = NSPoint(x: centre.x + point.x, y: centre.y - point.y)
+            let over = (p.x - (edge.maxX - cut)) - (p.y - edge.minY)
+            if over > 0 {
+                p.x -= over / 2 * turned
+                p.y += over / 2 * turned
+            }
+            n == 0 ? rim.move(to: p) : rim.line(to: p)
+        }
         rim.close()
+        rim.lineJoinStyle = .round
         // Paper is white, on a grey row too; under the pointer it darkens.
         if !store.noteMatches(rows[index]) {
             NSColor.textBackgroundColor.setFill()
@@ -2753,6 +2755,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         rim.lineWidth = 1
         rim.stroke()
         if turned > 0.01 {
+            let from = NSPoint(x: edge.maxX - cut, y: edge.minY), to = NSPoint(x: edge.maxX, y: edge.minY + cut)
             let inner = NSPoint(x: from.x, y: to.y)
             let leaf = NSBezierPath()
             leaf.move(to: from)
@@ -2764,13 +2767,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             ink.withAlphaComponent(ink.alphaComponent * turned).setStroke()
             leaf.stroke()
         }
-        // The bare symbol painted over with the rim's own colour: a palette
-        // colour with alpha came out fainter than the outline beside it.
-        let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
-        guard let glyph = NSImage(systemSymbolName: "text.menu", accessibilityDescription: "Заметка")?
-            .withSymbolConfiguration(configuration)
-        else { return }
-        // The sign stays put; the turned corner cuts it.
+        // The writing stays put; the turned corner cuts it.
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         if turned > 0.01 {
@@ -2780,17 +2777,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             clip.windingRule = .evenOdd
             clip.addClip()
         }
-        let inked = NSImage(size: glyph.size, flipped: false) { area in
-            glyph.draw(in: area)
-            ink.set()
-            area.fill(using: .sourceIn)
-            return true
+        for line in NoteLanding.lines {
+            let stroke = NSBezierPath()
+            stroke.move(to: NSPoint(x: centre.x + line[0].x, y: centre.y - line[0].y))
+            stroke.line(to: NSPoint(x: centre.x + line[line.count - 1].x, y: centre.y - line[line.count - 1].y))
+            stroke.lineWidth = 1.1
+            stroke.lineCapStyle = .round
+            stroke.stroke()
         }
-        inked.draw(
-            in: NSRect(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
-                       width: glyph.size.width, height: glyph.size.height),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-        )
     }
 
     /// Draw the checkbox and the subtask tree line for one paragraph.

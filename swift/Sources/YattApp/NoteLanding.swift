@@ -166,13 +166,16 @@ final class NoteLanding: NSView {
         }
     }()
 
-    private static let lines: [[CGPoint]] = [(3, 9), (0, 9), (-3, 5.5)].map { (y: CGFloat, width: CGFloat) in
+    static let lines: [[CGPoint]] = [(3, 9), (0, 9), (-3, 5.5)].map { (y: CGFloat, width: CGFloat) in
         (0...24).map { CGPoint(x: -4.5 + width * CGFloat($0) / 24, y: y) }
     }
 
+    /// The sheet's edge in a pose, about its middle, y up.
+    static func points(_ pose: Pose) -> [CGPoint] { rim.map { pose.place($0) } }
+
     static func outline(_ pose: Pose, about centre: CGPoint) -> CGPath {
         let path = CGMutablePath()
-        path.addLines(between: rim.map { pose.place($0) }.map { CGPoint(x: $0.x + centre.x, y: $0.y + centre.y) })
+        path.addLines(between: points(pose).map { CGPoint(x: $0.x + centre.x, y: $0.y + centre.y) })
         path.closeSubpath()
         return path
     }
@@ -193,8 +196,8 @@ final class NoteLanding: NSView {
     }
 
     /// Lets the plate at `target` go.
-    static func drop(from target: NSRect, in host: NSView) {
-        play(.falling, target, host, done: {})
+    static func drop(from target: NSRect, in host: NSView, done: @escaping @MainActor () -> Void) {
+        play(.falling, target, host, done: done)
     }
 
     private static func play(_ way: Way, _ target: NSRect, _ host: NSView, done: @escaping @MainActor () -> Void) {
