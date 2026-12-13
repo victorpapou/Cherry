@@ -47,10 +47,13 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
+        // An empty bar sets the lights in and down, as on the board.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
         window.backgroundColor = Palette.contentBG
         let pane = DetailPaneView()
         // As far under the lights as the page stands from the side.
-        pane.topTrim = -11
+        pane.topTrim = 13
         pane.fadeTop = 76
         window.contentView = pane
         window.setContentSize(NSSize(width: 440, height: 560))

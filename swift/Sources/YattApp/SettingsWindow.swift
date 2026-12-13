@@ -383,7 +383,7 @@ private struct PageIcon: View {
 /// Radian's rows and cards (owner 2026-12-13: one to one), under square
 /// tabs, an icon over its name.
 private enum Radian {
-    static let row: CGFloat = 42
+    static let row: CGFloat = 46
     /// A row is 12 in from the card, its labels 4 more (owner 2026-12-13).
     static let inset: CGFloat = 12
     static let labelInset: CGFloat = 4
@@ -533,6 +533,8 @@ private struct Card<Content: View>: View {
             }
         }
         .background(Radian.card, in: shape)
+        // Rows coming and going stay within the island.
+        .clipShape(shape)
         // The hairline lies just outside the fill, round the same centre.
         .overlay(
             RoundedRectangle(cornerRadius: Radian.radius + 1, style: .continuous)
@@ -679,7 +681,7 @@ private struct SettingsView: View {
             VStack(spacing: 4) {
                 PageIcon(page: page, picked: picks[page] ?? 0)
                 Text(page.title)
-                    .font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                    .font(.system(size: 13, weight: chosen ? .semibold : .medium))
                     .foregroundStyle(chosen ? .primary : .secondary)
             }
             // More air over the icon than under the name.

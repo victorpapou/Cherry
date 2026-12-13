@@ -184,6 +184,8 @@ final class SwipeSign: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func show(_ target: SwipeTarget, part: CGFloat, appear: CGFloat = 1) {
+        // Its mass sits below its box's middle, a star's most: lift by eye.
+        icon.frame = face.bounds.offsetBy(dx: 0, dy: target.icon == "star.fill" ? 1 : 0.5)
         self.appear = appear
         pose()
         face.target = target

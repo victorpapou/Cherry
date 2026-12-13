@@ -29,6 +29,23 @@ enum SpaceSheet {
     }
 }
 
+/// A sheet's sign on liquid glass of the space's colour; it answers a press.
+private struct SignPlate: View {
+    let color: Color
+    let icon: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let sign = SwapIcon(symbol: icon).font(.system(size: 27)).foregroundStyle(.white)
+            .frame(width: 60, height: 60)
+        if #available(macOS 26.0, *) {
+            sign.glassEffect(.regular.tint(color).interactive(), in: shape)
+        } else {
+            sign.background(color, in: shape)
+        }
+    }
+}
+
 private struct DeleteForm: View {
     let name: String
     let icon: String
@@ -37,10 +54,7 @@ private struct DeleteForm: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(color)
-                .frame(width: 60, height: 60)
-                .overlay(Image(systemName: icon).font(.system(size: 27)).foregroundStyle(.white))
+            SignPlate(color: color, icon: icon)
             Text("Удалить спейс «\(name)»?")
                 .font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.center)
             Text("Задачи и файлы будут стёрты. 5 секунд это можно отменить кликом по вкладке.")
@@ -80,12 +94,7 @@ private struct SpaceForm: View {
     var body: some View {
         VStack(spacing: 14) {
             Text(title).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity)
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(color)
-                .frame(width: 60, height: 60)
-                .overlay(
-                    SwapIcon(symbol: icon).font(.system(size: 27)).foregroundStyle(.white)
-                )
+            SignPlate(color: color, icon: icon)
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 6), spacing: 4) {
                 ForEach(SpaceIcons.all, id: \.self) { sign in
                     Button { icon = sign } label: {

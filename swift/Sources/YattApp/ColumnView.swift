@@ -510,12 +510,15 @@ private final class ColumnScrollView: NSScrollView {
             // points of way, and sideways only when plainly so.
             travel.width += dx
             travel.height += dy
-            if travel.width + travel.height >= 12 { sideways = travel.width > travel.height * 3 }
+            if travel.width + travel.height >= 6 { sideways = travel.width > travel.height * 2 }
         }
         if sideways == true {
             nextResponder?.scrollWheel(with: event)
             return
         }
+        // Undecided: nothing stirs yet, so a sideways swipe never nudges it.
+        if sideways == nil, !free, event.momentumPhase.isEmpty,
+           event.phase.intersection([.began, .ended, .cancelled]).isEmpty { return }
         // Vertical: nothing sideways goes on up to the board.
         guard dx > 0, let copy = event.cgEvent?.copy() else { return super.scrollWheel(with: event) }
         for field: CGEventField in [
@@ -788,10 +791,27 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         hoveredPicture = path
     }
 
+    private var hoveredNote: String?
+    private var noteFold: [String: CGFloat] = [:]
+
+    private func hoverNote(_ id: String?) {
+        guard id != hoveredNote else { return }
+        for (note, to) in [(hoveredNote, CGFloat(0)), (id, 1)] {
+            guard let note else { continue }
+            Glide.value(self, "note-\(note)", from: noteFold[note] ?? 0, to: to, law: Motion.fast.eased) { [weak self] value in
+                self?.noteFold[note] = value
+                self?.overlay?.needsDisplay = true
+            }
+        }
+        hoveredNote = id
+    }
+
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         let picture = pictureSet(at: convert(event.locationInWindow, from: nil))
         hoverPicture(picture.map { $0.paths[$0.index] })
+        let point = convert(event.locationInWindow, from: nil)
+        hoverNote(row(at: point).flatMap { noteBadge($0)?.contains(point) == true ? rows[$0].taskId : nil })
         updateCommandHover(flags: event.modifierFlags)
         pointAtCheckbox(event)
     }
@@ -820,6 +840,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         super.mouseExited(with: event)
         commandHover = nil
         hoverPicture(nil)
+        hoverNote(nil)
     }
 
     override func viewDidMoveToWindow() {
@@ -1629,6 +1650,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
         }
         let proposed = max(viewport, ceil(measured + textContainerInset.height * 2))
+        // A column that fits must not stir at all.
+        enclosingScrollView?.verticalScrollElasticity = proposed > viewport + 0.5 ? .automatic : .none
         if abs(frame.height - proposed) > 0.5 {
             frame.size.height = proposed
         }
@@ -2626,10 +2649,48 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         // A found note's rim and sign light up with its plate.
         let ink = store.noteMatches(rows[index]) ? SoftSelection.foundInk : .quaternaryLabelColor
+        // Under the pointer: a light grey ground, and the top corner turns
+        // down as a book's page does.
+        let turned = noteFold[rows[index].taskId] ?? 0
+        let fold = 6 * turned
+        if turned > 0 {
+            NSColor.labelColor.withAlphaComponent(0.09 * turned).setFill()
+        }
+        let edge = rect.insetBy(dx: 0.5, dy: 0.5)
+        let rim = NSBezierPath.smooth(edge, radius: 4.5)
+        NSGraphicsContext.saveGraphicsState()
+        if fold > 0.2 {
+            // The view is flipped: the top is minY.
+            let cut = NSBezierPath(rect: rect.insetBy(dx: -2, dy: -2))
+            cut.move(to: NSPoint(x: edge.maxX - fold, y: edge.minY - 2))
+            cut.line(to: NSPoint(x: edge.maxX - fold, y: edge.minY))
+            cut.line(to: NSPoint(x: edge.maxX, y: edge.minY + fold))
+            cut.line(to: NSPoint(x: edge.maxX + 2, y: edge.minY + fold))
+            cut.line(to: NSPoint(x: edge.maxX + 2, y: edge.minY - 2))
+            cut.close()
+            cut.windingRule = .evenOdd
+            cut.addClip()
+        }
+        if turned > 0 { rim.fill() }
         ink.setStroke()
-        let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
         rim.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+        if fold > 0.2 {
+            let leaf = NSBezierPath()
+            leaf.move(to: NSPoint(x: edge.maxX - fold, y: edge.minY))
+            leaf.line(to: NSPoint(x: edge.maxX - fold, y: edge.minY + fold - 1.5))
+            leaf.curve(
+                to: NSPoint(x: edge.maxX - fold + 1.5, y: edge.minY + fold),
+                controlPoint1: NSPoint(x: edge.maxX - fold, y: edge.minY + fold - 0.5),
+                controlPoint2: NSPoint(x: edge.maxX - fold + 0.5, y: edge.minY + fold)
+            )
+            leaf.line(to: NSPoint(x: edge.maxX, y: edge.minY + fold))
+            leaf.lineWidth = 1
+            leaf.lineJoinStyle = .round
+            ink.setStroke()
+            leaf.stroke()
+        }
         // The bare symbol painted over with the rim's own colour: a palette
         // colour with alpha came out fainter than the outline beside it.
         let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
@@ -3140,7 +3201,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         plateFill.setFill()
         for plate in selectionPlates() {
             if isPage {
-                NSBezierPath.smooth(plate, radius: 8).fill()
+                NSBezierPath.smooth(plate, radius: Layout.cardRadius).fill()
             } else {
                 TaskImages.continuous(plate, Layout.cardRadius).fill()
             }

@@ -111,6 +111,7 @@ final class SpaceTabs: NSView {
         let timer = Timer(timeInterval: Self.grace, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.doomed[id] = nil
+                self?.scatter(id)
                 finish()
             }
         }
@@ -137,7 +138,14 @@ final class SpaceTabs: NSView {
         self.current = current
         // The views live as long as the spaces do, so a switch only changes
         // them and nothing blinks.
+        var was: [String: CGFloat] = [:]
+        var plateWas: CGFloat?, addWas: CGFloat?
         if tabs.map(\.id) != spaces.map(\.id) {
+            if window != nil, tabs.contains(where: { tab in !spaces.contains { $0.id == tab.id } }) {
+                for tab in tabs { was[tab.id] = tab.button.frame.minX }
+                plateWas = plate.frame.minX
+                addWas = addButton.frame.minX
+            }
             let known = Set(tabs.map(\.id))
             born = known.isEmpty ? nil : spaces.map(\.id).first { !known.contains($0) }
             rebuild(spaces)
@@ -146,7 +154,11 @@ final class SpaceTabs: NSView {
             let tab = tabs[index]
             let name = note?.space == space.id && space.id != current
                 ? "\(space.name) · \(note?.text ?? "")" : space.name
-            tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
+            let left = moved && tab.button.isCurrent && space.id != current
+            tab.face.show(
+                name, space.id == current ? Palette.textPrimary : Palette.textSecondary,
+                over: left ? Motion.Time.slower : nil
+            )
             tab.twin.show(name, Palette.textPrimary)
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
@@ -159,6 +171,44 @@ final class SpaceTabs: NSView {
         invalidateIntrinsicContentSize()
         needsLayout = true
         place(animated: moved)
+        if let plateWas, let addWas { close(from: was, plate: plateWas, add: addWas) }
+    }
+
+    /// The tabs after one that is gone slide into its room.
+    private func close(from was: [String: CGFloat], plate plateWas: CGFloat, add addWas: CGFloat) {
+        layoutSubtreeIfNeeded()
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
+        var moves: [(NSView, CGFloat)] = tabs.compactMap { tab in
+            was[tab.id].map { (tab.button, $0 - tab.button.frame.minX) }
+        }
+        moves.append((addButton, addWas - addButton.frame.minX))
+        if !Glide.isMoving(plate) { moves.append((plate, plateWas - plate.frame.minX)) }
+        for (view, travel) in moves where abs(travel) > 0.5 {
+            view.wantsLayer = true
+            let slide = CASpringAnimation(perceptualDuration: 0.35, bounce: 0)
+            slide.keyPath = "transform.translation.x"
+            slide.fromValue = travel
+            slide.toValue = 0
+            slide.duration = slide.settlingDuration
+            view.layer?.add(slide, forKey: "close")
+        }
+    }
+
+    /// What is left of a deleted tab flies apart as dust.
+    private func scatter(_ id: String) {
+        guard let button = tabs.first(where: { $0.id == id })?.button, window != nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        wantsLayer = true
+        let area = convert(button.bounds, from: button).insetBy(dx: 6, dy: 8)
+        let dust = Dust.emitter(size: area.size, color: Palette.textPrimary, in: effectiveAppearance)
+        dust.emitterPosition = CGPoint(x: area.midX, y: area.midY)
+        dust.emitterShape = .rectangle
+        dust.birthRate = 1
+        dust.emitterCells?.first?.birthRate = 2600
+        layer?.addSublayer(dust)
+        dust.beginTime = CACurrentMediaTime()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { dust.birthRate = 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { dust.removeFromSuperlayer() }
     }
 
     private func rebuild(_ spaces: [SpaceInfo]) {
@@ -438,8 +488,7 @@ final class SpaceTabs: NSView {
     private var veiled: String?
     private var veil: CGFloat = 0
     private var veilTimer: Timer?
-    /// As long as the fade by the dots.
-    private static let melt: CGFloat = 32
+    private static let melt: CGFloat = 14
 
     private func drawVeil(_ id: String) {
         veiled = id
@@ -463,7 +512,10 @@ final class SpaceTabs: NSView {
             // The open one's name is drawn by the glass, the rest by buttons.
             let view: NSView = tab.id == current ? tab.twin : tab.button
             view.wantsLayer = true
-            guard !over, tab.id != veiled, let carried, let layer = view.layer else {
+            // Only as far as it is truly covered: at rest nothing melts.
+            let covered = carried.map { $0.intersection(tab.button.frame).width } ?? 0
+            let hold = veil * min(max(covered / Self.melt, 0), 1)
+            guard !over, hold > 0.01, tab.id != veiled, let carried, let layer = view.layer else {
                 view.layer?.mask = nil
                 continue
             }
@@ -473,7 +525,7 @@ final class SpaceTabs: NSView {
             mask.frame = CGRect(x: -at, y: -8, width: wide, height: tab.button.frame.height + 16)
             mask.startPoint = CGPoint(x: 0, y: 0.5)
             mask.endPoint = CGPoint(x: 1, y: 0.5)
-            func alpha(_ a: CGFloat) -> CGColor { CGColor(gray: 0, alpha: 1 - veil * (1 - a)) }
+            func alpha(_ a: CGFloat) -> CGColor { CGColor(gray: 0, alpha: 1 - hold * (1 - a)) }
             // Eased, not straight: no line where the fade begins or ends.
             let steps: [(CGFloat, CGFloat)] = [(1, 1), (0.75, 0.85), (0.5, 0.5), (0.25, 0.15), (0, 0)]
             var colors: [CGColor] = [], places: [NSNumber] = []
@@ -770,11 +822,41 @@ private final class TabFace: NSView {
         slide.duration = left
         wipe.add(slide, forKey: "wipe")
         label.layer?.mask = wipe
+        evaporate(left: left, done: done)
+    }
+
+    private var steam: CAEmitterLayer?
+
+    /// The name leaves as dust from the edge that wipes it.
+    private func evaporate(left: TimeInterval, done: Double) {
+        steam?.removeFromSuperlayer()
+        steam = nil
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let dust = Dust.emitter(
+            size: CGSize(width: 2, height: 12), color: Palette.textPrimary, in: effectiveAppearance
+        )
+        dust.emitterShape = .rectangle
+        dust.emitterCells?.first?.birthRate = 70
+        dust.beginTime = CACurrentMediaTime()
+        let end = label.frame.minX
+        let start = end + textWidth * (1 - done)
+        dust.emitterPosition = CGPoint(x: end, y: bounds.midY)
+        let run = CABasicAnimation(keyPath: "emitterPosition.x")
+        run.fromValue = start
+        run.toValue = end
+        run.duration = left
+        dust.add(run, forKey: "run")
+        layer?.addSublayer(dust)
+        steam = dust
     }
 
     func revive() {
         guard isDoomed else { return }
         isDoomed = false
+        let dust = steam
+        steam = nil
+        dust?.birthRate = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { dust?.removeFromSuperlayer() }
         ring.forEach { $0.removeFromSuperlayer() }
         ring = []
         Glide.alpha(badge, to: 1, law: Motion.faster.eased)
@@ -798,22 +880,22 @@ private final class TabFace: NSView {
         }
     }
 
-    func show(_ name: String, _ color: NSColor) {
+    func show(_ name: String, _ color: NSColor, over time: CFTimeInterval? = nil) {
         label.stringValue = name
         rest = color
-        tint()
+        tint(over: time)
         needsLayout = true
     }
 
     /// Under the mouse the name lights up, crossfading as Rex's does.
-    private func tint() {
+    private func tint(over time: CFTimeInterval? = nil) {
         // An inactive window hushes even the open tab's name.
         let idle = window?.isKeyWindow == false
         let color = isHovered ? Palette.textPrimary : idle ? Palette.textSecondary : rest
         guard color != label.textColor else { return }
         if window != nil {
             let transition = CATransition()
-            transition.duration = Self.glide
+            transition.duration = time ?? Self.glide
             label.layer?.add(transition, forKey: "tint")
         }
         label.textColor = color
@@ -878,6 +960,45 @@ private final class TabFace: NSView {
     }
 
     @objc private func showMore() { onMore?() }
+}
+
+/// Specks that drift off and up, thinning as they go.
+@MainActor
+private enum Dust {
+    private static let speck: CGImage? = {
+        let context = CGContext(
+            data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        context?.setFillColor(CGColor(gray: 1, alpha: 1))
+        context?.fillEllipse(in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        return context?.makeImage()
+    }()
+
+    static func emitter(size: CGSize, color: NSColor, in appearance: NSAppearance) -> CAEmitterLayer {
+        let cell = CAEmitterCell()
+        cell.contents = speck
+        cell.contentsScale = 2
+        cell.scale = 0.7
+        cell.scaleRange = 0.4
+        cell.scaleSpeed = -0.4
+        cell.lifetime = 0.9
+        cell.lifetimeRange = 0.3
+        cell.velocity = 16
+        cell.velocityRange = 12
+        cell.emissionLongitude = .pi / 5
+        cell.emissionRange = .pi / 3
+        cell.yAcceleration = 18
+        cell.xAcceleration = 10
+        cell.alphaSpeed = -1
+        appearance.performAsCurrentDrawingAppearance {
+            cell.color = color.withAlphaComponent(0.85).cgColor
+        }
+        let layer = CAEmitterLayer()
+        layer.emitterSize = size
+        layer.emitterCells = [cell]
+        return layer
+    }
 }
 
 private final class BadgeSign: ObservableObject {
