@@ -30,6 +30,10 @@ final class SpaceTabs: NSView {
     var onRename: ((String) -> Void)?
     var onDelete: ((String) -> Void)?
     var onColor: ((String, UInt8) -> Void)?
+    var onMove: ((String, Int) -> Void)?
+    /// The row's width or the open tab changed: the scroller follows.
+    var onPlaced: ((NSRect?) -> Void)?
+    private var lifted: String?
 
     private let plate = TabPlate()
     /// The names beside the glass; the ones under it are drawn by the glass,
@@ -166,6 +170,7 @@ final class SpaceTabs: NSView {
             button.tag = index
             if index < 9 { button.toolTip = "⌘\(index + 1)" }
             button.onRightClick = { [weak self] in self?.popUp(space.id) }
+            button.onDrag = { [weak self] event in self?.drag(space.id, from: event) ?? false }
             let face = TabFace()
             let twin = TabFace()
             face.onMore = { [weak self] in self?.popUp(space.id) }
@@ -238,7 +243,10 @@ final class SpaceTabs: NSView {
 
     override func mouseMoved(with event: NSEvent) { hover(event) }
 
-    override func mouseExited(with event: NSEvent) { setHovered(nil) }
+    override func mouseExited(with event: NSEvent) {
+        addButton.contentTintColor = Palette.textSecondary
+        setHovered(nil)
+    }
 
     // MARK: - The header band
 
@@ -287,8 +295,69 @@ final class SpaceTabs: NSView {
         bandArea = (root, area)
     }
 
+    /// A tab pulled along the row; the others make way on the spring the
+    /// ticked tasks move by. False for a click that never went anywhere.
+    private func drag(_ id: String, from down: NSEvent) -> Bool {
+        guard doomed[id] == nil, tabs.count > 1, let window,
+              let from = tabs.firstIndex(where: { $0.id == id }) else { return false }
+        let start = convert(down.locationInWindow, from: nil).x
+        let button = tabs[from].button
+        let home = button.frame.minX
+        let width = button.frame.width
+        let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
+        var to = from
+        var moving = false
+        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if event.type == .leftMouseUp { break }
+            let travel = convert(event.locationInWindow, from: nil).x - start
+            if !moving {
+                guard abs(travel) > 4 else { continue }
+                moving = true
+                lifted = id
+                dropdown?.close()
+                setHovered(nil)
+                strip.addSubview(button)
+            }
+            let x = min(max(home + travel, 0), total - width - Self.gap)
+            button.setFrameOrigin(NSPoint(x: x, y: 0))
+            if id == current { plate.frame = button.frame }
+            // Its place: past the middles of the tabs before it.
+            var edge: CGFloat = 0
+            var place = 0
+            for (index, tab) in tabs.enumerated() where index != from {
+                if x + width / 2 > edge + width / 2 + tab.face.width / 2 { place += 1 }
+                edge += tab.face.width + Self.gap
+            }
+            if place != to {
+                to = place
+                settle(from: from, to: to, held: true)
+            }
+        }
+        guard moving else { return false }
+        settle(from: from, to: to, held: false)
+        lifted = nil
+        if to != from { onMove?(id, to) }
+        return true
+    }
+
+    private func settle(from: Int, to: Int, held: Bool) {
+        var order = Array(tabs.indices)
+        order.remove(at: from)
+        order.insert(from, at: to)
+        var x: CGFloat = 0
+        for index in order {
+            let tab = tabs[index]
+            if index != from || !held {
+                Glide.span(tab.button, x: x, width: tab.face.width, spring: Motion.faster.bouncy1)
+                if tab.id == current { Glide.span(plate, x: x, width: tab.face.width, spring: Motion.faster.bouncy1) }
+            }
+            x += tab.face.width + Self.gap
+        }
+    }
+
     private func hover(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        addButton.contentTintColor = addButton.frame.contains(point) ? Palette.textPrimary : Palette.textSecondary
         setHovered(tabs.firstIndex { $0.button.frame.contains(point) })
     }
 
@@ -324,6 +393,7 @@ final class SpaceTabs: NSView {
         plate.place(spots)
         guard let open = tabs.firstIndex(where: { $0.id == current }) else { return }
         let frame = spots[open]
+        onPlaced?(animated ? frame : nil)
         // Under a new space the glass doesn't travel: it pops with the tab.
         if animated, window != nil, current != born {
             Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.fast.eased)
@@ -332,33 +402,27 @@ final class SpaceTabs: NSView {
         }
     }
 
-    /// The new space springs up where it stands, plate, name and glass as one.
+    /// A new space slides out from the left, pushing «+» along; no bounce.
     private func pop() {
         guard let id = born, window != nil,
               let tab = tabs.first(where: { $0.id == id }), tab.button.frame.width > 0 else { return }
         born = nil
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
-        var views: [NSView] = [tab.button]
-        if id == current { views.append(plate) }
-        for view in views {
+        var moves: [(NSView, CGFloat)] = [(tab.button, -28), (addButton, -tab.button.frame.width)]
+        if id == current { moves.append((plate, -28)) }
+        for (view, travel) in moves {
             view.wantsLayer = true
             guard let layer = view.layer else { continue }
-            // Scale about the middle, wherever AppKit keeps the anchor.
-            let size = view.bounds.size
-            let dx = size.width * (0.5 - layer.anchorPoint.x)
-            let dy = size.height * (0.5 - layer.anchorPoint.y)
-            var small = CATransform3DMakeTranslation(dx, dy, 0)
-            small = CATransform3DScale(small, 0.5, 0.5, 1)
-            small = CATransform3DTranslate(small, -dx, -dy, 0)
-            let spring = CASpringAnimation(keyPath: "transform")
-            spring.fromValue = NSValue(caTransform3D: small)
-            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            let law = Motion.slow.bouncy3
-            spring.mass = law.mass
-            spring.stiffness = law.stiffness
-            spring.damping = law.damping
-            spring.duration = spring.settlingDuration
-            layer.add(spring, forKey: "born")
+            let law = Motion.normal.eased
+            let slide = CASpringAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = travel
+            slide.toValue = 0
+            slide.mass = law.mass
+            slide.stiffness = law.stiffness
+            slide.damping = law.damping
+            slide.duration = slide.settlingDuration
+            layer.add(slide, forKey: "born")
+            guard view !== addButton else { continue }
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
             fade.duration = Motion.Time.fast
@@ -401,7 +465,7 @@ final class SpaceTabs: NSView {
     }
 
     @objc private func select(_ sender: NSButton) {
-        guard tabs.indices.contains(sender.tag) else { return }
+        guard lifted == nil, tabs.indices.contains(sender.tag) else { return }
         let id = tabs[sender.tag].id
         // A click on a tab on its way out only takes that back.
         if doomed[id] != nil { return revive(id) }
@@ -1119,6 +1183,13 @@ private final class TabMenuRow: NSView {
 /// otherwise take it). The open tab lets the mouse through to the glass.
 private final class TabButton: NSButton {
     var onRightClick: (() -> Void)?
+    /// Takes the press over when it turns into a drag.
+    var onDrag: ((NSEvent) -> Bool)?
+
+    override func mouseDown(with event: NSEvent) {
+        if onDrag?(event) == true { return }
+        sendAction(action, to: target)
+    }
     var isCurrent = false
     /// The soft fill under the mouse.
     var showsFill = false {
@@ -1222,4 +1293,88 @@ private final class TabPlate: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) { onRightClick?() }
+}
+
+/// The row of tabs, scrolling when it outgrows its room: it melts away under
+/// the search and help buttons and never pushes them out.
+final class TabScroller: NSScrollView {
+    let tabs: SpaceTabs
+    private let fade = CAGradientLayer()
+    private var limit: NSLayoutConstraint?
+    private var wide: NSLayoutConstraint?
+
+    /// The most the row may take.
+    var room: CGFloat = 600 {
+        didSet { if room != oldValue { fit() } }
+    }
+
+    init(_ tabs: SpaceTabs) {
+        self.tabs = tabs
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasHorizontalScroller = false
+        hasVerticalScroller = false
+        verticalScrollElasticity = .none
+        borderType = .noBorder
+        automaticallyAdjustsContentInsets = false
+        documentView = tabs
+        tabs.translatesAutoresizingMaskIntoConstraints = true
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        heightAnchor.constraint(equalToConstant: tabs.intrinsicContentSize.height).isActive = true
+        wide = widthAnchor.constraint(equalToConstant: 200)
+        wide?.isActive = true
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(melt), name: NSView.boundsDidChangeNotification, object: contentView
+        )
+        tabs.onPlaced = { [weak self] open in
+            self?.fit()
+            if let open { self?.tabs.scrollToVisible(open.insetBy(dx: -32, dy: 0)) }
+        }
+        fit()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func fit() {
+        let size = tabs.intrinsicContentSize
+        tabs.setFrameSize(size)
+        wide?.constant = min(size.width, max(160, room))
+        melt()
+    }
+
+    override func layout() {
+        super.layout()
+        melt()
+    }
+
+    @objc private func melt() {
+        let over = tabs.frame.width - bounds.width
+        guard over > 0.5, bounds.width > 64 else { layer?.mask = nil; return }
+        let x = contentView.bounds.minX
+        let edge = 32 / bounds.width
+        let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        fade.colors = [x > 0.5 ? clear : black, black, black, x < over - 0.5 ? clear : black]
+        fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
+        layer?.mask = fade
+        CATransaction.commit()
+    }
+
+    /// A plain wheel turns the row too.
+    override func scrollWheel(with event: NSEvent) {
+        guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else {
+            return super.scrollWheel(with: event)
+        }
+        let step = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
+        let x = min(max(contentView.bounds.minX - step, 0), max(0, tabs.frame.width - bounds.width))
+        contentView.scroll(to: NSPoint(x: x, y: 0))
+        reflectScrolledClipView(contentView)
+    }
 }

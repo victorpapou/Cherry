@@ -389,6 +389,10 @@ impl Core {
         with_board(|board| board.rename_space(&space, &name).map_err(map_error))?
     }
 
+    pub fn move_space(&self, space: String, to: u32) -> Result<(), CoreError> {
+        with_board(|board| board.move_space(&space, to as usize).map_err(map_error))?
+    }
+
     pub fn set_space_color(&self, space: String, color: u8) -> Result<(), CoreError> {
         with_board(|board| board.set_space_color(&space, color).map_err(map_error))?
     }

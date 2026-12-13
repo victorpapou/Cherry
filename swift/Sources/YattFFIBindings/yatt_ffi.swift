@@ -665,6 +665,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
     
     func moveColumn(column: ColumnId, index: UInt32) throws 
     
+    func moveSpace(space: String, to: UInt32) throws 
+    
     /**
      * The blocks of the task's page.
      */
@@ -903,6 +905,16 @@ open func moveColumn(column: ColumnId, index: UInt32)throws   {try rustCallWithE
             self.uniffiCloneHandle(),
         FfiConverterTypeColumnId_lower(column),
         FfiConverterUInt32.lower(index),uniffiCallStatus
+    )
+}
+}
+    
+open func moveSpace(space: String, to: UInt32)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_move_space(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(space),
+        FfiConverterUInt32.lower(to),uniffiCallStatus
     )
 }
 }
@@ -2997,6 +3009,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_move_column() != 39672) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_move_space() != 18085) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_page() != 19275) {

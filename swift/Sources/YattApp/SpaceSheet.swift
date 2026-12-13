@@ -23,6 +23,60 @@ enum SpaceSheet {
         sheet.setContentSize(host.view.fittingSize)
         window.beginSheet(sheet)
     }
+
+    static func confirmDelete(
+        _ name: String, icon: String, color: NSColor, in window: NSWindow, done: @escaping () -> Void
+    ) {
+        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let view = DeleteForm(name: name, icon: icon, color: Color(nsColor: color)) {
+            [weak window, weak sheet] yes in
+            guard let window, let sheet else { return }
+            window.endSheet(sheet)
+            if yes { done() }
+        }
+        let host = NSHostingController(rootView: view)
+        sheet.contentViewController = host
+        sheet.setContentSize(host.view.fittingSize)
+        window.beginSheet(sheet)
+    }
+}
+
+private struct DeleteForm: View {
+    let name: String
+    let icon: String
+    let color: Color
+    let finish: (Bool) -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(color)
+                .frame(width: 60, height: 60)
+                .overlay(Image(systemName: icon).font(.system(size: 27)).foregroundStyle(.white))
+            Text("Удалить спейс «\(name)»?")
+                .font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.center)
+            Text("Задачи и файлы будут стёрты. 5 секунд это можно отменить кликом по вкладке.")
+                .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                capsule("Отмена", .primary) { finish(false) }.keyboardShortcut(.cancelAction)
+                capsule("Удалить", .red) { finish(true) }
+            }
+        }
+        .padding(18)
+        .frame(width: 280)
+    }
+
+    private func capsule(_ text: String, _ ink: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .background(Capsule().fill(ink.opacity(0.1)))
+                .overlay(Capsule().stroke(ink.opacity(0.12)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
 }
 
 private struct SpaceForm: View {

@@ -37,6 +37,16 @@ impl Board {
         self.apply_spaces(spaces)
     }
 
+    /// Puts a space at `to` in the row of tabs.
+    pub fn move_space(&mut self, id: &str, to: usize) -> Result<(), CoreError> {
+        let mut spaces = self.spaces.clone();
+        space_mut(&mut spaces, id)?;
+        let from = spaces.spaces.iter().position(|s| s.id == id).unwrap();
+        let space = spaces.spaces.remove(from);
+        spaces.spaces.insert(to.min(spaces.spaces.len()), space);
+        self.apply_spaces(spaces)
+    }
+
     pub fn set_space_color(&mut self, id: &str, color: u8) -> Result<(), CoreError> {
         let mut spaces = self.spaces.clone();
         space_mut(&mut spaces, id)?.color = color;

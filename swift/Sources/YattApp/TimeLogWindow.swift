@@ -123,10 +123,15 @@ struct PropertyRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label(name, systemImage: symbol)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(width: nameWidth, alignment: .leading)
+            // The sign stands in the checkbox's column, the name starts where
+            // the subtasks' words do.
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 16)
+                Text(name)
+            }
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(width: nameWidth, alignment: .leading)
             Text(value).monospacedDigit()
             Spacer(minLength: 0)
         }

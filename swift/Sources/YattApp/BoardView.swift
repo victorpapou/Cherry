@@ -20,6 +20,7 @@ final class BoardView: NSView {
     private var columnsContainer: ColumnsContainerView
     /// Hosted by the window's toolbar, beside the traffic lights.
     let spaceTabs = SpaceTabs()
+    private(set) lazy var tabScroller = TabScroller(spaceTabs)
     /// Another space is open; the host closes what belonged to the last one.
     var onSpaceSwitch: (() -> Void)?
 
@@ -294,7 +295,9 @@ final class BoardView: NSView {
     // MARK: - Spaces
 
     private func configureSpaceTabs() {
-        spaceTabs.translatesAutoresizingMaskIntoConstraints = false
+        spaceTabs.onMove = { [weak self] id, index in
+            do { try self?.store.moveSpace(id, to: index) } catch { NSSound.beep() }
+        }
         spaceTabs.onSelect = { [weak self] id in self?.selectSpace(id) }
         spaceTabs.onAdd = { [weak self] in
             guard let self, let window else { return }
@@ -334,17 +337,60 @@ final class BoardView: NSView {
 
     private func rebuildColumns() {
         let switched = columnsContainer.spaceId != store.currentSpace
-        if switched || columnsContainer.columns != store.columns {
+        // A new name or sign is repainted where it is: rebuilding the board
+        // made every column's badge blink.
+        if !switched, columnsContainer.columns != store.columns,
+           columnsContainer.columns.map(\.id) == store.columns.map(\.id) {
+            columnsContainer.restyle(store.columns)
+        } else if switched || columnsContainer.columns != store.columns {
             flushPendingEdits()
+            let leaving = switched ? snapshotColumns() : nil
+            let from = store.spaces.firstIndex { $0.id == columnsContainer.spaceId }
+            let to = store.spaces.firstIndex { $0.id == store.currentSpace }
             columnsContainer = ColumnsContainerView(store: store)
             columnsContainer.onTaskTap = onTaskTap
             columnsContainer.tabs = spaceTabs
             columnsScroll.documentView = columnsContainer
             needsLayout = true
+            if let leaving, let from, let to { slide(leaving, forward: to > from) }
             if switched { onSpaceSwitch?() }
         }
         spaceTabs.show(store.spaces, current: store.currentSpace)
         refreshTimerBars()
+    }
+
+    private func snapshotColumns() -> NSImage? {
+        let view = columnsScroll.contentView
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let image = NSImage(size: view.bounds.size)
+        image.addRepresentation(rep)
+        return image
+    }
+
+    /// The whole board travels over, the old space leaving as the new comes.
+    private func slide(_ leaving: NSImage, forward: Bool) {
+        layoutSubtreeIfNeeded()
+        let width = columnsScroll.contentView.bounds.width
+        let way = forward ? width : -width
+        let old = NSImageView(frame: NSRect(x: -way, y: 0, width: width, height: leaving.size.height))
+        old.image = leaving
+        old.imageScaling = .scaleNone
+        columnsContainer.addSubview(old)
+        columnsContainer.wantsLayer = true
+        let law = Motion.normal.eased
+        let travel = CASpringAnimation(keyPath: "transform.translation.x")
+        travel.fromValue = way
+        travel.toValue = 0
+        travel.mass = law.mass
+        travel.stiffness = law.stiffness
+        travel.damping = law.damping
+        travel.duration = travel.settlingDuration
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { old.removeFromSuperview() }
+        columnsContainer.layer?.add(travel, forKey: "space")
+        CATransaction.commit()
     }
 
     private func askName(_ title: String, _ value: String, symbol: String? = nil, _ done: @escaping (String) throws -> Void) {
@@ -361,13 +407,10 @@ final class BoardView: NSView {
 
     private func deleteSpace(_ id: String) {
         guard let window, let space = store.spaces.first(where: { $0.id == id }) else { return }
-        let alert = NSAlert()
-        alert.messageText = "Удалить спейс «\(space.name)»?"
-        alert.informativeText = "Задачи и файлы спейса будут стёрты. 5 секунд после этого можно отменить кликом по вкладке."
-        alert.addButton(withTitle: "Удалить").hasDestructiveAction = true
-        alert.addButton(withTitle: "Отмена")
-        alert.beginSheetModal(for: window) { [weak self] answer in
-            guard let self, answer == .alertFirstButtonReturn else { return }
+        SpaceSheet.confirmDelete(
+            space.name, icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray, in: window
+        ) { [weak self] in
+            guard let self else { return }
             // The board leaves a space that is on its way out.
             if store.currentSpace == id,
                let next = store.spaces.first(where: { $0.id != id && !spaceTabs.isDoomed($0.id) }) {
@@ -421,6 +464,8 @@ final class BoardView: NSView {
     override func layout() {
         super.layout()
         defer { layoutTimerBar() }
+        // Traffic lights, search and help keep their room.
+        tabScroller.room = bounds.width - 220
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 
@@ -451,13 +496,18 @@ private final class ColumnsContainerView: NSView {
     private let store: BoardStore
     private var columnViews: [ColumnView] = []
     let spaceId: String
-    let columns: [ColumnInfo]
+    private(set) var columns: [ColumnInfo]
     private let columnMenu: ColumnMenu
     var tabs: SpaceTabs?
     private let addColumn = HeaderControl("Новая колонка")
     private let addColumnGlyph = NSImageView()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
+
+    func restyle(_ next: [ColumnInfo]) {
+        columns = next
+        columnViews.forEach { $0.restyle() }
+    }
 
     func tick(_ taskId: String, _ change: () -> Void) {
         slide.run(taskId: taskId, editors: columnViews.map(\.editor), spring: Motion.slow.bouncy1, change: change)

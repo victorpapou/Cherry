@@ -350,7 +350,7 @@ final class MainWindowFactory {
         paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
 
         let delegate = BoardToolbarDelegate(
-            spaces: board.spaceTabs,
+            spaces: board.tabScroller,
             searchHost: board.searchGlass.host,
             help: help,
             paneToggle: paneToggle,

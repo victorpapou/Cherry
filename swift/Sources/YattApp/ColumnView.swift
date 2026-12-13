@@ -21,7 +21,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     }
 
     private let store: BoardStore
-    private let presentation: ColumnPresentation
+    private var presentation: ColumnPresentation
     private let header = NSView()
     /// Counted from the string: the header may not be laid out yet.
     private var titleWidth: CGFloat { ceil(titleField.attributedStringValue.size().width) + 1 }
@@ -339,6 +339,18 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     private(set) var titleEdit: NSTextField?
 
     /// An icon under the pointer in the picker, tried on; `nil` takes it off.
+    /// The column's name or sign changed.
+    func restyle() {
+        presentation = column.presentation
+        iconModel.show(presentation.symbol)
+        let title = NSMutableAttributedString(attributedString: titleField.attributedStringValue)
+        title.mutableString.setString(presentation.title)
+        titleField.attributedStringValue = title
+        needsLayout = true
+        fadeTitle()
+        countDone()
+    }
+
     func preview(_ name: String?) {
         iconModel.show(name ?? presentation.symbol)
     }
