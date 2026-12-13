@@ -285,22 +285,6 @@ private final class RuleView: NSView {
 
 /// One glass island holding buttons side by side, the buttons inside the
 /// glass so that it answers their press.
-/// The footer's soft ground, as under the help sheet's «Понятно».
-private final class SoftPlate: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let plate = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let shape = NSBezierPath(roundedRect: plate, xRadius: plate.height / 2, yRadius: plate.height / 2)
-        // Opaque under the tint: rows run beneath it.
-        Palette.contentBG.setFill()
-        shape.fill()
-        NSColor(white: 1, alpha: dark ? 0.1 : 0.85).setFill()
-        shape.fill()
-        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
-        shape.stroke()
-    }
-}
-
 private final class Capsule: NSView {
     private static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
@@ -392,11 +376,29 @@ private final class Capsule: NSView {
     var width: CGFloat { zones.reduce(0, +) }
 
     override init(frame: NSRect) {
-        surface = SoftPlate()
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = TimerBar.height / 2
+            // It gives under the press as the glass buttons do, which takes
+            // the buttons standing inside it.
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+            surface = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.wantsLayer = true
+            effect.layer?.cornerRadius = TimerBar.height / 2
+            effect.layer?.cornerCurve = .continuous
+            surface = effect
+        }
         super.init(frame: frame)
         buttons.wantsLayer = true
         addSubview(surface)
-        addSubview(buttons)
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.contentView = buttons
+        } else {
+            addSubview(buttons)
+        }
     }
 
     @available(*, unavailable)

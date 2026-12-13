@@ -320,6 +320,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Stays above the views TextKit adds lazily.
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
+        SoftSelection.hush(self)
         if subview !== overlay, overlay.superview === self {
             addSubview(overlay, positioned: .above, relativeTo: nil)
         }
@@ -735,10 +736,17 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
 
     // MARK: - Selection, keys
 
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
+    }
+
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
     ) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        SoftSelection.hush(self)
+        needsDisplay = true
         typingAttributes = Self.textAttributes
         redrawPictures()
     }

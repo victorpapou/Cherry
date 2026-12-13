@@ -5,7 +5,9 @@ import YattFFIBindings
 /// Swift snapshot rows: a case-insensitive substring on the title (v2 tasks
 /// carry no notes field). Exposed for the unit tests.
 enum TaskFilter {
-    static func visible(_ rows: [TaskRow], text: String?) -> [TaskRow] {
+    static func visible(
+        _ rows: [TaskRow], text: String?, note: (TaskRow) -> Bool = { _ in false }
+    ) -> [TaskRow] {
         guard let query = text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !query.isEmpty
         else { return rows }
@@ -13,7 +15,7 @@ enum TaskFilter {
         var result: [TaskRow] = []
         var block: [TaskRow] = []
         func close() {
-            if block.contains(where: { matches($0, query) }) { result += block }
+            if block.contains(where: { matches($0, query) || note($0) }) { result += block }
             block = []
         }
         for row in rows {
@@ -190,8 +192,16 @@ final class BoardStore {
     /// The column's snapshot narrowed by the search text (v1 `Board::column`
     /// with `Filter::matches`): a top-level row matching the query keeps its
     /// whole subtree; other rows hide, their children ride with them.
+    /// Whether the search text stands in the task's note.
+    func noteMatches(_ row: TaskRow) -> Bool {
+        guard row.hasNote, let needle = filterText, !needle.isEmpty else { return false }
+        return core.page(id: row.id).contains {
+            $0.kind == "paragraph" && $0.text.range(of: needle, options: .caseInsensitive) != nil
+        }
+    }
+
     func visibleSnapshot(_ column: ColumnId) -> [TaskRow] {
-        TaskFilter.visible(snapshots[column] ?? [], text: filterText)
+        TaskFilter.visible(snapshots[column] ?? [], text: filterText, note: noteMatches)
     }
 
     /// Re-read the given columns from Rust (the opening thread is the main

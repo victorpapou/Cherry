@@ -168,6 +168,8 @@ final class SearchGlass: NSObject {
         }
     }
 
+    private var lastEscape: TimeInterval = -1
+
     private var editing: Bool {
         field.currentEditor() != nil
     }
@@ -186,7 +188,27 @@ final class SearchGlass: NSObject {
         monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .keyDown]
         ) { [weak self] event in
-            guard let self, self.editing, let win = self.field.window else { return event }
+            guard let self, let win = self.field.window else { return event }
+            // The caret has gone back to the board and the search still
+            // holds: Esc twice drops it, with the selection.
+            if !self.editing {
+                if event.type == .keyDown, event.keyCode == 53, event.window === win,
+                   !self.field.stringValue.isEmpty
+                {
+                    if event.timestamp - self.lastEscape < 0.6 {
+                        self.field.stringValue = ""
+                        self.field.sendAction(self.field.action, to: self.field.target)
+                        if let text = win.firstResponder as? ColumnTextView {
+                            text.clearPick()
+                            text.setSelectedRange(NSRange(location: text.selectedRange().location, length: 0))
+                        }
+                        self.fold()
+                        return nil
+                    }
+                    self.lastEscape = event.timestamp
+                }
+                return event
+            }
             if event.type == .keyDown {
                 if event.keyCode == 53 {
                     // Esc: clear the field, drop the filter and fold.

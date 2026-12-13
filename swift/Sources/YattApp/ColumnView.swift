@@ -2540,6 +2540,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
+        // A search that found the note lights its plate.
+        if store.noteMatches(rows[index]) {
+            NSColor.systemYellow.withAlphaComponent(0.55).setFill()
+            NSBezierPath.smooth(rect, radius: 5).fill()
+        }
         NSColor.quaternaryLabelColor.setStroke()
         let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
@@ -2665,7 +2670,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let parentX = originX + Layout.treeLineXFromRow - Layout.listInnerPadX + checkboxLead - 8
             + (depth - 1) * Layout.nestingStep
         let endX = originX + checkboxLead + depth * Layout.nestingStep - 8
-        return Self.treePath(.current, parentX: parentX, endX: endX, startY: startY, centerY: centerY, last: last)
+        // On whole pixels: the segments lie over one another, and soft edges
+        // added up into what read as a second line.
+        let half = Layout.treeLineWidth / 2
+        let snapped = ((parentX - half) * 2).rounded() / 2 + half
+        return Self.treePath(.current, parentX: snapped, endX: endX, startY: startY, centerY: centerY, last: last)
     }
 
     /// The shape itself; the settings draw their pictures with it too.
@@ -2893,6 +2902,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// selection views lazily.
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
+        hushTextHighlight()
         if let overlay, subview !== overlay, !(subview is DragStage), !(subview is RowHighlight), overlay.superview === self {
             addSubview(overlay, positioned: .above, relativeTo: nil)
         }
@@ -3040,14 +3050,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
-    /// TextKit's own highlight steps aside while the plates show. It paints
-    /// in a private view and ignores a clear `selectedTextAttributes`.
-    fileprivate func hushTextHighlight() {
-        let hide = picksRows
-        for view in subviews where String(describing: type(of: view)) == "_NSTextSelectionView" {
-            view.isHidden = hide
-        }
-    }
+    /// TextKit's own highlight never shows: the plates and `SoftSelection`
+    /// stand for it.
+    fileprivate func hushTextHighlight() { SoftSelection.hush(self) }
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
@@ -3057,6 +3062,39 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 NSBezierPath.smooth(plate, radius: 8).fill()
             } else {
                 TaskImages.continuous(plate, Layout.cardRadius).fill()
+            }
+        }
+        if !picksRows {
+            SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
+        }
+        drawFound()
+    }
+
+    /// What a search matched: its letters in yellow, the whole plate only
+    /// when the whole title was typed.
+    private func drawFound() {
+        guard !isPage, let query = store.filterText?.trimmingCharacters(in: .whitespaces),
+              !query.isEmpty
+        else { return }
+        let ink = NSColor.systemYellow.withAlphaComponent(0.34)
+        for (index, row) in rows.enumerated() {
+            guard let range = titleRange(index) else { continue }
+            if row.title.compare(query, options: .caseInsensitive) == .orderedSame {
+                if let area = rowArea(index) {
+                    ink.setFill()
+                    TaskImages.continuous(area, Layout.cardRadius).fill()
+                }
+                continue
+            }
+            var from = 0
+            let title = row.title as NSString
+            while from < title.length {
+                let hit = title.range(of: query, options: .caseInsensitive, range: NSRange(location: from, length: title.length - from))
+                guard hit.location != NSNotFound, NSMaxRange(hit) <= range.length else { break }
+                SoftSelection.fill(
+                    SoftSelection.rects(self, NSRange(location: range.location + hit.location, length: hit.length)), ink
+                )
+                from = NSMaxRange(hit)
             }
         }
     }
@@ -3108,10 +3146,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             if !isPage, store.filterText?.trimmingCharacters(in: .whitespaces).isEmpty == false {
                 for index in rows.indices {
                     guard let area = rowArea(index) else { continue }
-                    if TaskFilter.matches(rows[index], store.filterText) {
-                        NSColor.systemYellow.withAlphaComponent(0.22).setFill()
-                        TaskImages.continuous(area.insetBy(dx: 6, dy: 1), 8).fill()
-                    } else {
+                    if !TaskFilter.matches(rows[index], store.filterText), !store.noteMatches(rows[index]) {
                         Palette.contentBG.withAlphaComponent(0.45).setFill()
                         area.fill(using: .sourceOver)
                     }
@@ -3191,10 +3226,23 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let start = layoutManager.textLayoutFragment(for: probe)?.rangeInElement.location
             ?? content.documentRange.location
 
-        _ = layoutManager.enumerateTextLayoutFragments(from: start) { [weak self] fragment in
+        _ = layoutManager.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { [weak self] fragment in
             guard let self else { return false }
             let frame = fragment.layoutFragmentFrame
-            if frame.minY >= relativeRect.maxY { return false }
+            // A subtask's line runs up to its parent, far above the row: past
+            // the redrawn area go on to the end of the task.
+            if frame.minY >= relativeRect.maxY {
+                guard let paragraph = self.paragraphIndex(for: fragment.rangeInElement.location),
+                      self.rows.indices.contains(paragraph - self.firstRowParagraph),
+                      self.rows[paragraph - self.firstRowParagraph].depth > 0
+                else { return false }
+                self.drawTaskDecoration(
+                    paragraph: paragraph,
+                    origin: CGPoint(x: origin.x, y: origin.y + frame.minY),
+                    textHeight: fragment.textHeight, in: context
+                )
+                return true
+            }
             if frame.maxY >= relativeRect.minY,
                let paragraph = self.paragraphIndex(for: fragment.rangeInElement.location),
                paragraph >= self.firstRowParagraph,

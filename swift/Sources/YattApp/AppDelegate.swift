@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSCursor.banCrosshair()
         // Light and dark themes follow the system (owner decision 2026-12-11,
         // part 3); every color is a semantic system color, no forced look.
         AppTheme.current.apply()

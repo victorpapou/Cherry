@@ -43,7 +43,7 @@ private struct SpaceForm: View {
                 .frame(width: 60, height: 60)
                 .overlay(
                     Image(systemName: icon).font(.system(size: 27)).foregroundStyle(.white)
-                        .symbolEffect(.bounce, options: .speed(1.8), value: icon)
+                        .symbolEffect(.bounce, value: icon)
                 )
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 6), spacing: 4) {
                 ForEach(SpaceIcons.all, id: \.self) { sign in
