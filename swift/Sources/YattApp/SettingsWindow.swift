@@ -15,10 +15,10 @@ enum TreeStyle: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .corner: "Уголок в конце"
-        case .lines: "Только полосы"
+        case .corner: "Дерево"
+        case .lines: "Полосы"
         case .dots: "Точки"
-        case .elbows: "Только уголки"
+        case .elbows: "Уголки"
         }
     }
 }
@@ -61,9 +61,12 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 110, height: 118)
+    static let size = NSSize(width: 76, height: 87)
+    /// The picture is drawn half as large again and shrunk, so its 1.5 pt
+    /// lines land on the screen as 1 pt (owner 2026-12-13).
+    private static let shrink: CGFloat = 1 / 1.5
     /// The plate's corner (owner 2026-12-13).
-    static let radius: CGFloat = 12
+    static let radius: CGFloat = 8
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -84,7 +87,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 92) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 61) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -127,9 +130,11 @@ final class TreeTile: NSButton {
         context.saveGState()
         defer { context.restoreGState() }
         let inset: CGFloat = 17
-        context.translateBy(x: picture.minX + inset, y: picture.minY + inset)
+        context.translateBy(x: picture.minX, y: picture.minY)
+        context.scaleBy(x: Self.shrink, y: Self.shrink)
+        context.translateBy(x: inset, y: inset)
         // Every word runs on to the plate's edge.
-        let right = picture.width / k
+        let right = picture.width / Self.shrink / k
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
