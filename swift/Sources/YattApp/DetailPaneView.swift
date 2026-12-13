@@ -32,11 +32,6 @@ final class DetailPaneView: NSView {
     }()
     /// How far into the titlebar's strip the page starts.
     var topTrim: CGFloat = 10
-    /// In the board's pane the system insets the page itself, and lays its
-    /// soft edge under the bar; a note window has no such bar.
-    var systemInsets = false {
-        didSet { scrollView.automaticallyAdjustsContentInsets = systemInsets }
-    }
     /// The page's margin at the sides: a note window stands it under its
     /// lights (owner 2026-12-14).
     var sideInset = Layout.paneContentX {
@@ -126,7 +121,7 @@ final class DetailPaneView: NSView {
     /// checkbox stands level with the column headers.
     override func layout() {
         let top = max(safeAreaInsets.top - topTrim, 0)
-        if !scrollView.automaticallyAdjustsContentInsets, scrollView.contentInsets.top != top {
+        if scrollView.contentInsets.top != top {
             let atTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top + 0.5
             scrollView.contentInsets.top = top
             if atTop { scrollView.contentView.scroll(to: NSPoint(x: 0, y: -top)) }

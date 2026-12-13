@@ -1921,6 +1921,8 @@ final class TabScroller: NSScrollView {
         pin.action = #selector(addPinned)
         automaticallyAdjustsContentInsets = false
         contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
+        contentView = LevelClip()
+        contentView.drawsBackground = false
         documentView = tabs
         tabs.translatesAutoresizingMaskIntoConstraints = true
         translatesAutoresizingMaskIntoConstraints = false
@@ -1986,5 +1988,14 @@ final class TabScroller: NSScrollView {
         let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
         contentView.scroll(to: NSPoint(x: x, y: 0))
         reflectScrolledClipView(contentView)
+    }
+}
+
+/// The row goes sideways only: it cannot be pulled up or down.
+private final class LevelClip: NSClipView {
+    override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposed)
+        rect.origin.y = -TabScroller.spill
+        return rect
     }
 }

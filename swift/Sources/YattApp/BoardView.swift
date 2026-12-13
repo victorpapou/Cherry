@@ -394,7 +394,7 @@ final class BoardView: NSView {
         columnsContainer.wantsLayer = true
         let law = Motion.normal.eased
         let travel = CASpringAnimation(keyPath: "transform.translation.x")
-        travel.fromValue = way
+        travel.fromValue = way + columnsScroll.takePulled()
         travel.toValue = 0
         travel.mass = law.mass
         travel.stiffness = law.stiffness

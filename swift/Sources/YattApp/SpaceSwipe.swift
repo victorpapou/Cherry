@@ -46,6 +46,13 @@ final class SwipeScrollView: NSScrollView {
     }
 
     private var monitor: Any?
+    private var pulled: CGFloat = 0
+
+    /// How far the fingers had the board when they turned it, once.
+    func takePulled() -> CGFloat {
+        defer { pulled = 0 }
+        return pulled
+    }
 
     override func scrollWheel(with event: NSEvent) {
         guard Self.enabled else { return super.scrollWheel(with: event) }
@@ -104,6 +111,8 @@ final class SwipeScrollView: NSScrollView {
         let go = armed && !cancelled
         over = 0
         armed = false
+        // A turn goes on from where the board was pulled to.
+        pulled = go ? contentView.layer?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0 : 0
         shift(0, sprung: !go)
         dismiss()
         if go { turn?(forward) }
