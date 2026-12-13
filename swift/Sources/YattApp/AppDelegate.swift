@@ -176,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func timerStateChanged(_ state: TimerState) {
         scene?.board.updateTimerState(state)
         showRunningSpaceTime()
+        followPomodoro(core?.loadedTimerState() ?? state)
         if state.isRunning {
             notifications.requestAuthorizationIfNeeded()
         }
@@ -445,11 +446,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             title: "Дублировать", action: #selector(ColumnTextView.menuDuplicate(_:)), keyEquivalent: "d"
         ))
         taskMenu.addItem(.separator())
+        let focus = NSMenuItem(title: "Режим фокуса (ADHD)", action: #selector(toggleFocusMode(_:)), keyEquivalent: ".")
+        focus.target = self
+        taskMenu.addItem(focus)
+        let auto = NSMenuItem(title: "Фокус сам на помидоре", action: #selector(toggleAutoFocus(_:)), keyEquivalent: "")
+        auto.target = self
+        taskMenu.addItem(auto)
+        taskMenu.addItem(.separator())
         taskMenu.addItem(TaskMenu.makeSettingsItem(target: self))
         taskItem.submenu = taskMenu
 
         HelpSheetController.markOwn(mainMenu)
         return mainMenu
+    }
+
+    @objc func toggleFocusMode(_ sender: Any?) {
+        setFocusMode(!FocusMode.isOn)
+    }
+
+    @objc func toggleAutoFocus(_ sender: Any?) {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: FocusMode.autoKey), forKey: FocusMode.autoKey)
+    }
+
+    private func setFocusMode(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: FocusMode.key)
+        scene?.board.applyFocusMode()
+    }
+
+    private var wasWorking = false
+
+    /// A pomodoro's work turns the focus on, its end turns it off.
+    private func followPomodoro(_ state: TimerState) {
+        let working = state.mode == .pomodoro && state.phase == .work && state.isRunning
+        guard working != wasWorking else { return }
+        wasWorking = working
+        if UserDefaults.standard.bool(forKey: FocusMode.autoKey) { setFocusMode(working) }
     }
 
     // MARK: - App-wide undo/redo (phase 4d)
@@ -468,6 +500,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch menuItem.action {
         case #selector(toggleAutoMoveDone(_:)):
             menuItem.state = store?.autoMoveDone == true ? .on : .off
+            return true
+        case #selector(toggleFocusMode(_:)):
+            menuItem.state = FocusMode.isOn ? .on : .off
+            return true
+        case #selector(toggleAutoFocus(_:)):
+            menuItem.state = UserDefaults.standard.bool(forKey: FocusMode.autoKey) ? .on : .off
             return true
         case #selector(undoAction(_:)):
             return store?.core.canUndo() ?? false

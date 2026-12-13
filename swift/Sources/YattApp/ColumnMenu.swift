@@ -22,7 +22,7 @@ final class ColumnMenu: NSObject {
     func menu(for column: ColumnInfo, at index: Int, of count: Int) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.addItem(item("Переименовать…") { [weak self] in self?.rename(column, in: $0) })
+        menu.addItem(item("Переименовать") { [weak self] _ in self?.editTitle?(column.id) })
         let icons = NSMenuItem(title: "Значок", action: nil, keyEquivalent: "")
         icons.submenu = NSMenu()
         for name in Self.icons {
@@ -81,10 +81,10 @@ final class ColumnMenu: NSObject {
         popover.toggle(anchor: anchor)
     }
 
-    func rename(_ column: ColumnInfo, in window: NSWindow) {
-        ask("Название колонки", column.name, window) { [weak self] in
-            try self?.store.updateColumn(column.id, name: $0, icon: column.icon)
-        }
+    var editTitle: ((ColumnId) -> Void)?
+
+    func rename(_ column: ColumnInfo, to name: String) {
+        perform { try store.updateColumn(column.id, name: name, icon: column.icon) }
     }
 
     func add(in window: NSWindow) {

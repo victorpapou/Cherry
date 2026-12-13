@@ -63,6 +63,14 @@ final class BoardView: NSView {
         columnsContainer.tick(taskId, change)
     }
 
+    /// ADHD mode on or off: the columns are laid again.
+    func applyFocusMode() {
+        needsLayout = true
+        columnsContainer.needsLayout = true
+        layoutSubtreeIfNeeded()
+        columnsContainer.needsDisplay = true
+    }
+
     func updateTimerState(_ state: TimerState) {
         timerState = state
         refreshTimerBars()
@@ -397,7 +405,7 @@ final class BoardView: NSView {
         // document keeps every column at 300 and the scroll view scrolls
         // sideways. The count comes from the column list, not a token, so a
         // new column joins the loop without layout changes.
-        let columnCount = CGFloat(ColumnId.all.count)
+        let columnCount = FocusMode.isOn ? 1 : CGFloat(ColumnId.all.count)
         let columnWidth = max(viewport.width / columnCount, Layout.columnMinWidth)
         let containerWidth = columnWidth * columnCount
         let containerFrame = NSRect(
@@ -466,6 +474,9 @@ private final class ColumnsContainerView: NSView {
             }
         }
         columnMenu.willChange = { [weak self] in self?.flushPendingEdits() }
+        columnMenu.editTitle = { [weak self] id in
+            self?.columnViews.first { $0.column == id }?.editTitle()
+        }
         for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
             columnViews[index].headerMenu = columnMenu.menu(for: column, at: index, of: columns.count)
         }
@@ -474,10 +485,7 @@ private final class ColumnsContainerView: NSView {
             view.onTitle = { [weak self, weak view] anchor in
                 self?.columnMenu.pickIcon(column, at: anchor) { view?.preview($0) }
             }
-            view.onRename = { [weak self] in
-                guard let self, let window else { return }
-                columnMenu.rename(column, in: window)
-            }
+            view.onRename = { [weak self] in self?.columnMenu.rename(column, to: $0) }
         }
         addColumnGlyph.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         addColumnGlyph.contentTintColor = Palette.textSecondary
@@ -547,7 +555,9 @@ private final class ColumnsContainerView: NSView {
 
     private func dragTask(_ taskId: String, from column: ColumnId, event: NSEvent) {
         flushPendingEdits()
-        let drag = TaskDrag(store: store, editors: columnViews.map { ($0.column, $0.editor) })
+        let drag = TaskDrag(
+            store: store, editors: columnViews.filter { !$0.isHidden }.map { ($0.column, $0.editor) }
+        )
         self.drag = drag
         drag.tabs = tabs
         drag.run(taskId: taskId, from: column, event: event)
@@ -573,13 +583,29 @@ private final class ColumnsContainerView: NSView {
         }
     #endif
 
+    /// The column the focus mode keeps: the one the time is counted in.
+    private var focused: ColumnId? {
+        let tracked = store.spaces.first { $0.id == store.currentSpace }?.tracked ?? store.settings.workingColumn
+        return columnViews.first { $0.column == tracked }?.column
+    }
+
     func layoutColumns(width: CGFloat, height: CGFloat) {
         lastHeader = NSRect(
             x: CGFloat(columnViews.count - 1) * width, y: 0,
             width: width, height: Layout.columnHeaderHeight
         )
         updateTrackingAreas()
+        let alone = FocusMode.isOn ? focused : nil
+        addColumn.isHidden = alone != nil
         for (index, view) in columnViews.enumerated() {
+            view.isHidden = alone != nil && view.column != alone
+            view.editor.focusOne = alone == view.column
+            if view.column == alone {
+                // Narrow, in the middle: nothing else to look at.
+                let narrow = min(bounds.width, 560)
+                view.frame = CGRect(x: ((bounds.width - narrow) / 2).rounded(), y: 0, width: narrow, height: height)
+                continue
+            }
             let frame = CGRect(
                 x: CGFloat(index) * width,
                 y: 0,
@@ -608,6 +634,7 @@ private final class ColumnsContainerView: NSView {
         Palette.divider.setFill()
         let hairline = Layout.hairline
         let count = CGFloat(columnViews.count)
+        if FocusMode.isOn { return }
         for index in 1..<Int(count) {
             let x = CGFloat(index) * (bounds.width / count) - hairline / 2
             NSRect(
@@ -618,6 +645,13 @@ private final class ColumnsContainerView: NSView {
             ).fill()
         }
     }
+}
+
+/// ADHD mode (owner 2026-12-13): only the working column, one task lit.
+enum FocusMode {
+    static let key = "yatt.focusMode"
+    static let autoKey = "yatt.focusOnPomodoro"
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
 }
 
 private final class HeaderRule: NSView {

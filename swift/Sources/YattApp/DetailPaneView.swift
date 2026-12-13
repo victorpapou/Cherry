@@ -23,7 +23,7 @@ final class DetailPaneView: NSView {
         return field
     }()
     /// The key on a plate, as the help sheet shows it.
-    private static func hint() -> NSAttributedString {
+    private static func hint(pressed: Bool = false) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineSpacing = 4
@@ -35,17 +35,20 @@ final class DetailPaneView: NSView {
         let size = NSSize(width: 20, height: 16)
         let plate = NSImage(size: size, flipped: false) { rect in
             let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let path = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4)
-            NSColor(white: 1, alpha: dark ? 0.1 : 1).setFill()
+            // Held down, the key sinks and darkens.
+            let face = rect.insetBy(dx: pressed ? 1 : 0.5, dy: pressed ? 1 : 0.5)
+                .offsetBy(dx: 0, dy: pressed ? -0.5 : 0)
+            let path = NSBezierPath.smooth(face, radius: 4)
+            (pressed ? NSColor.labelColor.withAlphaComponent(0.22) : NSColor(white: 1, alpha: dark ? 0.1 : 1)).setFill()
             path.fill()
             NSColor.separatorColor.setStroke()
             path.stroke()
             let key = NSAttributedString(string: "⌥", attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                .foregroundColor: NSColor.secondaryLabelColor,
+                .foregroundColor: pressed ? NSColor.labelColor : NSColor.secondaryLabelColor,
             ])
             let drawn = key.size()
-            key.draw(at: NSPoint(x: (rect.width - drawn.width) / 2, y: (rect.height - drawn.height) / 2))
+            key.draw(at: NSPoint(x: (rect.width - drawn.width) / 2, y: (rect.height - drawn.height) / 2 - (pressed ? 0.5 : 0)))
             return true
         }
         let attachment = NSTextAttachment()
@@ -55,6 +58,19 @@ final class DetailPaneView: NSView {
         result.addAttributes(text, range: NSRange(location: 0, length: result.length))
         result.append(NSAttributedString(string: " + клик по задаче,\nчтобы открыть её здесь", attributes: text))
         return result
+    }
+
+    private var keyMonitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        guard window != nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.emptyHint.attributedStringValue = Self.hint(pressed: event.modifierFlags.contains(.option))
+            return event
+        }
     }
 
     /// Esc in the page: the caret goes back to the board.

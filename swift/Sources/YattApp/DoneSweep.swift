@@ -14,15 +14,15 @@ final class DoneBadge: NSView {
     private var label: NSAttributedString {
         NSAttributedString(string: "\(count)", attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold),
-            .foregroundColor: NSColor.white,
+            .foregroundColor: Palette.accent,
         ])
     }
 
     var size: NSSize { NSSize(width: max(Self.height, ceil(label.size().width) + 7), height: Self.height) }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Solid: nothing of the icon or its hover fill shows through.
-        (hovered ? Palette.accent.blended(withFraction: 0.15, of: .white) ?? Palette.accent : Palette.accent).setFill()
+        // The soft tint, mixed with the board so nothing shows through it.
+        (Palette.contentBG.blended(withFraction: hovered ? 0.3 : 0.18, of: Palette.accent) ?? Palette.accent).setFill()
         TaskImages.continuous(bounds, bounds.height / 2).fill()
         let text = label
         let size = text.size()

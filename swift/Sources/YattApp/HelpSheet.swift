@@ -119,6 +119,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         .action("Перетащить копию", "⌥"),
         .action("Добавить пункт в выделение", "⌘"),
         .action("Открыть в боковой панели", "⌥"),
+        .action("Режим фокуса", "⌘."),
         .action("Расширить выделение пунктов", "⇧↑ / ⇧↓"),
     ]
 

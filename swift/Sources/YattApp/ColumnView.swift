@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SwiftUI
 import Quartz
 import YattFFIBindings
 import YattUI
@@ -11,7 +12,7 @@ import YattUI
 /// document itself: the translator either lets AppKit change one task's title
 /// locally (and schedules a debounced `Rename`) or rejects the edit and sends
 /// structural commands to Rust.
-final class ColumnView: NSView {
+final class ColumnView: NSView, NSTextFieldDelegate {
     let column: ColumnId
 
     /// Tap on a task row — opens the inspector (phase-4 wiring).
@@ -32,7 +33,7 @@ final class ColumnView: NSView {
     }
     /// A click on the name; the view is where to open the choice of icons.
     var onTitle: ((NSView) -> Void)?
-    var onRename: (() -> Void)?
+    var onRename: ((String) -> Void)?
     /// A click on the icon while something is ticked.
     var onSweep: (() -> Void)?
     private let badge = DoneBadge()
@@ -57,7 +58,8 @@ final class ColumnView: NSView {
     /// the container is a slot, it does not clip. (Owner 2026-12-12: all
     /// icons are native SF Symbols, no PUA code points.)
     private let iconSlot = NSView()
-    private let iconView = NSImageView()
+    private let iconModel = HeaderIconModel()
+    private var iconView = NSView()
     private let titleField = designLabel(
         "",
         size: 1,
@@ -82,12 +84,11 @@ final class ColumnView: NSView {
         // Native SF Symbol (tokens.md §2): point size 15 (tokens.md §2),
         // weight regular — из имени shared-стиля «08 Subheadline/1 Default».
         // Цвет — contentTintColor семантическим системным цветом.
-        iconView.image = Self.symbol(presentation.symbol, presentation.title)
-        // Both pictures sit on one centre at their own size, so the swap to
-        // the arrow does not jump.
-        iconView.imageScaling = .scaleNone
-        iconView.contentTintColor = Palette.textSecondary
-        iconSlot.addSubview(iconView)
+        iconModel.symbol = presentation.symbol
+        let icon = NSHostingView(rootView: HeaderIcon(model: iconModel))
+        icon.safeAreaRegions = []
+        iconView = icon
+        iconSlot.addSubview(icon)
         header.addSubview(iconSlot)
 
         titleField.attributedStringValue = NSAttributedString(
@@ -124,7 +125,7 @@ final class ColumnView: NSView {
         titleControl.onDoubleClick = { [weak self] in
             guard let self else { return }
             onTitle?(titleControl)
-            onRename?()
+            editTitle()
         }
         titleControl.onHover = { [weak self] over in
             guard let self else { return }
@@ -147,7 +148,7 @@ final class ColumnView: NSView {
             guard let self else { return }
             // Only an icon that will do something answers the pointer.
             let live = over && !badge.isHidden
-            iconView.contentTintColor = live ? .secondaryLabelColor : Palette.textSecondary
+            iconModel.lit = live
             badge.hovered = live
             showMoveArrow(live)
         }
@@ -218,7 +219,7 @@ final class ColumnView: NSView {
         // Ticked ran out under the pointer: the column's icon comes back.
         if count == 0 {
             showMoveArrow(false)
-            iconView.contentTintColor = Palette.textSecondary
+            iconModel.lit = false
             badge.hovered = false
         }
         if count > 0 { badge.count = count }
@@ -233,16 +234,52 @@ final class ColumnView: NSView {
         placeBadge()
     }
 
-    private static func symbol(_ name: String, _ description: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: description)?.withSymbolConfiguration(
-            .init(pointSize: Typography.columnIconSymbolSize, weight: .regular))
+    /// The name is edited where it stands: Return or a click away keeps it,
+    /// Esc puts it back.
+    func editTitle() {
+        guard !titleField.isEditable else { return }
+        titleBefore = titleField.stringValue
+        pencil.isHidden = true
+        titleControl.isHidden = true
+        titleField.layer?.mask = nil
+        titleField.isEditable = true
+        titleField.isSelectable = true
+        titleField.focusRingType = .none
+        titleField.delegate = self
+        titleField.frame.size.width = max(80, bounds.width - titleField.frame.minX - Layout.columnHeaderPadX)
+        window?.makeFirstResponder(titleField)
+        titleField.currentEditor()?.selectAll(nil)
     }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard titleField.isEditable else { return }
+        let name = titleField.stringValue.trimmingCharacters(in: .whitespaces)
+        titleField.isEditable = false
+        titleField.isSelectable = false
+        pencil.isHidden = false
+        titleControl.isHidden = false
+        if name.isEmpty || name == titleBefore {
+            titleField.stringValue = titleBefore
+            needsLayout = true
+        } else {
+            onRename?(name)
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:))
+            || selector == #selector(NSResponder.insertNewline(_:))
+        else { return false }
+        if selector == #selector(NSResponder.cancelOperation(_:)) { titleField.stringValue = titleBefore }
+        window?.makeFirstResponder(editor)
+        return true
+    }
+
+    private var titleBefore = ""
 
     /// An icon under the pointer in the picker, tried on; `nil` takes it off.
     func preview(_ name: String?) {
-        if let image = Self.symbol(name ?? presentation.symbol, presentation.title) {
-            iconView.setSymbolImage(image, contentTransition: .replace)
-        }
+        iconModel.show(name ?? presentation.symbol)
     }
 
     private var showsMoveArrow = false
@@ -255,9 +292,7 @@ final class ColumnView: NSView {
         let done = store.columns.first { $0.done }?.id
         let left = done.flatMap { ids.firstIndex(of: $0) }.map { $0 < ids.firstIndex(of: column) ?? 0 } ?? false
         let name = !shows ? presentation.symbol : left ? "chevron.backward.2" : "chevron.forward.2"
-        if let image = Self.symbol(name, presentation.title) {
-            iconView.setSymbolImage(image, contentTransition: .replace)
-        }
+        iconModel.show(name)
     }
 
     /// The chip sits on the icon's top right corner, growing leftwards, and
@@ -731,6 +766,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// A task was pulled by its checkbox or pictures: the board takes over.
     var onDragTask: ((String, NSEvent) -> Void)?
+    /// Focus mode: all but the first unfinished task is dimmed.
+    var focusOne = false { didSet { if oldValue != focusOne { needsDisplay = true; redrawDecorations() } } }
     /// The board's editors, this one among them.
     var peers: (() -> [ColumnTextView])?
 
@@ -2931,6 +2968,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         wantsWiggle = false
         hushTextHighlight()
         defer {
+            if focusOne, let first = rows.firstIndex(where: { $0.depth == 0 && !$0.done }) {
+                Palette.contentBG.withAlphaComponent(0.65).setFill()
+                let lit = first..<subtreeEnd(first)
+                for index in rows.indices where !lit.contains(index) {
+                    rowArea(index)?.fill(using: .sourceOver)
+                }
+            }
             let cut = BlockClipboard.cut
             if !isPage, !cut.isEmpty {
                 Palette.contentBG.withAlphaComponent(0.6).setFill()
