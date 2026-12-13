@@ -2626,22 +2626,57 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         noteBadge(index)?.insetBy(dx: -9, dy: -9)
     }
 
-    /// How far a new plate has flown in: 1 once it lies flat.
-    private var noteLanding: [String: CGFloat] = [:]
+    /// Plates still in the air: not drawn in place until they lie down.
+    private var noteFlying: Set<String> = []
 
     private func land(_ newRows: [TaskRow]) {
         let bare = Set(rows.filter { !$0.hasNote }.map(\.taskId))
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        for id in newRows.filter({ $0.hasNote && bare.contains($0.taskId) }).map(\.taskId) {
-            noteLanding[id] = 0
-            Glide.value(self, "land-\(id)", from: 0, to: 1, law: Motion.slower.bouncy1, apply: { [weak self] in
-                self?.noteLanding[id] = $0
-                self?.overlay?.needsDisplay = true
-            }, done: { [weak self] in
-                self?.noteLanding[id] = nil
-                self?.overlay?.needsDisplay = true
-            })
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fresh = newRows.filter { $0.hasNote && bare.contains($0.taskId) }.map(\.taskId)
+        guard !fresh.isEmpty else { return }
+        noteFlying.formUnion(fresh)
+        // Once the rows are in and laid out, the plate has a place to fly to.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let overlay else { return }
+            for id in fresh {
+                guard let index = rows.firstIndex(where: { $0.taskId == id }), let rect = noteBadge(index),
+                      let sheet = noteSheet(index, rect) else {
+                    noteFlying.remove(id)
+                    continue
+                }
+                NoteLanding.fly(sheet, to: rect, in: overlay) { [weak self] in
+                    self?.noteFlying.remove(id)
+                    self?.overlay?.needsDisplay = true
+                }
+            }
+            overlay.needsDisplay = true
         }
+    }
+
+    /// The plate as a picture on paper.
+    private func noteSheet(_ index: Int, _ rect: NSRect) -> CGImage? {
+        let flying = noteFlying
+        noteFlying.remove(rows[index].taskId)
+        defer { noteFlying = flying }
+        let image = NSImage(size: rect.size, flipped: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let move = NSAffineTransform()
+                move.translateX(by: -rect.minX, yBy: -rect.minY)
+                move.concat()
+                NSColor.textBackgroundColor.setFill()
+                NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5).fill()
+                self?.drawNoteBadge(index)
+                return true
+            }
+        }
+        var proposed = NSRect(origin: .zero, size: rect.size)
+        let scale = NSAffineTransform()
+        scale.scale(by: window?.backingScaleFactor ?? 2)
+        var cg: CGImage?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            cg = image.cgImage(forProposedRect: &proposed, context: nil, hints: [.ctm: scale])
+        }
+        return cg
     }
 
     /// The badge of a task that has a note: a small page right after the last
@@ -2666,18 +2701,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
-        guard let rect = noteBadge(index) else { return }
-        // A leaf blown in: it swings and flaps, then lies down flat.
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        if let p = noteLanding[rows[index].taskId], let context = NSGraphicsContext.current?.cgContext {
-            let away = 1 - p, wind = sin(min(p, 1) * .pi * 3) * max(away, 0)
-            context.setAlpha(min(max(p * 3, 0), 1))
-            context.translateBy(x: rect.midX + 22 * away + 5 * wind, y: rect.midY - 18 * away)
-            context.rotate(by: 0.7 * wind - 0.35 * away)
-            context.scaleBy(x: (0.4 + 0.6 * p) * (1 - 0.35 * abs(wind)), y: 0.4 + 0.6 * p)
-            context.translateBy(x: -rect.midX, y: -rect.midY)
-        }
+        guard let rect = noteBadge(index), !noteFlying.contains(rows[index].taskId) else { return }
         // A search that found the note lights its plate.
         if store.noteMatches(rows[index]) {
             SoftSelection.found.setFill()
