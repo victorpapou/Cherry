@@ -216,6 +216,14 @@ pub enum Command {
         parent: Option<String>,
         before: Option<String>,
     },
+    /// `Place` of a copy: the task and its subtasks stay where they are.
+    /// Pages (notes, pictures) are not copied.
+    Duplicate {
+        id: String,
+        to: ColumnId,
+        parent: Option<String>,
+        before: Option<String>,
+    },
     SetAutoMoveDone {
         enabled: bool,
     },
@@ -441,6 +449,7 @@ fn is_batch_command(command: &Command) -> bool {
             | Command::Outdent { .. }
             | Command::Move { .. }
             | Command::Place { .. }
+            | Command::Duplicate { .. }
     )
 }
 
@@ -612,7 +621,9 @@ impl Board {
             Command::Create { column, .. } | Command::SetWorkingColumn { column } => {
                 self.docs.contains(*column)
             }
-            Command::Move { to, .. } | Command::Place { to, .. } => self.docs.contains(*to),
+            Command::Move { to, .. }
+            | Command::Place { to, .. }
+            | Command::Duplicate { to, .. } => self.docs.contains(*to),
             Command::Batch { commands } => commands.iter().all(|c| self.knows_columns(c)),
             _ => true,
         }
@@ -1040,7 +1051,8 @@ impl Board {
             | Command::Toggle { .. }
             | Command::Delete { .. }
             | Command::Indent { .. }
-            | Command::Outdent { .. } => {
+            | Command::Outdent { .. }
+            | Command::Duplicate { .. } => {
                 let doomed = self.doomed_pages(std::slice::from_ref(&command));
                 let columns = Self::run(
                     &mut self.docs,
@@ -1255,7 +1267,7 @@ impl Board {
                         columns.push(Self::locate(&self.docs, id)?.0);
                     }
                 }
-                Command::Place { id, to, .. } => {
+                Command::Place { id, to, .. } | Command::Duplicate { id, to, .. } => {
                     columns.push(Self::locate(&self.docs, id)?.0);
                     columns.push(*to);
                 }
@@ -1472,27 +1484,42 @@ impl Board {
                 }
                 Ok(touched)
             }
-            // Inside a batch only a move within one column: across columns
-            // `place` writes its own history.
-            Command::Place { id, to, parent, before } => {
-                let (column, _) = Self::locate(docs, id)?;
-                if column != *to {
-                    return Err(CoreError::InvalidMove);
+            // Inside a batch, and for a copy: each column's own history.
+            Command::Place { id, to, parent, before } | Command::Duplicate { id, to, parent, before } => {
+                let copy = matches!(command, Command::Duplicate { .. });
+                let (from, section) = Self::locate(docs, id)?;
+                let mut spec = spec_of(docs.get(from), &section)?;
+                if copy {
+                    renew_task_ids(&mut spec);
                 }
-                let doc = docs.get_mut(column);
-                doc.stop_capturing();
-                if !open.contains(&column) {
-                    open.push(column);
-                    doc.begin_history_group();
+                let mut touched = vec![*to];
+                if from != *to && !copy {
+                    touched.push(from);
                 }
+                for column in &touched {
+                    let doc = docs.get_mut(*column);
+                    doc.stop_capturing();
+                    if !open.contains(column) {
+                        open.push(*column);
+                        doc.begin_history_group();
+                    }
+                }
+                let doc = docs.get_mut(*to);
                 let list = match parent {
                     Some(parent) => task_list_id(doc, parent)?,
                     None => ensure_root_list(doc)?,
                 };
                 check_sibling(doc, &list, before.as_deref())?;
-                doc.move_sections(std::slice::from_ref(id), Some(&list), before.as_deref())
-                    .map_err(invalid)?;
-                Ok(vec![column])
+                if from == *to && !copy {
+                    doc.move_sections(std::slice::from_ref(id), Some(&list), before.as_deref())
+                        .map_err(invalid)?;
+                } else {
+                    doc.insert_block(Some(&list), before.as_deref(), &spec).map_err(invalid)?;
+                    if !copy {
+                        docs.get_mut(from).remove_section(id).map_err(invalid)?;
+                    }
+                }
+                Ok(touched)
             }
             _ => Err(CoreError::InvalidMove),
         }
@@ -2368,6 +2395,20 @@ fn spec_of(document: &Document, section: &Section) -> Result<BlockSpec, CoreErro
         content: section.content.clone(),
         children,
     })
+}
+
+/// A copy is a task of its own, its subtasks too.
+fn renew_task_ids(spec: &mut BlockSpec) {
+    fn walk(nodes: &mut [RichNode]) {
+        for node in nodes {
+            if let Some(id) = node.attrs.get_mut(TASK_ID_ATTR) {
+                *id = Value::String(new_ulid());
+            }
+            walk(&mut node.children);
+        }
+    }
+    walk(&mut spec.content.blocks);
+    spec.children.iter_mut().for_each(renew_task_ids);
 }
 
 fn task_spec(title: &str) -> BlockSpec {

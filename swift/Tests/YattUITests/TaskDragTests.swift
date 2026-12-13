@@ -146,6 +146,40 @@ final class TaskDragTests: XCTestCase {
         XCTAssertEqual(rows.map(\.depth), [0, 0, 1])
     }
 
+    func test_picked_tasks_are_dragged_together_in_order() throws {
+        SharedBoardFixture.clearBoard()
+        defer { SharedBoardFixture.clearBoard() }
+        for title in ["a", "b", "c"] { SharedBoardFixture.create(title, in: .inProgress) }
+        let store = SharedBoardFixture.store
+        let editor = ColumnTextView(column: .inProgress, store: store)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 500))
+        scroll.documentView = editor
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scroll
+        editor.updateSize(width: 300, viewportHeight: 500)
+        editor.apply(rows: editor.fetchRows())
+        window.layoutIfNeeded()
+        // «b» and «c».
+        editor.setSelectedRange(NSRange(location: 2, length: 3))
+        let blocks = editor.blocks()
+        func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: editor.convert(point, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+        let start = NSPoint(x: 30, y: blocks[2].frame.midY)
+        let end = NSPoint(x: 30, y: blocks[0].frame.minY + 4)
+        NSApplication.shared.postEvent(mouse(.leftMouseDragged, end), atStart: false)
+        NSApplication.shared.postEvent(mouse(.leftMouseUp, end), atStart: false)
+        TaskDrag(store: store, editors: [(.inProgress, editor)])
+            .run(taskId: blocks[2].taskId, from: .inProgress, event: mouse(.leftMouseDown, start))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+
+        XCTAssertEqual(store.snapshot(.inProgress).map(\.title), ["b", "c", "a"])
+    }
+
     func test_command_arrows_throw_the_task_around() throws {
         SharedBoardFixture.clearBoard()
         defer { SharedBoardFixture.clearBoard() }

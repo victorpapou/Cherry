@@ -73,6 +73,9 @@ final class TaskDrag {
     private var origin: (lane: Int, index: Int) = (0, 0)
     private var trees: Timer?
     private var rowId = ""
+    /// Everything carried, top to bottom: one task, or all the picked ones.
+    private var carried: [String] = []
+    private var picked: Set<String> = []
     /// The space tabs: a task dropped on one moves to that space.
     var tabs: SpaceTabs?
     private var tab: (id: String, frame: NSRect)?
@@ -85,6 +88,14 @@ final class TaskDrag {
 
     func run(taskId: String, from column: ColumnId, event: NSEvent) {
         guard let window = editors.first?.1.window, let root = window.contentView else { return }
+        if let editor = editors.first(where: { $0.0 == column })?.1 {
+            let roots = editor.pickedRoots
+            if roots.count > 1, roots.contains(where: { $0.taskId == taskId }) {
+                picked = Set(roots.map(\.taskId))
+            }
+            // No plates in the pictures.
+            editor.setSelectedRange(NSRange(location: editor.selectedRange().location, length: 0))
+        }
         window.makeFirstResponder(nil)
         source = column
         guard lift(taskId: taskId, from: column, event: event, root: root) else {
@@ -143,7 +154,8 @@ final class TaskDrag {
             var rows = editor.rowBlocks()
             let bottom = rows.last?.frame.maxY ?? top
             // The dragged row goes with everything nested under it.
-            if laneColumn == column, let start = rows.firstIndex(where: { $0.taskId == taskId }) {
+            let lead = picked.isEmpty ? taskId : rows.first { picked.contains($0.taskId) }?.taskId
+            if laneColumn == column, let start = rows.firstIndex(where: { $0.taskId == lead }) {
                 var end = start + 1
                 while end < rows.count, rows[end].lastDepth > rows[start].lastDepth { end += 1 }
                 let frame = rows[start..<end].reduce(rows[start].frame) { $0.union($1.frame) }
@@ -165,6 +177,15 @@ final class TaskDrag {
                 editor.liftedRow = nil
                 editor.needsDisplay = true
                 rows.removeSubrange(start..<end)
+                carried = [rowId]
+                var next = start
+                while next < rows.count {
+                    guard picked.contains(rows[next].taskId) else { next += 1; continue }
+                    var last = next + 1
+                    while last < rows.count, rows[last].lastDepth > rows[next].lastDepth { last += 1 }
+                    carried.append(rows[next].rowId)
+                    rows.removeSubrange(next..<last)
+                }
             }
             // The card keeps its own inner connectors; the rows left behind
             // are pictured without any.
@@ -308,6 +329,23 @@ final class TaskDrag {
         box.frame = box.frame.offsetBy(dx: -shift, dy: -inset.height)
         face.addSubview(box)
         face.addSubview(handle)
+        // Several: the others peek out under it.
+        if carried.count > 1 {
+            editor.effectiveAppearance.performAsCurrentDrawingAppearance {
+                for level in [2, 1].prefix(min(carried.count - 1, 2)).sorted(by: >) {
+                    let under = CALayer()
+                    under.frame = card.bounds.insetBy(dx: CGFloat(level) * 6, dy: 0)
+                        .offsetBy(dx: 0, dy: CGFloat(level) * 5)
+                    under.cornerRadius = Layout.cardRadius
+                    under.cornerCurve = .continuous
+                    under.borderWidth = 1
+                    under.backgroundColor = Palette.contentBG.cgColor
+                    under.borderColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor
+                    under.name = "under"
+                    chrome.layer?.insertSublayer(under, at: 0)
+                }
+            }
+        }
         card.addSubview(chrome)
         card.addSubview(face)
     }
@@ -324,7 +362,7 @@ final class TaskDrag {
             let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            for layer in chrome.layer?.sublayers ?? [] {
+            for layer in chrome.layer?.sublayers ?? [] where layer.name != "under" {
                 layer.frame = card.bounds
                 if layer.shadowOpacity > 0 { layer.shadowPath = shape }
             }
@@ -496,6 +534,7 @@ final class TaskDrag {
             return
         }
         let place = target ?? origin
+        let abandoned = target == nil
         if target == nil {
             depth = home
             target = origin
@@ -516,11 +555,10 @@ final class TaskDrag {
         let parent = depth == 0 ? nil : rows[..<place.index].last { $0.lastDepth == depth - 1 }?.rowId
         let after = rows[place.index...].first { $0.lastDepth <= depth }
         var moves: [Command] = []
-        if place != origin || depth != home {
-            moves.append(.place(
-                id: rowId, to: lane.column, parent: parent,
-                before: after?.lastDepth == depth ? after?.rowId : nil
-            ))
+        if !abandoned, carried.count > 1 || place != origin || depth != home {
+            moves = carried.map {
+                .place(id: $0, to: lane.column, parent: parent, before: after?.lastDepth == depth ? after?.rowId : nil)
+            }
             var shallowest = Int.max
             for row in rows[place.index...].prefix(while: { $0.lastDepth > depth }) where row.lastDepth <= shallowest {
                 shallowest = row.lastDepth
@@ -530,7 +568,8 @@ final class TaskDrag {
         Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
         swap(to: 0)
         Glide.alpha(lane.preview, to: 0, law: Motion.faster.eased)
-        Glide.origin(card, to: landing.origin) {
+        // No bounce: it lands where the column will show it.
+        Glide.origin(card, to: landing.origin, spring: Motion.faster.eased) {
             if !moves.isEmpty {
                 do {
                     try self.store.dispatch(moves)
@@ -551,7 +590,10 @@ final class TaskDrag {
             x: frame.midX - card.frame.width / 2, y: frame.midY - card.frame.height / 2
         ), spring: Motion.slow.bouncy1) {
             do {
-                try self.store.dispatch([.place(id: self.rowId, to: column, parent: nil, before: nil)])
+                // Each goes on top, so the last one first.
+                try self.store.dispatch(self.carried.reversed().map {
+                    .place(id: $0, to: column, parent: nil, before: nil)
+                })
             } catch {
                 NSSound.beep()
                 self.store.reloadAll()
@@ -560,8 +602,8 @@ final class TaskDrag {
         }
     }
 
-    /// The pictures melt into the columns drawn anew under them, so nothing
-    /// that differs by a pixel pops.
+    /// The columns are drawn anew first, then the pictures go at once: a
+    /// fade of two layers over the text dipped it and looked like a blink.
     private func tearDown() {
         drawTrees()
         trees?.invalidate()
@@ -572,9 +614,7 @@ final class TaskDrag {
             $0.editor.display()
         }
         lanes = []
-        for view in views {
-            Glide.alpha(view, to: 0, law: Motion.faster.eased) { view.removeFromSuperview() }
-        }
+        views.forEach { $0.removeFromSuperview() }
     }
 }
 

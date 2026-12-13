@@ -362,7 +362,7 @@ private final class DecorationOverlay: NSView {
 final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerDelegate {
     /// The column shown; in page mode, the column that holds the task.
     private(set) var column: ColumnId
-    private let store: BoardStore
+    let store: BoardStore
     private var translator: EditTranslator
     /// Page mode (the inspector): this task's title as the first line, its
     /// subtasks below. `nil` for a board column.
@@ -370,7 +370,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private var isPage: Bool { pageTaskId != nil }
 
     /// Last snapshot shown in this column, in paragraph order.
-    private var rows: [TaskRow] = []
+    var rows: [TaskRow] = []
     /// UTF-16 offset of every paragraph start, including the virtual Backlog
     /// placeholder line when it is present.
     private var paragraphStarts: [Int] = [0]
@@ -389,7 +389,57 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var onEscape: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) {
-        if isPage { onEscape?() }
+        if isPage { onEscape?(); return }
+        if !BlockClipboard.cut.isEmpty {
+            BlockClipboard.clear()
+            needsDisplay = true
+        }
+        toggleBlockSelection()
+    }
+
+    func titleRange(_ index: Int) -> NSRange? {
+        let paragraph = index + firstRowParagraph
+        guard rows.indices.contains(index), paragraph < paragraphStarts.count else { return nil }
+        return NSRange(location: paragraphStarts[paragraph], length: (rows[index].title as NSString).length)
+    }
+
+    func isPicked(_ index: Int) -> Bool { paragraphIsSelected(index + firstRowParagraph) }
+
+    var caretRow: Int? {
+        let index = paragraphIndex(atOffset: selectedRange().location) - firstRowParagraph
+        return rows.indices.contains(index) ? index : nil
+    }
+
+    func deletePicked() {
+        flushPendingRename()
+        let roots = pickedRoots
+        guard let top = roots.first, let first = rows.firstIndex(where: { $0.id == top.id }) else { return }
+        // The deepest first: a task alone would leave its subtasks behind.
+        let ids = roots.flatMap { root -> [String] in
+            guard let start = rows.firstIndex(where: { $0.id == root.id }) else { return [] }
+            return rows[start..<subtreeEnd(start)].reversed().map(\.id)
+        }
+        setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+        do {
+            try store.dispatch([.delete(ids: ids)])
+        } catch {
+            NSSound.beep()
+            store.reloadAll()
+        }
+        apply(rows: fetchRows())
+        if let range = titleRange(max(first - 1, 0)) { setCaret(NSMaxRange(range)) }
+    }
+
+    override func copy(_ sender: Any?) {
+        guard !isPage, picksRows else { return super.copy(sender) }
+        flushPendingRename()
+        copyPicked(cut: false)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard !isPage, picksRows else { return super.cut(sender) }
+        flushPendingRename()
+        copyPicked(cut: true)
     }
 
     /// Page mode: ↓ on the last line leaves the list for the text below.
@@ -1378,7 +1428,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return starts
     }
 
-    private func paragraphIndex(atOffset offset: Int) -> Int {
+    func paragraphIndex(atOffset offset: Int) -> Int {
         guard !paragraphStarts.isEmpty else { return 0 }
         var low = 0
         var high = paragraphStarts.count - 1
@@ -1600,6 +1650,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
             return
         }
+        if !isPage, blockKey(event) { return }
         if key == 48 {
             performIndent(outdent: flags.contains(.shift))
             return
@@ -1843,6 +1894,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// ⌘V with an image (or image files) on the pasteboard adds it to the
     /// task under the caret; anything else pastes as text.
     override func paste(_ sender: Any?) {
+        if !isPage, !hasMarkedText(), BlockClipboard.isCurrent {
+            flushPendingRename()
+            let row = (picksRows ? pickedRoots.last : nil) ?? caretRow.map { rows[$0] }
+            do {
+                try BlockClipboard.paste(after: row, in: column, store: store)
+            } catch {
+                NSSound.beep()
+                store.reloadAll()
+            }
+            return
+        }
         guard !hasMarkedText(),
               let id = translator.touchedTaskIds(rows: liveRows(), selection: selectedRange()).first,
               let files = TaskImages.pasteboardImageFiles(NSPasteboard.general)
@@ -1985,7 +2047,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return (rows[index].taskId, max(0, selection.location - paragraphStarts[paragraph]))
     }
 
-    private func setCaret(_ offset: Int) {
+    func setCaret(_ offset: Int) {
         let length = (string as NSString).length
         let clamped = min(max(offset, 0), length)
         setSelectedRange(NSRange(location: clamped, length: 0))
@@ -2067,6 +2129,20 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
            let index = row(at: point)
         {
             pressToOpen(index)
+            return
+        }
+
+        // Picked tasks are pulled by their plates.
+        if !isPage, event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .command]),
+           picksRows, selectionPlates().contains(where: { $0.contains(point) }),
+           let index = row(at: point)
+        {
+            if startsDrag(event) {
+                onDragTask?(rows[index].taskId, event)
+            } else {
+                window?.makeFirstResponder(self)
+                setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
+            }
             return
         }
 
@@ -2612,7 +2688,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private var wantsWiggle = false
     private var wiggleTimer: Timer?
 
-    private func paragraphIsSelected(_ paragraph: Int) -> Bool {
+    func paragraphIsSelected(_ paragraph: Int) -> Bool {
         guard paragraph < paragraphStarts.count else { return false }
         let start = paragraphStarts[paragraph]
         let end = paragraph + 1 < paragraphStarts.count ? paragraphStarts[paragraph + 1] : (string as NSString).length
@@ -2640,8 +2716,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var picksRows: Bool {
         let selection = selectedRange()
         let text = string as NSString
-        return selection.length > 0 && NSMaxRange(selection) <= text.length
-            && text.substring(with: selection).contains("\n")
+        guard selection.length > 0, NSMaxRange(selection) <= text.length else { return false }
+        if text.substring(with: selection).contains("\n") { return true }
+        // The whole of one title is the task itself.
+        return !isPage && rows.indices.contains { titleRange($0) == selection }
     }
 
     private var plateFill: NSColor {
@@ -2729,6 +2807,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     fileprivate func paintDecorations(in dirtyRect: NSRect, context: CGContext) {
         wantsWiggle = false
         hushTextHighlight()
+        defer {
+            let cut = BlockClipboard.cut
+            if !isPage, !cut.isEmpty {
+                Palette.contentBG.withAlphaComponent(0.6).setFill()
+                var under: UInt32?
+                for (index, row) in rows.enumerated() {
+                    if let depth = under, row.depth <= depth { under = nil }
+                    if under == nil, cut.contains(row.taskId) { under = row.depth }
+                    if under != nil { rowArea(index)?.fill(using: .sourceOver) }
+                }
+            }
+        }
         defer { updateWiggleTimer() }
         drawDecorations(in: dirtyRect, context: context)
         // TextKit 2 gives the last paragraph no layout fragment of its own

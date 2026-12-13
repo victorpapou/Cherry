@@ -32,7 +32,7 @@ final class EditTranslatorTests: XCTestCase {
     ) {
         for command in commands {
             switch command {
-            case .create, .rename, .toggle, .delete, .indent, .outdent, .move, .place:
+            case .create, .rename, .toggle, .delete, .indent, .outdent, .move, .place, .duplicate:
                 break
             case .addImage, .removeImage, .moveBlock, .setDone, .setPageContent,
                 .batch, .setAutoMoveDone, .setWorkingColumn, .setTimerSettings,

@@ -195,6 +195,12 @@ pub enum Command {
         parent: Option<String>,
         before: Option<String>,
     },
+    Duplicate {
+        id: String,
+        to: ColumnId,
+        parent: Option<String>,
+        before: Option<String>,
+    },
     SetAutoMoveDone {
         enabled: bool,
     },
@@ -618,6 +624,12 @@ fn to_core_command(cmd: Command) -> CoreCommand {
             after,
         },
         Command::Place { id, to, parent, before } => CoreCommand::Place {
+            id,
+            to: to_core_column(to),
+            parent,
+            before,
+        },
+        Command::Duplicate { id, to, parent, before } => CoreCommand::Duplicate {
             id,
             to: to_core_column(to),
             parent,
