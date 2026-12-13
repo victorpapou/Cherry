@@ -302,6 +302,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         let root = NSView(frame: NSRect(x: 0, y: 0, width: Metrics.width, height: 560))
 
         entries = Self.entries(from: NSApp.mainMenu ?? NSMenu())
+        Keyboard.practised = entries.flatMap { entry -> [Set<String>] in
+            guard case .action(_, let keys) = entry else { return [] }
+            return keys.components(separatedBy: " / ").map {
+                Set(Self.plates(of: $0).map { $0 == "Пробел" ? "␣" : $0 })
+            }
+        }.filter { !$0.isSubset(of: Keyboard.modifiers) }
 
         // The window's heading above the list (owner request 2026-12-12:
         // the first section of the menu must not stand in for the title).
@@ -487,6 +493,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     @objc func close() {
         guard let panel = view.window, let parent = host else { return }
         host = nil
+        Keyboard.practised = []
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: parent)
         parent.makeKeyAndOrderFront(nil)
         // It goes the way it came, quicker and without the bounce.
@@ -675,14 +682,15 @@ final class ShortcutCellView: NSTableCellView {
                 slash.textColor = .quaternaryLabelColor
                 keysStack.addArrangedSubview(slash)
             }
-            for key in HelpSheetController.plates(of: combo) {
-                keysStack.addArrangedSubview(makePlate(key))
+            let plates = HelpSheetController.plates(of: combo)
+            for key in plates {
+                keysStack.addArrangedSubview(makePlate(key, of: plates))
             }
         }
     }
 
-    private func makePlate(_ text: String) -> NSView {
-        KeycapView(text)
+    private func makePlate(_ text: String, of combo: [String]) -> NSView {
+        KeycapView(text, combo: combo)
     }
 }
 

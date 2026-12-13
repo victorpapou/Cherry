@@ -399,7 +399,7 @@ private enum Radian {
     static let ground = dynamic(0.902, 0.13)
     /// A wash over the frosted ground, so the desk shows through the islands.
     static let card = Color(nsColor: NSColor(name: nil) {
-        NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.06 : 0.5)
+        NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.06 : 0.8)
     })
     static let tab = NSSize(width: 80, height: 52)
 }
