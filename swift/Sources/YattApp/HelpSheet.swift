@@ -28,6 +28,27 @@ private final class PanelWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
+/// Radian's «Done»: a light solid capsule with a hairline, not glass.
+final class SheetButton: NSButton {
+    override var isHighlighted: Bool {
+        didSet { needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let plate = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let shape = NSBezierPath(roundedRect: plate, xRadius: plate.height / 2, yRadius: plate.height / 2)
+        NSColor(white: 1, alpha: dark ? (isHighlighted ? 0.18 : 0.1) : (isHighlighted ? 0.45 : 0.85)).setFill()
+        shape.fill()
+        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
+        shape.stroke()
+        let text = NSAttributedString(string: title, attributes: [
+            .font: font ?? .systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
+        ])
+        text.draw(at: NSPoint(x: bounds.midX - text.size().width / 2, y: bounds.midY - text.size().height / 2))
+    }
+}
+
 private final class Frost: NSView {
     var radius: CGFloat = 0
 
@@ -171,8 +192,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     private var entries: [Entry] = []
 
     private enum Metrics {
-        static let width: CGFloat = 500
-        static let scrollHeight: CGFloat = 540
+        static let width: CGFloat = 420
+        /// The clear room around the plate: its shadow must not meet the
+        /// window's edge (it was cut there into stray corners).
+        static let room: CGFloat = 48
+        static let scrollHeight: CGFloat = 580
         /// Keys and the button end this far from the window's right edge:
         /// 6 pt inside the stripe, as above and below a plate.
         static let endMargin: CGFloat = 20
@@ -182,9 +206,9 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         static let gap: CGFloat = 16
         /// Radian's sheet (owner 2026-12-13): the app's icon on top, a glass
         /// slab with wide corners, one button across the foot.
-        static let icon: CGFloat = 52
+        static let icon: CGFloat = 36
         static let radius: CGFloat = 32
-        static let buttonHeight: CGFloat = 36
+        static let buttonHeight: CGFloat = 32
         static let buttonMargin: CGFloat = 20
         static let rowPadY: CGFloat = 6
         static let rowPadX: CGFloat = 26
@@ -200,7 +224,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         window.styleMask = [.borderless]
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.hasShadow = true
+        window.hasShadow = false
         window.isReleasedWhenClosed = false
         return window
     }
@@ -240,12 +264,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         NotificationCenter.default.addObserver(
             self, selector: #selector(hostResized), name: NSWindow.didResizeNotification, object: parent
         )
-        panel.alphaValue = 0
+        pose(0)
         parent.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
         Glide.alpha(scrim, to: 1)
-        Glide.value(panel, "alpha", from: 0, to: 1, law: Motion.normal.eased, apply: {
-            panel.alphaValue = min(max($0, 0), 1)
+        Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.bouncy2, apply: { [weak self] in
+            self?.pose($0)
         })
     }
 
@@ -260,12 +284,10 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         title.font = .systemFont(ofSize: 15, weight: .bold)
         title.textColor = .labelColor
         title.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(title)
 
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(icon)
 
         // The native table: two columns, the header hidden, the system's
         // group rows and alternating stripes. The trailing inset keeps the
@@ -302,15 +324,18 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
 
         let scroll = SoftScrollView()
-        scroll.fadeTop = 12
+        scroll.fadeTop = 24
         scroll.fadeBottom = Metrics.footFade
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: Metrics.footFade, right: 0)
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Metrics.footFade, right: 0)
         // The list runs edge to edge, so the scroller sits at the window's
         // edge; the rows keep their margins inside it.
         let document = ListDocument()
         document.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(table)
+        // The heading scrolls away with the list.
+        document.addSubview(icon)
+        document.addSubview(title)
         scroll.documentView = document
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -322,16 +347,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
         // «Понятно» closes the sheet: ⏎ is the default button, Esc rides a
         // hidden cancel button — the standard sheet pattern.
-        let done = NSButton(title: "Понятно", target: self, action: #selector(close))
-        if #available(macOS 26.0, *) {
-            done.bezelStyle = .glass
-            done.borderShape = .capsule
-            // Return works, without the accent fill of a default button.
-            done.tintProminence = .none
-        } else {
-            done.bezelStyle = .rounded
-        }
-        done.controlSize = .extraLarge
+        let done = SheetButton(title: "Понятно", target: self, action: #selector(close))
+        done.isBordered = false
         done.font = .systemFont(ofSize: 13, weight: .semibold)
         done.keyEquivalent = "\r"
         done.translatesAutoresizingMaskIntoConstraints = false
@@ -350,16 +367,15 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         ])
 
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
-            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: Metrics.gap),
-            icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin - 4),
-            icon.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin - 4),
+            icon.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: Metrics.margin - 3),
+            icon.topAnchor.constraint(equalTo: document.topAnchor, constant: Metrics.margin - 8),
             icon.widthAnchor.constraint(equalToConstant: Metrics.icon),
             icon.heightAnchor.constraint(equalToConstant: Metrics.icon),
-
+            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            title.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: Metrics.gap - 4),
+            scroll.topAnchor.constraint(equalTo: root.topAnchor),
             // The list's own height: more rows scroll.
             scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
@@ -374,7 +390,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             table.trailingAnchor.constraint(
                 equalTo: document.trailingAnchor, constant: 0
             ),
-            table.topAnchor.constraint(equalTo: document.topAnchor),
+            table.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: Metrics.gap - 6),
             table.bottomAnchor.constraint(equalTo: document.bottomAnchor),
 
             done.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.buttonMargin),
@@ -389,10 +405,13 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             x: 0,
             y: 0,
             width: Metrics.width,
-            height: Metrics.margin - 4 + Metrics.icon + Metrics.gap + title.intrinsicContentSize.height + Metrics.gap - 4
-                + Metrics.scrollHeight
+            height: Metrics.scrollHeight
         )
 
+        let holder = NSView(frame: root.frame.insetBy(dx: -Metrics.room, dy: -Metrics.room))
+        holder.frame.origin = .zero
+        root.setFrameOrigin(NSPoint(x: Metrics.room, y: Metrics.room))
+        holder.wantsLayer = true
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: root.bounds)
             glass.cornerRadius = Metrics.radius
@@ -404,7 +423,36 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             root.addSubview(frost, positioned: .below, relativeTo: nil)
             root.addSubview(glass, positioned: .below, relativeTo: nil)
         }
-        view = root
+        root.wantsLayer = true
+        // The window casts none: the plate's own soft one, with room to fall.
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+        shadow.shadowBlurRadius = 28
+        shadow.shadowOffset = NSSize(width: 0, height: -10)
+        root.shadow = shadow
+        holder.addSubview(root)
+        plate = root
+        view = holder
+    }
+
+    /// The plate with everything on it; `view` is the clear room around it.
+    private(set) var plate = NSView()
+
+    /// 0 is away, 1 in place: it grows the last few percent and settles, as
+    /// the system's alerts do.
+    private func pose(_ shown: CGFloat) {
+        guard let panel = view.window, let layer = plate.layer else { return }
+        let scale = 0.9 + 0.1 * shown
+        let size = plate.bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // The layer hangs by its corner: keep the middle where it is.
+        layer.setAffineTransform(CGAffineTransform(
+            a: scale, b: 0, c: 0, d: scale,
+            tx: size.width * (1 - scale) / 2, ty: size.height * (1 - scale) / 2 - 8 * (1 - shown)
+        ))
+        CATransaction.commit()
+        panel.alphaValue = min(max(shown * 1.6, 0), 1)
     }
 
     /// Ends the sheet (`NSWindow.endSheet` — the counterpart of the file
@@ -413,9 +461,15 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         guard let panel = view.window, let parent = host else { return }
         host = nil
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: parent)
-        parent.removeChildWindow(panel)
-        panel.orderOut(nil)
         parent.makeKeyAndOrderFront(nil)
+        // It goes the way it came, quicker and without the bounce.
+        panel.ignoresMouseEvents = true
+        Glide.value(self, "shown", from: 1, to: 0, law: Motion.faster.eased, apply: { [self] in
+            pose($0)
+        }, done: {
+            parent.removeChildWindow(panel)
+            panel.orderOut(nil)
+        })
         if let scrim {
             self.scrim = nil
             // It lets go of the clicks at once and fades on its own.

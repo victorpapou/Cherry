@@ -158,7 +158,7 @@ final class HelpSheetTests: XCTestCase {
         controller.present(over: parent)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let table = try XCTUnwrap(
-            controller.view.subviews.compactMap {
+            controller.plate.subviews.compactMap {
                 ($0 as? NSScrollView)?.documentView?.subviews.first as? NSTableView
             }.first
         )
@@ -232,7 +232,7 @@ final class HelpSheetTests: XCTestCase {
         // The native list: two columns, as many rows as the real menus
         // (tests run without an installed menu: the editor's entries).
         let table = try XCTUnwrap(
-            controller.view.subviews.compactMap {
+            controller.plate.subviews.compactMap {
                 ($0 as? NSScrollView)?.documentView?.subviews.first as? NSTableView
             }.first
         )
@@ -248,18 +248,17 @@ final class HelpSheetTests: XCTestCase {
         )
         XCTAssertTrue(table.delegate!.tableView!(table, isGroupRow: sectionIndex))
 
-        // «Понятно» (the default button) ends the sheet: the system manages
-        // Return for it — `beginSheet` clears the button's keyEquivalent
-        // once the sheet is key and routes Return to the default cell.
+        // «Понятно» takes Return and closes the panel.
         let done = try XCTUnwrap(
-            controller.view.subviews.compactMap { $0 as? NSButton }
+            controller.plate.subviews.compactMap { $0 as? NSButton }
                 .first { $0.title == "Понятно" }
         )
-        XCTAssertEqual(done.controlSize, .extraLarge)
-        XCTAssertEqual(sheet.defaultButtonCell?.title, "Понятно")
+        XCTAssertTrue(done is SheetButton)
+        XCTAssertEqual(done.keyEquivalent, "\r")
+        _ = sheet
         done.performClick(nil)
         // The dismissal's completion runs on the loop.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         XCTAssertTrue(parent.childWindows?.isEmpty ?? true)
     }
 }

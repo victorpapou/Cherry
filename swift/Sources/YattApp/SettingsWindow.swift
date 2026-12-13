@@ -1,13 +1,8 @@
 import AppKit
-import YattUI
+import SwiftUI
 import YattFFIBindings
+import YattUI
 
-/// The settings window (phase 4c, port of v1 `settings.rs`): a system
-/// window with a tab switcher (`NSTabViewController`, toolbar style); today
-/// one tab, «Помидор»: the durations pop-ups, «длинный перерыв после
-/// каждой», the two auto-start switches and the working column (owner
-/// phase 4c). The values come from `Core.settings()`; every change goes
-/// through `SetTimerSettings` / `SetWorkingColumn`.
 /// How subtasks are tied to their parent (owner 2026-12-13: two to live
 /// with and choose from).
 enum TreeStyle: String, CaseIterable {
@@ -28,13 +23,6 @@ enum TreeStyle: String, CaseIterable {
     }
 }
 
-private final class TreeCard: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.04).setFill()
-        TaskImages.continuous(bounds, 12).fill()
-    }
-}
-
 /// One choice: the list as it really looks, at half size — the board's own
 /// metrics, colours and line shapes — with the name under it and the accent
 /// ring around the one in use.
@@ -47,7 +35,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 148, height: 104)
+    static let size = NSSize(width: 124, height: 88)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -68,23 +56,26 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 78) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 62) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
         TaskImages.continuous(picture, 14).fill()
-        let ring = chosen ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.1)
-        ring.setStroke()
-        let edge = TaskImages.continuous(chosen ? picture.insetBy(dx: -2, dy: -2) : picture.insetBy(dx: 0.5, dy: 0.5), chosen ? 16 : 14)
-        edge.lineWidth = chosen ? 3 : 1
-        edge.stroke()
+        NSColor.labelColor.withAlphaComponent(0.1).setStroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 10).stroke()
+        if chosen {
+            NSColor.controlAccentColor.setStroke()
+            let ring = TaskImages.continuous(picture.insetBy(dx: -2.75, dy: -2.75), 12.5)
+            ring.lineWidth = 2
+            ring.stroke()
+        }
         drawList()
 
         let name = NSAttributedString(string: style.title, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
             .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
-        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 6))
+        name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 7))
     }
 
     /// Opaque: the pieces of a line overlap.
@@ -97,20 +88,29 @@ final class TreeTile: NSButton {
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1]
-        let widths: [CGFloat] = [62, 48, 34, 42]
-        let side: CGFloat = 9
+        let widths: [CGFloat] = [50, 38, 28, 34]
+        let side: CGFloat = 8
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 17 / k
+        let pitch = 14 / k
         context.saveGState()
         defer { context.restoreGState() }
         // Centred: two steps in, a box, a gap and the longest word.
         let width = (step * 2 + box) * k + 6 + widths[2]
-        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 10)
+        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 6)
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
+        let lines = CGMutablePath()
+        defer {
+            context.setStrokeColor(Self.lineInk.cgColor)
+            // One point on screen, whatever the shrink.
+            context.setLineWidth(1 / k)
+            context.setLineCap(.round)
+            context.addPath(lines)
+            context.strokePath()
+        }
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
             NSColor.tertiaryLabelColor.setStroke()
@@ -125,19 +125,12 @@ final class TreeTile: NSButton {
                       style,
                       parentX: CGFloat(depth - 1) * step + box / 2,
                       endX: CGFloat(depth) * step - 8,
-                      startY: centre(parent) + box / 2 + 2,
+                      startY: centre(parent) + Typography.taskLineHeight / 2 + 2.5,
                       centerY: centre(row),
                       last: !depths[(row + 1)...].prefix { $0 >= depth }.contains(depth)
                   )
             else { continue }
-            context.saveGState()
-            context.setStrokeColor(Self.lineInk.cgColor)
-            // One point on screen, whatever the shrink.
-            context.setLineWidth(1 / k)
-            context.setLineCap(.round)
-            context.addPath(path)
-            context.strokePath()
-            context.restoreGState()
+            lines.addPath(path)
         }
     }
 }
@@ -194,30 +187,180 @@ final class TileStrip: NSScrollView {
     }
 }
 
+private struct TreePictures: NSViewRepresentable {
+    let choose: () -> Void
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var tiles: [TreeTile] = []
+        var choose: () -> Void = {}
+
+        @objc func pick(_ sender: TreeTile) {
+            UserDefaults.standard.set(sender.style.rawValue, forKey: TreeStyle.key)
+            mark()
+            choose()
+        }
+
+        func mark() {
+            for tile in tiles { tile.chosen = tile.style == .current }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> TileStrip {
+        let coordinator = context.coordinator
+        coordinator.choose = choose
+        coordinator.tiles = TreeStyle.allCases.map { TreeTile($0) }
+        for tile in coordinator.tiles {
+            tile.target = coordinator
+            tile.action = #selector(Coordinator.pick(_:))
+        }
+        coordinator.mark()
+        let strip = TileStrip(tiles: coordinator.tiles)
+        // The one in use is in sight.
+        DispatchQueue.main.async {
+            if let tile = coordinator.tiles.first(where: \.chosen) {
+                tile.scrollToVisible(tile.bounds.insetBy(dx: -28, dy: 0))
+            }
+        }
+        return strip
+    }
+
+    func updateNSView(_ view: TileStrip, context: Context) { context.coordinator.mark() }
+}
+
+/// What the pages show and change.
+@MainActor
+final class SettingsModel: ObservableObject {
+    @Published var work: UInt32 = 25
+    @Published var shortBreak: UInt32 = 5
+    @Published var longBreak: UInt32 = 15
+    @Published var every: UInt32 = 4
+    @Published var autoBreak = true
+    @Published var autoWork = false
+    @Published var column = ""
+    @Published var locked = false
+    @Published var page = Page.pomodoro
+    var columns: [(id: String, title: String)] = []
+    var onTimer: () -> Void = {}
+    var onColumn: (String) -> Void = { _ in }
+
+    enum Page: String, CaseIterable {
+        case pomodoro, look
+
+        var title: String { self == .pomodoro ? "Помидор" : "Вид" }
+        var symbol: String { self == .pomodoro ? "timer" : "paintbrush.fill" }
+        var tint: Color { self == .pomodoro ? .red : .blue }
+    }
+}
+
+private struct PageIcon: View {
+    let page: SettingsModel.Page
+
+    var body: some View {
+        Image(systemName: page.symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 20, height: 20)
+            .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+/// Radian's settings (owner 2026-12-13): a sidebar of pages with coloured
+/// icons, and every page the same grouped cards of the system's controls,
+/// which follow the accent colour.
+private struct SettingsView: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: Binding(get: { model.page }, set: { if let page = $0 { model.page = page } })) {
+                ForEach(SettingsModel.Page.allCases, id: \.self) { page in
+                    Label { Text(page.title) } icon: { PageIcon(page: page) }.tag(page)
+                }
+            }
+            .navigationSplitViewColumnWidth(190)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Form {
+                if model.page == .pomodoro { pomodoro } else { look }
+            }
+            .formStyle(.grouped)
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    HStack(spacing: 10) {
+                        PageIcon(page: model.page)
+                        Text(model.page.title).font(.headline)
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+    }
+
+    private func minutes(_ title: String, _ value: Binding<UInt32>, _ usual: [UInt32]) -> some View {
+        Picker(title, selection: value) {
+            ForEach(Set(usual).union([value.wrappedValue]).sorted(), id: \.self) { Text("\($0) мин").tag($0) }
+        }
+    }
+
+    private func bound<T>(_ path: ReferenceWritableKeyPath<SettingsModel, T>) -> Binding<T> {
+        Binding(get: { model[keyPath: path] }, set: { model[keyPath: path] = $0; model.onTimer() })
+    }
+
+    @ViewBuilder private var pomodoro: some View {
+        Section {
+            minutes("Работа", bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
+            minutes("Короткий перерыв", bound(\.shortBreak), [3, 5, 10, 15])
+            minutes("Длинный перерыв", bound(\.longBreak), [10, 15, 20, 30])
+            Picker("Длинный перерыв после каждой", selection: bound(\.every)) {
+                ForEach(2...8 as ClosedRange<UInt32>, id: \.self) { Text("\($0)-й").tag($0) }
+            }
+        } footer: {
+            if model.locked { Text("Идёт помидор: остановите его, чтобы настроить") }
+        }
+        .disabled(model.locked)
+        Section {
+            Toggle("Перерыв стартует сам", isOn: bound(\.autoBreak))
+            Toggle("Работа стартует сама", isOn: bound(\.autoWork))
+        }
+        .disabled(model.locked)
+        Section {
+            Picker("Рабочая колонка", selection: Binding(
+                get: { model.column }, set: { model.column = $0; model.onColumn($0) }
+            )) {
+                ForEach(model.columns, id: \.id) { Text($0.title).tag($0.id) }
+            }
+        }
+    }
+
+    private var look: some View {
+        Section("Линии подзадач") {
+            TreePictures {
+                // The boards on screen take it at once.
+                func redraw(_ view: NSView) {
+                    view.needsDisplay = true
+                    view.subviews.forEach(redraw)
+                }
+                NSApp.windows.compactMap(\.contentView).forEach(redraw)
+            }
+            .frame(height: TreeTile.size.height)
+            .listRowInsets(EdgeInsets(top: 10, leading: 2, bottom: 6, trailing: 2))
+        }
+    }
+}
+
+/// The settings window: the values come from `Core.settings()`; every change
+/// goes through `SetTimerSettings` / `SetWorkingColumn`.
 @MainActor
 final class SettingsWindow {
     var onTimerSettings: ((TimerSettings) -> Void)?
     var onWorkingColumn: ((ColumnId) -> Void)?
 
-    private let window: NSWindow
-    private let tabViewController = NSTabViewController()
-
-    // v1 settings.rs `LENGTHS` (the usual minutes; the current one is added
-    // when unusual).
-    private static let width: CGFloat = 540
-    private static let workMinutes: [UInt32] = [15, 20, 25, 30, 40, 45, 50, 60, 90]
-    private static let shortBreakMinutes: [UInt32] = [3, 5, 10, 15]
-    private static let longBreakMinutes: [UInt32] = [10, 15, 20, 30]
-    private static let everyValues: [UInt32] = [2, 3, 4, 5, 6, 7, 8]
-
-    private let workPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let shortBreakPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let longBreakPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let everyPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let autoBreakSwitch = NSSwitch()
-    private let autoWorkSwitch = NSSwitch()
-    private let columnPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let treeTiles = TreeStyle.allCases.map { TreeTile($0) }
+    let model = SettingsModel()
+    let window: NSWindow
 
     private var current = TimerSettings(
         workSecs: 25 * 60,
@@ -230,234 +373,60 @@ final class SettingsWindow {
 
     init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
-            styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 440),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        let pomodoro = makePomodoroTab()
-        let tab = NSTabViewItem(viewController: pomodoro)
-        tab.label = "Помидор"
-        tab.image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Помидор")
-        tabViewController.addTabViewItem(tab)
-        let look = NSTabViewItem(viewController: makeLookTab(size: pomodoro.preferredContentSize))
-        look.label = "Вид"
-        look.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: "Вид")
-        tabViewController.addTabViewItem(look)
-        tabViewController.tabStyle = .toolbar
-        window.contentViewController = tabViewController
-
+        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 660, height: 440))
+        // The bar with the page's name is SwiftUI's.
+        host.sceneBridgingOptions = [.toolbars]
+        // One size for every page.
+        host.sizingOptions = []
+        window.contentViewController = host
+        window.setContentSize(NSSize(width: 660, height: 440))
         window.title = "Настройки"
-        window.styleMask = [.titled, .closable]
-        window.setFrameAutosaveName("YattSettingsWindow")
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
+        window.center()
 
-        workPopup.target = self
-        workPopup.action = #selector(settingsChanged)
-        shortBreakPopup.target = self
-        shortBreakPopup.action = #selector(settingsChanged)
-        longBreakPopup.target = self
-        longBreakPopup.action = #selector(settingsChanged)
-        everyPopup.target = self
-        everyPopup.action = #selector(settingsChanged)
-        autoBreakSwitch.target = self
-        autoBreakSwitch.action = #selector(settingsChanged)
-        autoWorkSwitch.target = self
-        autoWorkSwitch.action = #selector(settingsChanged)
-        columnPopup.target = self
-        columnPopup.action = #selector(columnChanged)
-        for tile in treeTiles {
-            tile.target = self
-            tile.action = #selector(treeChanged)
+        model.onTimer = { [weak self] in self?.timerChanged() }
+        model.onColumn = { [weak self] value in
+            if let column = ColumnId.all.first(where: { $0.value == value }) {
+                self?.onWorkingColumn?(column)
+            }
         }
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
     func show(settings: TimerSettings, workingColumn: ColumnId, locked: Bool = false) {
         current = settings
+        model.work = settings.workSecs / 60
+        model.shortBreak = settings.shortBreakSecs / 60
+        model.longBreak = settings.longBreakSecs / 60
+        model.every = min(max(settings.longBreakEvery, 2), 8)
+        model.autoBreak = settings.autoStartBreaks
+        model.autoWork = settings.autoStartWork
+        model.columns = ColumnId.all.map { ($0.value, $0.presentation.title) }
+        model.column = workingColumn.value
         // A cycle under way is not to be set up.
-        for control in [workPopup, shortBreakPopup, longBreakPopup, everyPopup, autoBreakSwitch, autoWorkSwitch] as [NSControl] {
-            control.isEnabled = !locked
-            control.toolTip = locked ? "Идёт помидор: остановите его, чтобы настроить" : nil
-        }
-        fill(
-            popup: workPopup,
-            minutes: Self.workMinutes,
-            currentMinutes: settings.workSecs / 60
-        )
-        fill(
-            popup: shortBreakPopup,
-            minutes: Self.shortBreakMinutes,
-            currentMinutes: settings.shortBreakSecs / 60
-        )
-        fill(
-            popup: longBreakPopup,
-            minutes: Self.longBreakMinutes,
-            currentMinutes: settings.longBreakSecs / 60
-        )
-        fillEvery(current: settings.longBreakEvery)
-        autoBreakSwitch.state = settings.autoStartBreaks ? .on : .off
-        autoWorkSwitch.state = settings.autoStartWork ? .on : .off
-
-        columnPopup.removeAllItems()
-        for column in ColumnId.all {
-            columnPopup.addItem(withTitle: column.presentation.title)
-        }
-        columnPopup.selectItem(at: ColumnId.all.firstIndex(of: workingColumn) ?? 0)
-
-        markTiles()
-        // The one in use is in sight.
-        if let tile = treeTiles.first(where: \.chosen) { tile.scrollToVisible(tile.bounds.insetBy(dx: -28, dy: 0)) }
+        model.locked = locked
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    // MARK: - Tab construction
-
-    private func makePomodoroTab() -> NSViewController {
-        let rows: [(String, NSView)] = [
-            ("Работа", workPopup),
-            ("Короткий перерыв", shortBreakPopup),
-            ("Длинный перерыв", longBreakPopup),
-            ("Длинный перерыв после каждой", everyPopup),
-            ("Перерыв стартует сам", autoBreakSwitch),
-            ("Работа стартует сама", autoWorkSwitch),
-            ("Рабочая колонка", columnPopup),
-        ]
-        return makeTab(rows)
-    }
-
-    private func makeTab(_ rows: [(String, NSView)]) -> NSViewController {
-        let column = NSStackView()
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = 12
-        column.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
-        for (title, control) in rows {
-            let label = NSTextField(labelWithString: title)
-            label.widthAnchor.constraint(equalToConstant: 210).isActive = true
-            let row = NSStackView(views: [label, control])
-            row.orientation = .horizontal
-            row.alignment = .centerY
-            row.spacing = 12
-            // Every control starts at the same x: one column of values.
-            control.widthAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
-            column.addArrangedSubview(row)
-        }
-        let container = NSView()
-        container.addSubview(column)
-        column.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: container.topAnchor),
-            column.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            container.widthAnchor.constraint(equalToConstant: Self.width),
-            column.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        ])
-        let viewController = NSViewController()
-        viewController.view = container
-        // The other tab takes this size too.
-        viewController.preferredContentSize = container.fittingSize
-        return viewController
-    }
-
-    /// A titled card with a picture of every kind of line, as Rex shows its
-    /// choices (owner 2026-12-13), in a window that keeps the size of the
-    /// other tab.
-    private func makeLookTab(size: NSSize) -> NSViewController {
-        let heading = NSTextField(labelWithString: "Линии подзадач")
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        let strip = TileStrip(tiles: treeTiles)
-        let card = TreeCard()
-        card.addSubview(strip)
-        let container = NSView()
-        container.addSubview(heading)
-        container.addSubview(card)
-        for view in [heading, card, strip] { view.translatesAutoresizingMaskIntoConstraints = false }
-        NSLayoutConstraint.activate([
-            container.widthAnchor.constraint(equalToConstant: size.width),
-            container.heightAnchor.constraint(equalToConstant: size.height),
-            heading.topAnchor.constraint(equalTo: container.topAnchor, constant: 20),
-            heading.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            card.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
-            card.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 20),
-            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -20),
-            strip.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
-            strip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
-            strip.leadingAnchor.constraint(equalTo: card.leadingAnchor),
-            strip.trailingAnchor.constraint(equalTo: card.trailingAnchor),
-            strip.heightAnchor.constraint(equalToConstant: TreeTile.size.height),
-        ])
-        let viewController = NSViewController()
-        viewController.view = container
-        viewController.preferredContentSize = size
-        return viewController
-    }
-
-    private func markTiles() {
-        for tile in treeTiles { tile.chosen = tile.style == .current }
-    }
-
-    /// A pop-up of minutes: the usual lengths plus the current one if
-    /// unusual (v1 `minute_titles`).
-    private func fill(popup: NSPopUpButton, minutes: [UInt32], currentMinutes: UInt32) {
-        var values = minutes
-        if !values.contains(currentMinutes) {
-            values.append(currentMinutes)
-            values.sort()
-        }
-        popup.removeAllItems()
-        for value in values {
-            popup.addItem(withTitle: "\(value) мин")
-            popup.lastItem?.representedObject = Int(value)
-        }
-        popup.selectItem(at: values.firstIndex(of: currentMinutes).map { Int($0) } ?? 0)
-    }
-
-    private func fillEvery(current: UInt32) {
-        everyPopup.removeAllItems()
-        for value in Self.everyValues {
-            everyPopup.addItem(withTitle: "\(value)-й")
-            everyPopup.lastItem?.representedObject = Int(value)
-        }
-        let clamped = min(max(current, 2), 8)
-        everyPopup.selectItem(at: Self.everyValues.firstIndex(of: clamped).map { Int($0) } ?? 2)
-    }
-
-    // MARK: - Actions
-
-    @objc private func settingsChanged() {
+    private func timerChanged() {
         var next = current
-        next.workSecs = (selected(workPopup) ?? current.workSecs / 60) * 60
-        next.shortBreakSecs = (selected(shortBreakPopup) ?? current.shortBreakSecs / 60) * 60
-        next.longBreakSecs = (selected(longBreakPopup) ?? current.longBreakSecs / 60) * 60
-        next.longBreakEvery = UInt32(
-            (everyPopup.selectedItem?.representedObject as? Int) ?? Int(current.longBreakEvery)
-        )
-        next.autoStartBreaks = autoBreakSwitch.state == .on
-        next.autoStartWork = autoWorkSwitch.state == .on
+        next.workSecs = model.work * 60
+        next.shortBreakSecs = model.shortBreak * 60
+        next.longBreakSecs = model.longBreak * 60
+        next.longBreakEvery = model.every
+        next.autoStartBreaks = model.autoBreak
+        next.autoStartWork = model.autoWork
         current = next
         onTimerSettings?(next)
-    }
-
-    @objc private func columnChanged() {
-        let index = columnPopup.indexOfSelectedItem
-        guard index >= 0, index < ColumnId.all.count else { return }
-        onWorkingColumn?(ColumnId.all[index])
-    }
-
-    @objc private func treeChanged(_ sender: TreeTile) {
-        UserDefaults.standard.set(sender.style.rawValue, forKey: TreeStyle.key)
-        markTiles()
-        // The boards on screen take it at once.
-        func redraw(_ view: NSView) {
-            view.needsDisplay = true
-            view.subviews.forEach(redraw)
-        }
-        NSApp.windows.compactMap(\.contentView).forEach(redraw)
-    }
-
-    private func selected(_ popup: NSPopUpButton) -> UInt32? {
-        (popup.selectedItem?.representedObject as? Int).map(UInt32.init)
     }
 }
