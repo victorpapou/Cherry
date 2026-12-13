@@ -167,7 +167,8 @@ final class TreeTile: NSButton {
                 (ink.withAlphaComponent(0.04), 0.5), (ink.withAlphaComponent(0.014), 0.75),
                 (ink.withAlphaComponent(0), 1)
             )?.draw(
-                from: NSPoint(x: right - 62 / k, y: 0), to: NSPoint(x: right - 4 / k, y: 0),
+                // `right` counts from the list's origin, `inset` in from the plate.
+                from: NSPoint(x: right - (inset + 58) / k, y: 0), to: NSPoint(x: right - (inset + 2) / k, y: 0),
                 options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
             )
             NSGraphicsContext.restoreGraphicsState()
