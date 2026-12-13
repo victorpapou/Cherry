@@ -365,7 +365,8 @@ private struct PageIcon: View {
 private enum Radian {
     static let row: CGFloat = 42
     static let inset: CGFloat = 12
-    static let radius: CGFloat = 18
+    /// Measured off the owner's Radian picture, as the row and insets are.
+    static let radius: CGFloat = 16
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
@@ -373,11 +374,8 @@ private enum Radian {
         })
     }
 
-    static let ground = dynamic(0.91, 0.13)
-    /// Translucent, a shade over the ground, as Radian's.
-    static let card = Color(nsColor: NSColor(name: nil) {
-        NSColor(white: 1, alpha: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.05 : 0.5)
-    })
+    static let ground = dynamic(0.902, 0.13)
+    static let card = dynamic(0.965, 0.175)
     static let tab = NSSize(width: 80, height: 52)
 }
 
@@ -397,7 +395,12 @@ private struct Card<Content: View>: View {
             }
         }
         .background(Radian.card, in: shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        // The hairline lies just outside the fill, round the same centre.
+        .overlay(
+            RoundedRectangle(cornerRadius: Radian.radius + 1, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                .padding(-1)
+        )
     }
 }
 
@@ -520,8 +523,8 @@ private struct SettingsView: View {
                         .lineLimit(1)
                     PopUpKnob()
                 }
-                // The knob sits nearer the card's edge than the text does.
-                .padding(.trailing, -4)
+                // 11 to the card's edge, as above and below the knob.
+                .padding(.trailing, -1)
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
