@@ -25,6 +25,8 @@ final class DetailPaneView: NSView {
     }()
     /// Esc in the page: the caret goes back to the board.
     var onEscape: (() -> Void)?
+    /// A checkbox of the page was clicked: the board glides the task.
+    var onTick: ((String, () -> Void) -> Void)?
 
     fileprivate static func rowId(_ store: BoardStore, _ taskId: String) -> String? {
         ColumnId.all.lazy.compactMap { store.snapshot($0).first { $0.taskId == taskId }?.id }.first
@@ -81,11 +83,9 @@ final class DetailPaneView: NSView {
             document.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
             document.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
             document.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
-            // Below the titlebar buttons, as in the mock (y = 64).
-            contentStack.topAnchor.constraint(
-                equalTo: document.topAnchor,
-                constant: Layout.titlebarItemTop + Layout.titlebarItemSize + Layout.paneTitlebarClearance
-            ),
+            // Right under the titlebar, which the scroll view's own inset
+            // already clears (owner 2026-12-13: it sat too low).
+            contentStack.topAnchor.constraint(equalTo: document.topAnchor, constant: Layout.paneContentTop),
             contentStack.centerXAnchor.constraint(equalTo: document.centerXAnchor),
             contentStack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
             contentStack.widthAnchor.constraint(
@@ -131,7 +131,7 @@ final class DetailPaneView: NSView {
         }
         host.reload()
         // The body is its own section after the subtasks.
-        contentStack.setCustomSpacing(host.editor.fetchRows().count > 1 ? 24 : 16, after: host)
+        contentStack.setCustomSpacing(24, after: host)
 
         // The page body (text with pictures), under the subtasks.
         let bodyHost = body ?? PageBodyHost(store: store, taskId: taskId)
@@ -153,6 +153,10 @@ final class DetailPaneView: NSView {
         }
 
         host.editor.onEscape = { [weak self] in self?.onEscape?() }
+        host.editor.onTick = { [weak self] taskId, change in
+            guard let onTick = self?.onTick else { return change() }
+            onTick(taskId, change)
+        }
         bodyHost.text.onEscape = { [weak self] in self?.onEscape?() }
         if !sameTask { scrollToTop() }
     }
@@ -177,8 +181,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = Typography.taskLineHeight
         paragraph.maximumLineHeight = Typography.taskLineHeight
-        // Prose rhythm: 8 between paragraphs, 12 around a picture.
-        paragraph.paragraphSpacing = 8
+        // Prose rhythm: 12 between paragraphs, 8 between items of a list.
+        paragraph.paragraphSpacing = 12
         return [
             .font: NSFont.systemFont(ofSize: Typography.taskSize),
             .foregroundColor: Palette.textPrimary,
@@ -473,7 +477,21 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
                         + textStorage.attributedSubstring(from: NSRange(
                             location: start + marker.indent, length: marker.length - marker.indent
                         )).size().width
-                    style.paragraphSpacing = 4
+                    style.paragraphSpacing = 8
+                    // A number is muted like a bullet, and its words start in
+                    // the same gutter.
+                    if let next = marker.next, next != PageLists.bullet {
+                        let range = NSRange(location: start + marker.indent, length: marker.length - marker.indent)
+                        let width = textStorage.attributedSubstring(from: range).size().width
+                        textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
+                        if width < PageLists.indentStep {
+                            textStorage.addAttribute(
+                                .kern, value: PageLists.indentStep - width,
+                                range: NSRange(location: NSMaxRange(range) - 1, length: 1)
+                            )
+                            style.headIndent = CGFloat(marker.indent + 1) * PageLists.indentStep
+                        }
+                    }
                     if marker.next == PageLists.bullet { bulletAt = start + marker.indent }
                 }
                 style.tabStops = []

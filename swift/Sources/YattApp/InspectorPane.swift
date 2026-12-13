@@ -20,6 +20,11 @@ import YattUI
 final class InspectorViewController: NSViewController {
     private let content = DetailPaneView()
 
+    var onTick: ((String, () -> Void) -> Void)? {
+        get { content.onTick }
+        set { content.onTick = newValue }
+    }
+
     /// Shows a task's page (or nothing when `taskId` is `nil`).
     func show(taskId: String?, column: ColumnId, store: BoardStore?) {
         content.show(taskId: taskId, column: column, store: store)

@@ -390,6 +390,19 @@ private final class TabFace: NSView {
     private static let spacing: CGFloat = 6
     private static let trailing: CGFloat = 8
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        guard let window else { return }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.addObserver(self, selector: #selector(keyChanged), name: name, object: window)
+        }
+        tint()
+    }
+
+    @objc private func keyChanged() { tint() }
+
     var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
@@ -522,7 +535,9 @@ private final class TabFace: NSView {
 
     /// Under the mouse the name lights up, crossfading as Rex's does.
     private func tint() {
-        let color = isHovered ? Palette.textPrimary : rest
+        // An inactive window hushes even the open tab's name.
+        let idle = window?.isKeyWindow == false
+        let color = isHovered ? Palette.textPrimary : idle ? Palette.textSecondary : rest
         guard color != label.textColor else { return }
         if window != nil {
             let transition = CATransition()

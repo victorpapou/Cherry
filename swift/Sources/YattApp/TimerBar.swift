@@ -35,8 +35,8 @@ final class TimerBar: NSView {
         skip.run = { [weak self] in self?.onSkip?() }
         stop.run = { [weak self] in self?.onStop?() }
         chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
-        chevron.fixedWidth = 20
-        chevron.padding.right = 2
+        chevron.fixedWidth = 28
+        chevron.padding.left = 4
         chevron.tint = Palette.textSecondary
         skip.set(symbol: "forward.end.fill", title: nil, tip: "Пропустить перерыв")
         stop.set(symbol: "stop.fill", title: nil, tip: "Стоп")

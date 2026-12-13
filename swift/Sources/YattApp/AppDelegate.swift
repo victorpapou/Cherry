@@ -61,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshPane()
             self?.engine?.refresh(force: true)
         }
+        scene.pane.onTick = { [weak board = scene.board] taskId, change in
+            guard let board else { return change() }
+            board.tick(taskId, change)
+        }
         scene.pane.onEscape = { [weak self] in
             if let id = self?.paneTaskId { self?.focusTask(id) }
         }

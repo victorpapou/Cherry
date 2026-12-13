@@ -55,6 +55,11 @@ final class BoardView: NSView {
     /// A cycle under way, running or paused.
     var inPomodoro: Bool { timerState.map { $0.phase != .idle && $0.mode == .pomodoro } ?? false }
 
+    /// A tick made outside the columns (the pane) glides on the board too.
+    func tick(_ taskId: String, _ change: () -> Void) {
+        columnsContainer.tick(taskId, change)
+    }
+
     func updateTimerState(_ state: TimerState) {
         timerState = state
         refreshTimerBars()
@@ -413,6 +418,10 @@ private final class ColumnsContainerView: NSView {
     private let addColumn = NSButton()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
+
+    func tick(_ taskId: String, _ change: () -> Void) {
+        slide.run(taskId: taskId, editors: columnViews.map(\.editor), spring: Motion.slow.bouncy1, change: change)
+    }
     /// Tap on any task row in any column.
     var onTaskTap: ((String) -> Void)? {
         didSet { columnViews.forEach { $0.onTaskTap = onTaskTap } }

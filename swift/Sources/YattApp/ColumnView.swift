@@ -490,12 +490,20 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             NSEvent.removeMonitor(flagsMonitor)
             self.flagsMonitor = nil
         }
+        // The plates of a selection turn grey with the window.
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.removeObserver(self, name: name, object: nil)
+            if let window { center.addObserver(self, selector: #selector(keyChanged), name: name, object: window) }
+        }
         guard window != nil, !isPage else { return }
         flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             MainActor.assumeIsolated { self?.updateCommandHover(flags: event.modifierFlags) }
             return event
         }
     }
+
+    @objc private func keyChanged() { needsDisplay = true }
 
     /// ⌘ pressed on a task: it stays pressed while the button is held, and
     /// opens on a release inside it.
@@ -1863,7 +1871,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 let toggle = { [store] in
                     do { try store.dispatch([.toggle(id: row.id)]) } catch { failure = error }
                 }
-                if !isPage, let onTick {
+                if let onTick {
                     onTick(row.taskId, toggle)
                 } else {
                     toggle()
@@ -2046,7 +2054,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                     x: origin.x + textLead + depth * Layout.nestingStep,
                     y: origin.y + textHeight + Layout.imageGap
                 ),
-                background: selected ? selectionFill : Palette.windowBG,
+                background: Palette.windowBG,
                 wiggle: selected ? CACurrentMediaTime() : nil,
                 shuffle: dealing,
                 in: context
@@ -2259,10 +2267,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private var wantsWiggle = false
     private var wiggleTimer: Timer?
 
-    private var selectionFill: NSColor {
-        (selectedTextAttributes[.backgroundColor] as? NSColor) ?? .selectedTextBackgroundColor
-    }
-
     private func paragraphIsSelected(_ paragraph: Int) -> Bool {
         guard paragraph < paragraphStarts.count else { return false }
         let start = paragraphStarts[paragraph]
@@ -2285,42 +2289,59 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
-    /// TextKit starts a selection's first line at the text, while the lines
-    /// after it are covered from the column's edge: a selection running on
-    /// from a line's start takes that line's checkbox in too. The Backlog's
-    /// first task gets this from the placeholder's line above it.
-    override func drawBackground(in rect: NSRect) {
-        super.drawBackground(in: rect)
-        guard let lead = selectionLead() else { return }
-        // The same colour as the lines TextKit paints itself.
-        let active = window?.isKeyWindow == true && window?.firstResponder === self
-        (active ? selectionFill : .unemphasizedSelectedTextBackgroundColor).setFill()
-        lead.fill()
-    }
-
-    func selectionLead() -> NSRect? {
+    /// A selection across tasks picks whole tasks: one soft continuous plate
+    /// a row, accent in the key window and grey otherwise, instead of
+    /// TextKit's ragged bands (owner 2026-12-13).
+    var picksRows: Bool {
         let selection = selectedRange()
         let text = string as NSString
-        guard !isPage, selection.length > 0, NSMaxRange(selection) <= text.length,
-              text.paragraphRange(for: NSRange(location: selection.location, length: 0)).location
-                == selection.location,
-              text.substring(with: selection).contains("\n"),
-              let layoutManager = textLayoutManager,
-              let content = layoutManager.textContentManager,
-              let start = content.location(content.documentRange.location, offsetBy: selection.location),
-              let end = content.location(start, offsetBy: 1),
-              let range = NSTextRange(location: start, end: end)
-        else { return nil }
-        var segment: CGRect?
-        layoutManager.enumerateTextSegments(in: range, type: .selection, options: []) { _, frame, _, _ in
-            segment = frame
-            return false
+        return selection.length > 0 && NSMaxRange(selection) <= text.length
+            && text.substring(with: selection).contains("\n")
+    }
+
+    private var plateFill: NSColor {
+        window?.isKeyWindow == true && window?.firstResponder === self
+            ? .controlAccentColor.withAlphaComponent(0.22)
+            : .labelColor.withAlphaComponent(0.07)
+    }
+
+    func selectionPlates() -> [NSRect] {
+        guard picksRows, let layoutManager = textLayoutManager,
+              let content = layoutManager.textContentManager
+        else { return [] }
+        return rows.indices.compactMap { index in
+            let paragraph = index + firstRowParagraph
+            guard paragraphIsSelected(paragraph), paragraph < paragraphStarts.count,
+                  let location = content.location(
+                      content.documentRange.location, offsetBy: paragraphStarts[paragraph]
+                  ),
+                  let fragment = layoutManager.textLayoutFragment(for: location)
+            else { return nil }
+            let x = max(textContainerOrigin.x + checkboxLead - 6, 0)
+            let images = TaskImages.blockHeight(rows[index].images)
+            return NSRect(
+                x: x, y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY - 4,
+                width: bounds.width - x - (isPage ? 0 : 8),
+                height: fragment.textHeight + images + 8
+            )
         }
-        guard let segment else { return nil }
-        return NSRect(
-            x: textContainerOrigin.x, y: textContainerOrigin.y + segment.minY,
-            width: segment.minX, height: segment.height
-        )
+    }
+
+    /// TextKit's own highlight steps aside while the plates show. It paints
+    /// in a private view and ignores a clear `selectedTextAttributes`.
+    fileprivate func hushTextHighlight() {
+        let hide = picksRows
+        for view in subviews where String(describing: type(of: view)) == "_NSTextSelectionView" {
+            view.isHidden = hide
+        }
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        plateFill.setFill()
+        for plate in selectionPlates() {
+            NSBezierPath.smooth(plate, radius: 8).fill()
+        }
     }
 
     override func setSelectedRanges(
@@ -2354,6 +2375,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     fileprivate func paintDecorations(in dirtyRect: NSRect, context: CGContext) {
         wantsWiggle = false
+        hushTextHighlight()
         defer { updateWiggleTimer() }
         drawDecorations(in: dirtyRect, context: context)
         // TextKit 2 gives the last paragraph no layout fragment of its own
