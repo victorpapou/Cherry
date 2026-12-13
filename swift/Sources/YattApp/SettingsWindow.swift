@@ -360,12 +360,12 @@ private struct Card<Content: View>: View {
 private struct PopUpKnob: View {
     var body: some View {
         Capsule()
-            .fill(Color.primary.opacity(0.03))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 1))
+            .fill(Color.primary.opacity(0.045))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
             .overlay(
                 Path { path in
-                    path.addLines([CGPoint(x: 5, y: 8), CGPoint(x: 8, y: 5.5), CGPoint(x: 11, y: 8)])
-                    path.addLines([CGPoint(x: 5, y: 12), CGPoint(x: 8, y: 14.5), CGPoint(x: 11, y: 12)])
+                    path.addLines([CGPoint(x: 5, y: 8.5), CGPoint(x: 8, y: 6), CGPoint(x: 11, y: 8.5)])
+                    path.addLines([CGPoint(x: 5, y: 11.5), CGPoint(x: 8, y: 14), CGPoint(x: 11, y: 11.5)])
                 }
                 .stroke(Color.primary.opacity(0.52), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             )
