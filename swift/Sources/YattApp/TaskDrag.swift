@@ -281,6 +281,9 @@ final class TaskDrag {
             lane.blocks.forEach { lane.stage.addSubview($0.view) }
             lane.editor.addSubview(lane.stage)
         }
+        if let board = sequence(first: lifted.editor as NSView, next: \.superview).first(where: { $0 is BoardView }) {
+            edge = board.convert(board.safeAreaRect, to: root).maxX
+        }
         root.addSubview(card)
         makeSheets(in: lifted.editor, root: root)
         drawTrees()
@@ -288,6 +291,7 @@ final class TaskDrag {
             MainActor.assumeIsolated {
                 self?.drawTrees()
                 self?.trail()
+                self?.veil()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -391,6 +395,43 @@ final class TaskDrag {
         }
     }
 
+    /// Where the columns end and the inspector begins, in the root.
+    private var edge: CGFloat = .greatestFiniteMagnitude
+    /// 0: cut at the edge; 1: whole, once all of it is past the edge.
+    private var reveal: CGFloat = 0
+    private var revealTo: CGFloat = 0
+
+    /// What is carried slides under the inspector's edge, softly; wholly
+    /// inside, it comes back up (tasks will be dropped there later).
+    private func veil() {
+        let whole: CGFloat = card.frame.minX >= edge ? 1 : 0
+        if whole != revealTo {
+            revealTo = whole
+            Glide.value(self, "reveal", from: reveal, to: whole, law: Motion.normal.eased) { [weak self] in
+                self?.reveal = $0
+            }
+        }
+        let soft: CGFloat = 20
+        for view in [card] + sheets.map(\.view) {
+            let cut = edge - view.frame.minX + reveal * (view.frame.width + soft + 40)
+            guard cut < view.frame.width + 40 else {
+                view.layer?.mask = nil
+                continue
+            }
+            let mask = view.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            // Room for the shadows on the other sides.
+            mask.frame = CGRect(x: -40, y: -40, width: max(cut + 40, 0), height: view.frame.height + 80)
+            mask.startPoint = CGPoint(x: 0, y: 0.5)
+            mask.endPoint = CGPoint(x: 1, y: 0.5)
+            mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+            mask.locations = [0, NSNumber(value: Double(max(0, 1 - soft / max(cut + 40, 1)))), 1]
+            view.layer?.mask = mask
+            CATransaction.commit()
+        }
+    }
+
     /// One frame of the stack: each sheet is pulled to its place under the
     /// card and leans the way it is moving.
     private func trail() {
@@ -482,7 +523,10 @@ final class TaskDrag {
             for (index, row) in rows.enumerated() where row.depth > 0 && index != gap {
                 guard let parent = rows[..<index].last(where: { $0.depth == row.depth - 1 }) else { continue }
                 let textTop = Layout.rowSpacing / 2
-                let next = rows[(index + 1)...].first { $0.depth <= row.depth }
+                // The drop place has no branch, so it does not carry the
+                // trunk on: the row above it closes with its round corner.
+                let next = rows.indices.dropFirst(index + 1).first { $0 != gap && rows[$0].depth <= row.depth }
+                    .map { rows[$0] }
                 if let branch = lane.editor.treePath(
                     depth: CGFloat(row.depth),
                     startY: parent.top + textTop + Typography.taskLineHeight + 2.5,
