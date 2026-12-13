@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A branch goes under a plate (owner 2026-12-13): it starts below the
-/// parent's and stops at the child's, moving with the plate's fade, and after
+/// A branch gives way to a plate (owner 2026-12-13): it starts a gap below
+/// the parent's, its turn into a lit child is not drawn, moving with the plate's fade, and after
 /// a move it is drawn anew along its path.
 extension ColumnTextView {
     private var litTasks: Set<String> {
@@ -51,7 +51,7 @@ extension ColumnTextView {
         while parent >= 0, rows[parent].depth >= rows[index].depth { parent -= 1 }
         var top = start
         if parent >= 0, let hidden = hiddenBranches[rows[parent].taskId], let plate = rowArea(parent) {
-            top += max(plate.maxY - start, 0) * hidden
+            top += max(plate.maxY + 6 - start, 0) * hidden
         }
         let ends = [rows[index].taskId, parent >= 0 ? rows[parent].taskId : ""]
         let drawn = ends.map { drawnBranches[$0] ?? 1 }.min() ?? 1

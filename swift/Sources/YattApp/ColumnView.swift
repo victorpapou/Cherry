@@ -2507,8 +2507,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             context.restoreGState()
             return
         }
-        let shape = TaskImages.continuous(plate, Layout.cardRadius).cgPath
-        // Outside the plate as ever; the part under it fades.
+        // The way down stays; the turn into the lit task fades.
+        let turn = line.boundingBoxOfPath.minX + 1
+        let shape = CGPath(rect: NSRect(
+            x: turn, y: plate.minY, width: plate.maxX - turn, height: plate.height
+        ), transform: nil)
         context.saveGState()
         context.addRect(bounds)
         context.addPath(shape)

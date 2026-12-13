@@ -2,7 +2,7 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// «✓ 3 →» beside a column's name: sends what is ticked to «Готово»
+/// «✓ 3» beside a column's name: sends what is ticked to «Готово»
 /// (owner 2026-12-13: a soft accent capsule, no glass).
 final class DoneSweepButton: NSView {
     var onClick: (() -> Void)?
@@ -31,8 +31,8 @@ final class DoneSweepButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     private var label: NSAttributedString {
-        NSAttributedString(string: "✓ \(count) →", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+        NSAttributedString(string: "✓ \(count)", attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.controlAccentColor,
         ])
     }
