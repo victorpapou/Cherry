@@ -411,10 +411,14 @@ final class DrumView: NSView {
                     } ?? false
                 let a = (hot ? 0.95 : 0.4) * ca
                 NSColor.labelColor.withAlphaComponent(a * 0.72).setStroke()
-                let path = NSBezierPath.chevron(
-                    center: NSPoint(x: cx, y: ccy), width: 8, height: 3, flip: dir < 0
-                )
+                let path = NSBezierPath()
                 path.lineWidth = 1.5
+                path.lineCapStyle = .round
+                path.lineJoinStyle = .round
+                // Up chevron above the centre, down chevron below.
+                path.move(to: NSPoint(x: cx - 4.5, y: ccy - 1.5 * dir))
+                path.line(to: NSPoint(x: cx, y: ccy + 1.5 * dir))
+                path.line(to: NSPoint(x: cx + 4.5, y: ccy - 1.5 * dir))
                 path.stroke()
             }
         }

@@ -22,12 +22,7 @@ struct PillFace: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if model.symbol == "chevron.down" {
-                SmoothChevron()
-                    .stroke(Color(nsColor: model.tint), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                    .frame(width: 9, height: 4)
-                    .rotationEffect(.degrees(model.angle))
-            } else if let symbol = model.symbol {
+            if let symbol = model.symbol {
                 Image(systemName: symbol)
                     .font(.system(size: model.size, weight: .semibold))
                     .foregroundStyle(Color(nsColor: model.tint))
@@ -55,13 +50,5 @@ extension Animation {
     /// A `Motion` spring for what SwiftUI draws.
     static func spring(_ law: Spring) -> Animation {
         .interpolatingSpring(stiffness: law.stiffness, damping: law.damping)
-    }
-}
-
-private struct SmoothChevron: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path(NSBezierPath.chevron(
-            center: NSPoint(x: rect.midX, y: rect.midY), width: rect.width, height: rect.height
-        ).cgPath)
     }
 }
