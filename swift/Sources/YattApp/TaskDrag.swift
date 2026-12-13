@@ -397,24 +397,20 @@ final class TaskDrag {
 
     /// Where the columns end and the inspector begins, in the root.
     private var edge: CGFloat = .greatestFiniteMagnitude
-    /// 0: cut at the edge; 1: whole, once all of it is past the edge.
-    private var reveal: CGFloat = 0
-    private var revealTo: CGFloat = 0
+    /// How far the part over the inspector has been taken away: 0 while
+    /// carried, 1 once let go.
+    private var shut: CGFloat = 0
 
-    /// What is carried slides under the inspector's edge, softly; wholly
-    /// inside, it comes back up (tasks will be dropped there later).
+    /// Let go, what hangs over the inspector leaves softly: the column under
+    /// it ends at that edge, and would have cut it all at once.
     private func veil() {
-        let whole: CGFloat = card.frame.minX >= edge ? 1 : 0
-        if whole != revealTo {
-            revealTo = whole
-            Glide.value(self, "reveal", from: reveal, to: whole, law: Motion.normal.eased) { [weak self] in
-                self?.reveal = $0
-            }
-        }
-        let soft: CGFloat = 20
+        guard shut > 0 else { return }
+        let soft: CGFloat = 24
         for view in [card] + sheets.map(\.view) {
-            let cut = edge - view.frame.minX + reveal * (view.frame.width + soft + 40)
-            guard cut < view.frame.width + 40 else {
+            let whole = view.frame.width + soft + 40
+            let kept = edge - view.frame.minX
+            let cut = whole + (kept - whole) * shut
+            guard cut < whole else {
                 view.layer?.mask = nil
                 continue
             }
@@ -664,6 +660,14 @@ final class TaskDrag {
     private func drop(root: NSView) {
         tabs?.highlight(nil)
         settling = true
+        // Wholly inside the inspector it stays whole: tasks will land there.
+        let hangs = card.frame.minX < edge && card.frame.maxX > edge
+        if hangs {
+            Glide.value(self, "shut", from: 0, to: 1, law: Motion.normal.eased) { [weak self] in
+                self?.shut = $0
+                self?.veil()
+            }
+        }
         if let tab, let destination = store.destination(in: tab.id, from: source) {
             drop(into: destination, at: root.convert(tab.frame, from: nil), root: root)
             return
@@ -728,7 +732,7 @@ final class TaskDrag {
         }
         // No bounce: it lands where the column will show it. A stack takes
         // the time its sheets need to open.
-        Glide.origin(card, to: landing.origin, spring: sheets.isEmpty ? Motion.faster.eased : Motion.normal.eased) {
+        Glide.origin(card, to: landing.origin, spring: sheets.isEmpty && !hangs ? Motion.faster.eased : Motion.normal.eased) {
             if !moves.isEmpty {
                 do {
                     try self.store.dispatch(moves)
