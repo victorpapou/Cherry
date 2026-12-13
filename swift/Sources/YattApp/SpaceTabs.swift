@@ -1143,7 +1143,6 @@ private enum Dust {
 }
 
 private final class BadgeSign: ObservableObject {
-    @Published var pulses = false
     @Published var symbol = SpaceIcons.standard
 }
 
@@ -1154,7 +1153,6 @@ private struct BadgeSignView: View {
         SwapIcon(symbol: sign.symbol)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
-            .symbolEffect(.pulse, isActive: sign.pulses)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -1172,7 +1170,22 @@ private final class BadgeView: NSView {
     }
 
     var pulses = false {
-        didSet { sign.pulses = pulses }
+        didSet {
+            guard pulses != oldValue, let host = subviews.first else { return }
+            host.wantsLayer = true
+            guard pulses else {
+                host.layer?.removeAnimation(forKey: "pulse")
+                return
+            }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.35
+            pulse.duration = 0.7
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            host.layer?.add(pulse, forKey: "pulse")
+        }
     }
 
     var icon = SpaceIcons.standard {
