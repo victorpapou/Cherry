@@ -329,7 +329,7 @@ private struct PageIcon: View {
 /// tabs, an icon over its name.
 private enum Radian {
     static let row: CGFloat = 42
-    static let inset: CGFloat = 12
+    static let inset: CGFloat = 16
     /// Measured off the owner's Radian picture, as the row and insets are.
     static let radius: CGFloat = 16
 
@@ -387,6 +387,27 @@ private struct PopUpKnob: View {
     }
 }
 
+/// A card under its section's name, set on the rows' text line.
+private struct Titled<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.leading, Radian.inset)
+            content
+        }
+    }
+}
+
 private struct Row<Control: View>: View {
     let title: String
     @ViewBuilder var control: Control
@@ -428,7 +449,7 @@ private struct SettingsView: View {
             }
             .padding(.top, 8)
             .padding(.bottom, 12)
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 switch model.page {
                 case .general: general
                 case .pomodoro: pomodoro
@@ -515,47 +536,61 @@ private struct SettingsView: View {
     }
 
     private var general: some View {
-        Card {
-            menu("Тема", Binding(get: { model.theme }, set: {
-                model.theme = $0
-                UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
-                $0.apply()
-            }), AppTheme.allCases) { $0.title }
-            toggle("Отмеченная задача уезжает в «Готово»", Binding(
-                get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
-            ))
+        Group {
+            Titled("Оформление") {
+                Card {
+                    menu("Тема", Binding(get: { model.theme }, set: {
+                                model.theme = $0
+                                UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
+                                $0.apply()
+                            }), AppTheme.allCases) { $0.title }
+                }
+            }
+            Titled("Задачи") {
+                Card {
+                    toggle("Отмеченная задача уезжает в «Готово»", Binding(
+                            get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
+                        ))
+                }
+            }
         }
     }
 
     @ViewBuilder private var pomodoro: some View {
         Group {
-            Card {
-                minutes("Работа", bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
-                minutes("Короткий перерыв", bound(\.shortBreak), [3, 5, 10, 15])
-                minutes("Длинный перерыв", bound(\.longBreak), [10, 15, 20, 30])
-                menu("Длинный перерыв после каждой", bound(\.every), Array(2...8)) { "\($0)-й" }
+            Titled("Длительность") {
+                Card {
+                    minutes("Работа", bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
+                    minutes("Короткий перерыв", bound(\.shortBreak), [3, 5, 10, 15])
+                    minutes("Длинный перерыв", bound(\.longBreak), [10, 15, 20, 30])
+                    menu("Длинный перерыв после каждой", bound(\.every), Array(2...8)) { "\($0)-й" }
+                }
             }
-            Card {
-                toggle("Перерыв стартует сам", bound(\.autoBreak))
-                toggle("Работа стартует сама", bound(\.autoWork))
-                toggle("Звук в конце фазы", Binding(get: { model.sound }, set: {
-                    model.sound = $0
-                    UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundKey)
-                }))
+            Titled("Фазы") {
+                Card {
+                    toggle("Перерыв стартует сам", bound(\.autoBreak))
+                    toggle("Работа стартует сама", bound(\.autoWork))
+                    toggle("Звук в конце фазы", Binding(get: { model.sound }, set: {
+                                model.sound = $0
+                                UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundKey)
+                            }))
+                }
             }
         }
         .disabled(model.locked)
-        Card {
-            menu(
-                "Рабочая колонка",
-                Binding(get: { model.column }, set: { model.column = $0; model.onColumn($0) }),
-                model.columns.map(\.id)
-            ) { id in model.columns.first { $0.id == id }?.title ?? id }
+        Titled("Учёт времени") {
+            Card {
+                menu(
+                    "Рабочая колонка",
+                    Binding(get: { model.column }, set: { model.column = $0; model.onColumn($0) }),
+                    model.columns.map(\.id)
+                ) { id in model.columns.first { $0.id == id }?.title ?? id }
+            }
         }
         if model.locked {
             Text("Идёт помидор: остановите его, чтобы настроить")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .padding(.horizontal, Radian.inset).padding(.top, -12)
+            .font(.system(size: 11)).foregroundStyle(.secondary)
+            .padding(.horizontal, Radian.inset).padding(.top, -8)
         }
     }
 
@@ -599,16 +634,16 @@ final class SettingsWindow {
 
     init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 500),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 580),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 480, height: 500))
+        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 480, height: 580))
         // One size for every page.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 480, height: 500))
+        window.setContentSize(NSSize(width: 480, height: 580))
         window.title = "Настройки"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
