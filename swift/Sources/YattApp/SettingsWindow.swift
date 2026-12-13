@@ -331,7 +331,8 @@ private enum Radian {
     }
 
     static let ground = dynamic(0.933, 0.13)
-    static let card = dynamic(0.965, 0.175)
+    static let card = dynamic(1, 0.19)
+    static let tab = NSSize(width: 80, height: 52)
 }
 
 private struct Card<Content: View>: View {
@@ -351,6 +352,24 @@ private struct Card<Content: View>: View {
         }
         .background(Radian.card, in: shape)
         .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+    }
+}
+
+/// The pop-up's knob, measured off the owner's picture: an upright oval
+/// with a hairline, two short chevrons in it.
+private struct PopUpKnob: View {
+    var body: some View {
+        Capsule()
+            .fill(Color.primary.opacity(0.03))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11), lineWidth: 1))
+            .overlay(
+                Path { path in
+                    path.addLines([CGPoint(x: 5, y: 8), CGPoint(x: 8, y: 5.5), CGPoint(x: 11, y: 8)])
+                    path.addLines([CGPoint(x: 5, y: 12), CGPoint(x: 8, y: 14.5), CGPoint(x: 11, y: 12)])
+                }
+                .stroke(Color.primary.opacity(0.52), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+            )
+            .frame(width: 16, height: 20)
     }
 }
 
@@ -377,15 +396,21 @@ private struct Row<Control: View>: View {
 
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
-    @Namespace private var tabs
     @State private var hovered: SettingsModel.Page?
 
     var body: some View {
         VStack(spacing: 0) {
-            GlassEffectContainer {
-                HStack(spacing: 4) {
-                    ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
-                }
+            HStack(spacing: 4) {
+                ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
+            }
+            // As the space tabs: one glass plate rides to the tab in use.
+            .background(alignment: .leading) {
+                let at = CGFloat(SettingsModel.Page.allCases.firstIndex(of: model.page) ?? 0)
+                Color.clear
+                    .frame(width: Radian.tab.width, height: Radian.tab.height)
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .offset(x: at * (Radian.tab.width + 4))
+                    .animation(.interpolatingSpring(stiffness: 710, damping: 42), value: model.page)
             }
             .padding(.top, 8)
             .padding(.bottom, 12)
@@ -407,7 +432,7 @@ private struct SettingsView: View {
     private func tab(_ page: SettingsModel.Page) -> some View {
         let chosen = model.page == page
         return Button {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.page = page }
+            model.page = page
         } label: {
             VStack(spacing: 4) {
                 PageIcon(page: page)
@@ -415,16 +440,12 @@ private struct SettingsView: View {
                     .font(.system(size: 11, weight: chosen ? .semibold : .medium))
                     .foregroundStyle(chosen ? .primary : .secondary)
             }
-            .frame(width: 96, height: 52)
-            // As the space tabs: the one in use is glass, the one under the
-            // pointer grey. The glass is the label's own, so it lies under
-            // the icon and the name.
+            .frame(width: Radian.tab.width, height: Radian.tab.height)
+            // The one under the pointer is grey.
             .background(
                 Color.primary.opacity(!chosen && hovered == page ? 0.07 : 0),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
-            .glassEffect(chosen ? .regular : .identity, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .glassEffectID(page, in: tabs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -447,13 +468,14 @@ private struct SettingsView: View {
                 .labelsHidden()
                 .pickerStyle(.inline)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 5) {
                     Text(name(value.wrappedValue))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 20, height: 20)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    PopUpKnob()
                 }
+                // The knob sits nearer the card's edge than the text does.
+                .padding(.trailing, -4)
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
