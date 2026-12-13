@@ -2223,6 +2223,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 width: Layout.checkboxSize, height: Layout.checkboxSize
             )
             : checkboxRect(rowIndex, lineTop: origin.y, originX: origin.x)
+        var frame = CheckboxMotion.Frame(state)
+        if rowIndex >= 0 {
+            // A box first seen under the caret was just typed into being.
+            frame = checkboxMotion.frame(
+                for: rows[rowIndex].taskId, state: state,
+                born: isCaretLine(index), redraw: self
+            )
+        }
         if rowIndex >= 0, rows[rowIndex].id == liftedRow {
             // Its handle stands here while it is dragged.
         } else if rowIndex >= 0, isTitleRow(rowIndex) {
@@ -2233,11 +2241,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             context.scaleBy(x: scale, y: scale)
             drawCheckbox(
                 CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
-                state: state, in: context
+                frame: frame, in: context
             )
             context.restoreGState()
         } else {
-            drawCheckbox(rect, state: state, in: context)
+            drawCheckbox(rect, frame: frame, in: context)
         }
         if rowIndex >= 0 { drawNoteBadge(rowIndex) }
         if rowIndex >= 0, isTitleRow(rowIndex), rows.count > 1 {
@@ -2390,15 +2398,44 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
 
+    private func drawCheckbox(_ rect: CGRect, frame: CheckboxMotion.Frame, in context: CGContext) {
+        context.saveGState()
+        context.translateBy(x: rect.midX, y: rect.midY)
+        context.scaleBy(x: frame.scale, y: frame.scale)
+        context.translateBy(x: -rect.midX, y: -rect.midY)
+        if let from = frame.from, frame.progress < 1 {
+            // A filled box fades in over the one under it; the bare frame
+            // of an empty line crosses with it.
+            let bare = from == .placeholder || frame.state == .placeholder
+            let leaving = frame.state != .checked && from == .checked
+            if leaving {
+                drawCheckbox(rect, state: frame.state, in: context)
+                context.setAlpha(1 - frame.progress)
+                drawCheckbox(rect, state: from, in: context)
+            } else {
+                context.setAlpha(bare ? 1 - frame.progress : 1)
+                drawCheckbox(rect, state: from, in: context)
+                context.setAlpha(frame.progress)
+                drawCheckbox(rect, state: frame.state, tick: frame.tick, in: context)
+            }
+        } else {
+            drawCheckbox(rect, state: frame.state, tick: frame.tick, in: context)
+        }
+        context.restoreGState()
+    }
+
     private func drawCheckbox(
         _ rect: CGRect,
         state: CheckboxState,
+        tick: CGFloat = 1,
         in context: CGContext
     ) {
         let radius = Layout.checkboxRadius
         // Sketch: рамка 1.5 Inside (BB52AB61, DC7F33F1) — путь на 0.75 от
         // края, штрих 1.5 закрывает полосу 0…1.5 от края.
-        let borderInset = Layout.checkboxBorderWidth / 2
+        // The empty line's bare frame is a whole point, a filled box's half.
+        let borderWidth = state == .placeholder ? Layout.checkboxBareBorderWidth : Layout.checkboxBorderWidth
+        let borderInset = borderWidth / 2
         // Continuous corners on both the fill and the border (owner
         // 2026-12-12): the circular border over a continuous-looking box left
         // a fringe on the selection.
@@ -2430,7 +2467,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         case .placeholder:
             context.setStrokeColor(Palette.checkboxInactiveBorder.cgColor)
         }
-        context.setLineWidth(Layout.checkboxBorderWidth)
+        context.setLineWidth(borderWidth)
         context.addPath(border)
         context.strokePath()
         context.restoreGState()
@@ -2438,7 +2475,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if state == .checked {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-            CheckboxView.drawTick(in: rect, flipped: true)
+            CheckboxView.drawTick(in: rect, flipped: true, progress: tick)
             NSGraphicsContext.restoreGraphicsState()
         }
     }
@@ -2696,6 +2733,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         drawPlaceholder(context: context)
     }
+
+    private let checkboxMotion = CheckboxMotion()
 
     private func drawDecorations(in dirtyRect: NSRect, context: CGContext) {
         guard let layoutManager = textLayoutManager,

@@ -100,19 +100,111 @@ final class CheckboxView: NSView {
 
     /// The tick measured off the owner's picture (2026-12-13): a white
     /// 2 pt round stroke in the 16 pt box.
-    static func drawTick(in rect: NSRect, flipped: Bool) {
+    static func drawTick(in rect: NSRect, flipped: Bool, progress: CGFloat = 1) {
+        guard progress > 0 else { return }
         let k = rect.width / 16
         func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
             NSPoint(x: rect.minX + x * k, y: flipped ? rect.minY + y * k : rect.maxY - y * k)
         }
         let tick = NSBezierPath()
         tick.move(to: point(4.2, 8.4))
-        tick.line(to: point(7, 11.4))
-        tick.line(to: point(11.8, 4.7))
+        // Written as by a pen: the short stroke, then the long one.
+        let short: CGFloat = 4.1, long: CGFloat = 8.24
+        let drawn = min(1, progress) * (short + long)
+        let first = min(1, drawn / short)
+        tick.line(to: point(4.2 + 2.8 * first, 8.4 + 3 * first))
+        if drawn > short {
+            let second = (drawn - short) / long
+            tick.line(to: point(7 + 4.8 * second, 11.4 - 6.7 * second))
+        }
         tick.lineWidth = 2 * k
         tick.lineCapStyle = .round
         tick.lineJoinStyle = .round
         Palette.checkmark.setStroke()
         tick.stroke()
+    }
+}
+
+/// What a column's checkboxes are doing between two states (owner
+/// 2026-12-13): the fill comes in softly, a check presses the box to .96 and
+/// lets it spring back while the tick is written.
+@MainActor
+final class CheckboxMotion {
+    struct Frame {
+        var state: CheckboxState
+        var from: CheckboxState?
+        var progress: CGFloat = 1
+        var tick: CGFloat = 1
+        var scale: CGFloat = 1
+
+        init(_ state: CheckboxState) { self.state = state }
+    }
+
+    private struct Change {
+        let from: CheckboxState
+        let start: CFTimeInterval
+    }
+
+    private static let length: CFTimeInterval = 0.5
+    /// Shared by the columns: a checked task that moves to another one
+    /// finishes its motion there.
+    private static var states: [AnyHashable: CheckboxState] = [:]
+    private static var changes: [AnyHashable: Change] = [:]
+
+    private let born = CACurrentMediaTime()
+    private var timer: Timer?
+    private weak var view: NSView?
+
+    func frame(for id: AnyHashable, state: CheckboxState, born typed: Bool, redraw view: NSView) -> Frame {
+        let now = CACurrentMediaTime()
+        // Nothing moves while the window is first being filled.
+        let previous = Self.states[id] ?? (typed && now - born > 1 ? .placeholder : state)
+        Self.states[id] = state
+        if previous != state, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            Self.changes[id] = Change(from: previous, start: now)
+        }
+        var frame = Frame(state)
+        guard let change = Self.changes[id] else { return frame }
+        let t = now - change.start
+        guard t < Self.length else {
+            Self.changes[id] = nil
+            return frame
+        }
+        frame.from = change.from
+        frame.progress = Self.eased(t / 0.18)
+        if state == .checked {
+            frame.tick = Self.eased((t - 0.06) / 0.22)
+            let press = 0.08
+            let depth: Double = t < press
+                ? Self.eased(t / press)
+                : exp(-(t - press) * 11) * cos((t - press) * 24)
+            frame.scale = 1 - 0.04 * depth
+        }
+        run(redraw: view)
+        return frame
+    }
+
+    private static func eased(_ t: Double) -> CGFloat {
+        let p = min(1, max(0, t))
+        return 1 - pow(1 - p, 3)
+    }
+
+    private func run(redraw view: NSView) {
+        self.view = view
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func step() {
+        view?.needsDisplay = true
+        let now = CACurrentMediaTime()
+        if view == nil || !Self.changes.values.contains(where: { now - $0.start < Self.length + 0.05 }) {
+            timer?.invalidate()
+            timer = nil
+        }
     }
 }

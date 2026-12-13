@@ -86,7 +86,7 @@ public enum Palette {
     /// (2026-12-13); the empty row's box has no fill, so its frame is a
     /// little stronger to be seen at all.
     public static let checkboxOffBorder = ink(0.08)
-    public static let checkboxInactiveBorder = ink(0.22)
+    public static let checkboxInactiveBorder = ink(0.18)
     /// The light rim round a filled box.
     public static let checkboxOnRim = NSColor.white.withAlphaComponent(0.2)
 
@@ -178,6 +178,7 @@ public enum Layout {
     public static let checkboxRadius: CGFloat = 5
     /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
     public static let checkboxBorderWidth: CGFloat = 0.5
+    public static let checkboxBareBorderWidth: CGFloat = 1
     public static let rowTextGap: CGFloat = 8
     public static let nestingStep: CGFloat = 24
     /// Единый зазор между всеми соседними строками списка: карточка→карточка,
