@@ -58,9 +58,8 @@ final class ToolbarTests: XCTestCase {
         )
         let toggle = try XCTUnwrap(ids.firstIndex(of: "yatt.paneToggle"))
         let close = try XCTUnwrap(ids.firstIndex(of: "yatt.paneClose"))
-        // Search (main area) → separator → toggle → close: the toggle sits
-        // at the pane's leading edge, the close at its trailing edge — not
-        // together at the window's corner (owner feedback 2026-12-12).
+        // Search (main area) → separator → toggle → close, the two together
+        // at the window's corner (owner 2026-12-14).
         XCTAssertLessThan(search, separator)
         XCTAssertLessThan(separator, toggle)
         XCTAssertLessThan(toggle, close)
@@ -108,10 +107,8 @@ final class ToolbarTests: XCTestCase {
         // button ↔ button, button ↔ separator, end button ↔ window edge.
         XCTAssertEqual(abs(frame(search).maxX - frame(help).minX), eight, accuracy: 0.5)
         XCTAssertEqual(abs(frame(help).maxX - divider), eight, accuracy: 1)
-        // The system adds its own 1 pt after the separator line, so the
-        // toggle rides 9 pt from the divider — the bar's own inset, not a
-        // per-button pad.
-        XCTAssertEqual(frame(toggle).minX - divider, eight + 1, accuracy: 1)
+        // «В отдельном окне» stands right beside the close (owner 2026-12-14).
+        XCTAssertEqual(frame(close).minX - frame(toggle).maxX, eight, accuracy: 0.5)
         XCTAssertEqual(abs(width - frame(close).maxX), eight, accuracy: 0.5)
         // One size for every capsule: 36 pt in the 52 pt strip — 8 pt above
         // and below on the bar's own centring.

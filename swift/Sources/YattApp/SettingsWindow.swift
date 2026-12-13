@@ -419,7 +419,7 @@ private struct BlockingSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Radian.gap) {
-            Titled("Блокировка на время работы") {
+            Titled("Блокировка") {
                 Card {
                     row("Не пускать на сайты и в приложения") {
                         Toggle("", isOn: Binding(
@@ -640,7 +640,7 @@ private struct SettingsView: View {
 
     /// Over the tabs, down to the page, and the soft foot.
     private static let above: CGFloat = 46
-    private static var header: CGFloat { above + Radian.tab.height + 12 }
+    private static var header: CGFloat { above + Radian.tab.height + 28 }
     private static let foot: CGFloat = 24
     /// Air under the last card at the end of the scroll.
     private static let tail: CGFloat = 96

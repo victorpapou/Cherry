@@ -432,12 +432,11 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         rawValue: "NSToolbarInspectorTrackingSeparatorItemIdentifier"
     )
 
-    /// The pane's own section: the separator, the toggle at the pane's
-    /// leading edge, a flexible space across the pane's width, the close at
-    /// the pane's trailing edge (mock §3; v1's order — the two buttons do
-    /// not sit together, each keeps its own corner).
+    /// The pane's own section: the separator, a flexible space across the
+    /// pane's width, then «в отдельном окне» right beside the close, 8 apart
+    /// like any two neighbours (owner 2026-12-14).
     private static let sectionIDs: [NSToolbarItem.Identifier] = [
-        inspectorSeparatorID, paneToggleID, .flexibleSpace, paneCloseID,
+        inspectorSeparatorID, .flexibleSpace, paneToggleID, paneCloseID,
     ]
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]

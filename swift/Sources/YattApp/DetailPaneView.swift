@@ -32,6 +32,15 @@ final class DetailPaneView: NSView {
     }()
     /// How far into the titlebar's strip the page starts.
     var topTrim: CGFloat = 10
+    /// The page's margin at the sides: a note window stands it under its
+    /// lights (owner 2026-12-14).
+    var sideInset = Layout.paneContentX {
+        didSet {
+            sides[0].constant = -2 * sideInset
+            sides[1].constant = -2 * sideInset
+        }
+    }
+    private var sides: [NSLayoutConstraint] = []
     /// Where the big checkbox's middle should stand, from the pane's left.
     var iconMiddle: CGFloat?
     /// The top of a note window: the page melts away under the lights.
@@ -161,6 +170,10 @@ final class DetailPaneView: NSView {
         // Below the window's own "stay put" (500), or the window would shrink
         // to the cap.
         fill.priority = NSLayoutConstraint.Priority(490)
+        let cap = contentStack.widthAnchor.constraint(
+            lessThanOrEqualTo: document.widthAnchor, constant: -2 * Layout.paneContentX
+        )
+        sides = [fill, cap]
         NSLayoutConstraint.activate([
             emptyHint.centerYAnchor.constraint(equalTo: centerYAnchor),
             emptyHint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.paneContentX),
@@ -177,9 +190,7 @@ final class DetailPaneView: NSView {
             contentStack.topAnchor.constraint(equalTo: document.topAnchor),
             contentStack.centerXAnchor.constraint(equalTo: document.centerXAnchor),
             contentStack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
-            contentStack.widthAnchor.constraint(
-                lessThanOrEqualTo: document.widthAnchor, constant: -2 * Layout.paneContentX
-            ),
+            cap,
             fill,
             contentStack.bottomAnchor.constraint(
                 equalTo: document.bottomAnchor, constant: -Layout.paneContentTop

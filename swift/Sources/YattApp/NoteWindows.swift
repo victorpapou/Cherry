@@ -64,9 +64,10 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.delegate = self
         pane.onEscape = { [weak window] in window?.performClose(nil) }
         windows[taskId] = (window, pane)
-        if let yellow = window.standardWindowButton(.miniaturizeButton) {
-        }
         window.layoutIfNeeded()
+        if let red = window.standardWindowButton(.closeButton) {
+            pane.sideInset = red.convert(red.bounds, to: nil).minX
+        }
         pane.show(taskId: taskId, column: column, store: store)
         window.makeKeyAndOrderFront(nil)
     }
