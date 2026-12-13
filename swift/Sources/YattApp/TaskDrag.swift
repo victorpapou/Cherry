@@ -864,6 +864,36 @@ final class TaskDrag {
     }
 }
 
+/// Where every column and the board stood, to stand there again.
+@MainActor
+struct ScrollHold {
+    private var spots: [(NSScrollView, NSPoint)] = []
+
+    init(_ editors: [ColumnTextView]) {
+        var seen: Set<ObjectIdentifier> = []
+        for editor in editors {
+            var view: NSView? = editor
+            while let now = view {
+                if let scroll = now as? NSScrollView, seen.insert(ObjectIdentifier(scroll)).inserted {
+                    spots.append((scroll, scroll.contentView.bounds.origin))
+                }
+                view = now.superview
+            }
+        }
+    }
+
+    func restore() {
+        for (scroll, spot) in spots {
+            let clip = scroll.contentView
+            // Within what there is to scroll now.
+            let bounds = clip.constrainBoundsRect(NSRect(origin: spot, size: clip.bounds.size))
+            guard bounds.origin != clip.bounds.origin else { continue }
+            clip.scroll(to: bounds.origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+}
+
 /// The same glide for a task moved by the keys: pictures of the blocks travel
 /// from where they were to where the change put them.
 @MainActor
@@ -886,6 +916,9 @@ final class TaskSlide {
         finish()
         landed = (editors, taskIds)
         guard let root = editors.first?.window?.contentView else { return change() }
+        // Nobody's scroll moves for a tick or an undo (owner 2026-12-13).
+        let still = ScrollHold(editors)
+        defer { still.restore() }
         editors.forEach { $0.rendersAll = true }
         defer { editors.forEach { $0.rendersAll = false } }
         var old: [[String: (frame: NSRect, image: NSImage)]] = []
@@ -906,6 +939,7 @@ final class TaskSlide {
         }
 
         change()
+        still.restore()
 
         guard !lifted.isEmpty else { return }
         var moves: [(view: NSView, to: NSPoint)] = []

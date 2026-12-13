@@ -322,6 +322,7 @@ final class SpaceTabs: NSView {
 
     private func press(_ id: String, _ event: NSEvent) {
         guard doomed[id] == nil, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        touch(id == current ? plate : tabs[from].button, true)
         pull = Pull(
             id: id, start: convert(event.locationInWindow, from: nil).x,
             home: tabs[from].button.frame.minX, to: from
@@ -355,9 +356,9 @@ final class SpaceTabs: NSView {
         let width = button.frame.width
         let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
         let x = min(max(now.home + travel, 0), total - width - Self.gap)
-        // One spring for the tab and its glass: they never come apart.
-        Glide.span(button, x: x, width: width, spring: Motion.faster.eased)
-        if now.id == current { Glide.span(plate, x: x, width: width, spring: Motion.faster.eased) }
+        // Under the hand there is no spring: tab and glass stay on it.
+        Glide.hold(button, x: x, width: width)
+        if now.id == current { Glide.hold(plate, x: x, width: width) }
         // Its place: past the middles of the tabs before it.
         var edge: CGFloat = 0
         var place = 0
@@ -377,6 +378,8 @@ final class SpaceTabs: NSView {
     private func release() -> Bool {
         guard let now = pull else { return false }
         pull = nil
+        touch(plate, false)
+        tabs.forEach { touch($0.button, false) }
         guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
         plate.held = nil
         settle(from: from, to: now.to, held: false)
@@ -404,6 +407,29 @@ final class SpaceTabs: NSView {
             if now.to != from { onMove?(now.id, now.to) }
         }
         return true
+    }
+
+    /// Under the finger it swells, and springs back when let go.
+    private func touch(_ view: NSView, _ on: Bool) {
+        view.wantsLayer = true
+        guard let layer = view.layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let scale: CGFloat = on ? 1.07 : 1
+        let dx = view.bounds.width * (0.5 - layer.anchorPoint.x), dy = view.bounds.height * (0.5 - layer.anchorPoint.y)
+        var shape = CATransform3DMakeTranslation(dx, dy, 0)
+        shape = CATransform3DScale(shape, scale, scale, 1)
+        shape = CATransform3DTranslate(shape, -dx, -dy, 0)
+        let to = on ? shape : CATransform3DIdentity
+        guard !CATransform3DEqualToTransform(layer.transform, to) else { return }
+        let law = Motion.faster.bouncy1
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: layer.presentation()?.transform ?? layer.transform)
+        spring.toValue = NSValue(caTransform3D: to)
+        spring.mass = law.mass
+        spring.stiffness = law.stiffness
+        spring.damping = law.damping
+        spring.duration = spring.settlingDuration
+        layer.transform = to
+        layer.add(spring, forKey: "touch")
     }
 
     /// A carried tab that is not the open one gets a solid back, so the
@@ -866,7 +892,17 @@ private final class BadgeView: NSView {
     }
 
     var icon = SpaceIcons.standard {
-        didSet { if icon != oldValue { needsDisplay = true } }
+        didSet {
+            guard icon != oldValue else { return }
+            if window != nil {
+                wantsLayer = true
+                let swap = CATransition()
+                swap.duration = Motion.Time.fast
+                layer?.add(swap, forKey: "icon")
+                toss()
+            }
+            needsDisplay = true
+        }
     }
 
     var timer: PlateTimer? {
@@ -1329,7 +1365,7 @@ private final class StripView: NSView {
 /// it slides.
 private final class TabPlate: NSView {
     private let surface: NSView
-    private let content = NSView()
+    private let content = PlateContent()
     private var faces: [TabFace] = []
     private var spots: [NSRect] = []
     var onRightClick: (() -> Void)?
@@ -1344,19 +1380,26 @@ private final class TabPlate: NSView {
     /// The glass's own views would let a press fall through to the window,
     /// which then moved instead of the tab.
     override func hitTest(_ point: NSPoint) -> NSView? {
+        // Inside the glass, so that it feels the touch itself; the press
+        // climbs from there to the plate.
         let hit = super.hitTest(point)
-        return hit == nil || hit is DotsButton ? hit : self
+        return hit == nil || hit is DotsButton ? hit : content
+    }
+
+    /// The glass takes its new size at once, not at the next layout.
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        surface.frame = bounds
+        content.frame = bounds
+        CATransaction.commit()
     }
 
     override init(frame: NSRect) {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.style = .regular
-            // In the dark the bare glass stood too light.
-            glass.tintColor = NSColor(name: nil) {
-                $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    ? NSColor.black.withAlphaComponent(0.25) : .clear
-            }
             if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             glass.contentView = content
             surface = glass
@@ -1427,6 +1470,12 @@ private final class TabPlate: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) { onRightClick?() }
+}
+
+/// What the glass holds: a press on it never drags the window.
+private final class PlateContent: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The row of tabs, scrolling when it outgrows its room: it melts away under

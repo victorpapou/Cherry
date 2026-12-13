@@ -282,6 +282,14 @@ enum Glide {
         live[Key(owner: ObjectIdentifier(view), name: "x")] != nil
     }
 
+    /// Puts the view there now, taking it off whatever it was doing along x:
+    /// for what is carried by the hand.
+    static func hold(_ view: NSView, x: CGFloat, width: CGFloat) {
+        live[Key(owner: ObjectIdentifier(view), name: "x")]?.set(x)
+        live[Key(owner: ObjectIdentifier(view), name: "w")]?.set(width)
+        view.frame = NSRect(x: x, y: view.frame.minY, width: width, height: view.frame.height)
+    }
+
     /// Moves and resizes along x as one: both edges arrive together.
     static func span(_ view: NSView, x: CGFloat, width: CGFloat, spring: Spring) {
         let law = PointSpring(spring: spring)

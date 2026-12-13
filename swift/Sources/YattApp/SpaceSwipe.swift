@@ -123,7 +123,7 @@ final class SwipeScrollView: NSScrollView {
 /// until it is solid; then the icon, not the disc, bounces (owner
 /// 2026-12-13).
 final class SwipeSign: NSView {
-    static let size: CGFloat = 40
+    static let size: CGFloat = 36
     private var target = SwipeTarget(icon: "tray", color: .systemGray)
     private var part: CGFloat = 0
     private let icon = NSImageView()
@@ -148,7 +148,7 @@ final class SwipeSign: NSView {
         // Set only when it changes: a new image would cut the bounce short.
         if shownIcon != (target.icon, full) {
             shownIcon = (target.icon, full)
-            let look = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+            let look = NSImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
                 .applying(.init(paletteColors: [full ? .white : .labelColor]))
             icon.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
                 .withSymbolConfiguration(look)
@@ -161,19 +161,30 @@ final class SwipeSign: NSView {
         icon.addSymbolEffect(.bounce.up.byLayer, options: .nonRepeating)
     }
 
+    /// Where the ring has gone all the way round and starts to thicken.
+    private static let round: CGFloat = 0.7
+
     override func draw(_ dirtyRect: NSRect) {
-        let radius = bounds.width / 2 * (0.6 + 0.4 * part)
+        let radius = bounds.width / 2
         let middle = NSPoint(x: bounds.midX, y: bounds.midY)
         func disc(_ r: CGFloat) -> NSBezierPath {
             NSBezierPath(ovalIn: NSRect(x: middle.x - r, y: middle.y - r, width: 2 * r, height: 2 * r))
         }
         NSColor.windowBackgroundColor.setFill()
         disc(radius).fill()
-        // The stroke thickens inwards: what is left open shrinks to nothing.
-        let ring = disc(radius)
-        if part < 1 {
-            ring.append(disc(radius * (1 - part)))
-            ring.windingRule = .evenOdd
+        // First the doughnut fills round, then it closes in on the middle.
+        let thin: CGFloat = 3
+        let thick = thin + (radius - thin) * max(0, (part - Self.round) / (1 - Self.round))
+        let sweep = 360 * min(part / Self.round, 1)
+        let ring = NSBezierPath()
+        if thick >= radius {
+            ring.append(disc(radius))
+        } else {
+            ring.appendArc(withCenter: middle, radius: radius, startAngle: 90, endAngle: 90 - sweep, clockwise: true)
+            ring.appendArc(
+                withCenter: middle, radius: radius - thick, startAngle: 90 - sweep, endAngle: 90, clockwise: false
+            )
+            ring.close()
         }
         target.color.setFill()
         ring.fill()
