@@ -61,7 +61,9 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 110, height: 122)
+    static let size = NSSize(width: 110, height: 110)
+    /// The plate's corner (owner 2026-12-13: 12 or 16, not settled).
+    static var radius: CGFloat = 16
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -77,32 +79,31 @@ final class TreeTile: NSButton {
     override var isFlipped: Bool { true }
 
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 20).fill()
+        TaskImages.continuous(picture, Self.radius).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 96) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 84) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 20).fill()
+        TaskImages.continuous(picture, Self.radius).fill()
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 19.5).stroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
         if chosen {
             NSColor.controlAccentColor.setStroke()
-            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 23)
+            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), Self.radius + 3)
             ring.lineWidth = 2
             ring.stroke()
         }
         NSGraphicsContext.saveGraphicsState()
-        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 19).addClip()
+        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), Self.radius - 1).addClip()
+        // The list goes on to the right and below: one soft shape cuts both.
+        if let context = NSGraphicsContext.current?.cgContext, let mask = Self.cut(picture.size) {
+            context.clip(to: picture, mask: mask)
+        }
         drawList()
-        // The list goes on below: it fades into the plate.
-        let fade = NSRect(x: picture.minX, y: picture.maxY - 20, width: picture.width, height: 20)
-        NSGradient(colors: [
-            NSColor.controlBackgroundColor.withAlphaComponent(0), NSColor.controlBackgroundColor,
-        ])?.draw(in: fade, angle: 90)
         NSGraphicsContext.restoreGraphicsState()
 
         let name = NSAttributedString(string: style.title, attributes: [
@@ -110,6 +111,34 @@ final class TreeTile: NSButton {
             .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
         name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 7))
+    }
+
+    /// White where the list shows. A single rounded corner: full up to
+    /// `core`, then gone smoothly with the distance from it, so the right and
+    /// bottom fades are one shape and not two laid over each other.
+    private static func cut(_ size: NSSize) -> CGImage? {
+        let scale = 2
+        let width = Int(size.width) * scale, height = Int(size.height) * scale
+        let fade = (x: CGFloat(36), y: CGFloat(22))
+        // Below, the fade runs past the edge: the fifth box, cut at its
+        // middle, still shows.
+        let core = (x: size.width - fade.x, y: size.height - 13)
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        for row in 0..<height {
+            // The view is flipped: the image's first row lands at the bottom.
+            let y = CGFloat(height - 1 - row) / CGFloat(scale)
+            for column in 0..<width {
+                let x = CGFloat(column) / CGFloat(scale)
+                let far = min(1, hypot(max(0, x - core.x) / fade.x, max(0, y - core.y) / fade.y))
+                pixels[row * width + column] = UInt8((255 * (1 - far * far * (3 - 2 * far))).rounded())
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )
     }
 
     /// Opaque: the pieces of a line overlap.
@@ -129,12 +158,10 @@ final class TreeTile: NSButton {
         let pitch = 15.5 / k
         context.saveGState()
         defer { context.restoreGState() }
-        // The first box sits in the plate's corner, concentric with it: the
-        // plate's 20 less the box's own corner.
-        let inset = (20 - Layout.checkboxRadius * k).rounded()
+        let inset: CGFloat = 17
         context.translateBy(x: picture.minX + inset, y: picture.minY + inset)
-        // Every word ends on one line, as far in from the right.
-        let right = (picture.width - 2 * inset) / k
+        // Every word runs on under the mask.
+        let right = picture.width / k
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
