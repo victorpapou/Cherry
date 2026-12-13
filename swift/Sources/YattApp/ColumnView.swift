@@ -432,6 +432,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var onEscape: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) {
+        // In the panel Esc drops the pick first, then leaves the page.
+        if isPage, picksRows { return toggleBlockSelection() }
         if isPage { onEscape?(); return }
         if !BlockClipboard.cut.isEmpty {
             BlockClipboard.clear()
@@ -446,7 +448,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return NSRange(location: paragraphStarts[paragraph], length: (rows[index].title as NSString).length)
     }
 
-    func isPicked(_ index: Int) -> Bool { paragraphIsSelected(index + firstRowParagraph) }
+    func isPicked(_ index: Int) -> Bool {
+        // The page's own task is its title, never a block of the list.
+        guard rows.indices.contains(index), !(isPage && index == 0) else { return false }
+        return BlockPick.ids.contains(rows[index].taskId)
+            || picksText && paragraphIsSelected(index + firstRowParagraph)
+    }
 
     var caretRow: Int? {
         let index = paragraphIndex(atOffset: selectedRange().location) - firstRowParagraph
@@ -455,13 +462,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     func deletePicked() {
         flushPendingRename()
-        let roots = pickedRoots
-        guard let top = roots.first, let first = rows.firstIndex(where: { $0.id == top.id }) else { return }
+        let first = pickedRoots.first.flatMap { top in rows.firstIndex { $0.id == top.id } }
+        let editors = BlockPick.ids.isEmpty ? [self] : peers?() ?? [self]
         // The deepest first: a task alone would leave its subtasks behind.
-        let ids = roots.flatMap { root -> [String] in
-            guard let start = rows.firstIndex(where: { $0.id == root.id }) else { return [] }
-            return rows[start..<subtreeEnd(start)].reversed().map(\.id)
+        let ids = editors.flatMap { editor in
+            editor.pickedRoots.flatMap { root -> [String] in
+                guard let start = editor.rows.firstIndex(where: { $0.id == root.id }) else { return [] }
+                return editor.rows[start..<editor.subtreeEnd(start)].reversed().map(\.id)
+            }
         }
+        guard !ids.isEmpty else { return }
         setSelectedRange(NSRange(location: selectedRange().location, length: 0))
         do {
             try store.dispatch([.delete(ids: ids)])
@@ -470,17 +480,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             store.reloadAll()
         }
         apply(rows: fetchRows())
-        if let range = titleRange(max(first - 1, 0)) { setCaret(NSMaxRange(range)) }
+        clearPick()
+        if let first, let range = titleRange(max(first - 1, 0)) { setCaret(NSMaxRange(range)) }
     }
 
     override func copy(_ sender: Any?) {
-        guard !isPage, picksRows else { return super.copy(sender) }
+        guard picksRows else { return super.copy(sender) }
         flushPendingRename()
         copyPicked(cut: false)
     }
 
     override func cut(_ sender: Any?) {
-        guard !isPage, picksRows else { return super.cut(sender) }
+        guard picksRows else { return super.cut(sender) }
         flushPendingRename()
         copyPicked(cut: true)
     }
@@ -723,6 +734,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// A task was pulled by its checkbox or pictures: the board takes over.
     var onDragTask: ((String, NSEvent) -> Void)?
+    /// The board's editors, this one among them.
+    var peers: (() -> [ColumnTextView])?
 
     /// A top-level task with its subtasks, as one piece of the column.
     struct Block {
@@ -1702,7 +1715,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let character = event.charactersIgnoringModifiers?.lowercased()
 
         // By the key's place, so it works in any layout.
-        if !isPage, key == 2, flags.intersection([.command, .shift, .option, .control]) == .command {
+        if key == 2, flags.intersection([.command, .shift, .option, .control]) == .command {
             duplicatePicked()
             return
         }
@@ -1713,7 +1726,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // ⌘ with an arrow throws the task around the board (owner
         // 2026-12-12): up and down in its column, left and right between
         // columns.
-        if !isPage, flags.contains(.command), flags.isDisjoint(with: [.shift, .option, .control]),
+        if !isPage || picksRows, flags.contains(.command), flags.isDisjoint(with: [.shift, .option, .control]),
            (123...126).contains(key)
         {
             if picksRows {
@@ -1729,11 +1742,15 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
             return
         }
-        if !isPage, blockKey(event) { return }
+        if blockKey(event) { return }
         if key == 48 {
+            // Indenting a scattered pick has no one meaning.
+            if !BlockPick.ids.isEmpty { return NSSound.beep() }
             keepingPicked { performIndent(outdent: flags.contains(.shift)) }
             return
         }
+        // Typing goes back to the text.
+        if !flags.contains(.command) { clearPick() }
         super.keyDown(with: event)
     }
 
@@ -1973,7 +1990,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// ⌘V with an image (or image files) on the pasteboard adds it to the
     /// task under the caret; anything else pastes as text.
     override func paste(_ sender: Any?) {
-        if !isPage, !hasMarkedText(), BlockClipboard.isCurrent {
+        if !hasMarkedText(), BlockClipboard.isCurrent, !(isPage && (picksRows ? pickedRoots.isEmpty : caretRow == 0)) {
             flushPendingRename()
             let row = (picksRows ? pickedRoots.last : nil) ?? caretRow.map { rows[$0] }
             do {
@@ -2179,6 +2196,21 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        // ⌥ picks tasks one by one; ⌥ and pull carries a copy.
+        if event.modifierFlags.contains(.option), let index = row(at: point) {
+            if !isPage, startsDrag(event) {
+                onDragTask?(rows[index].taskId, event)
+            } else {
+                togglePick(index)
+            }
+            return
+        }
+        // Any other press off the plates drops that pick.
+        if !BlockPick.ids.isEmpty, checkboxRow(at: point) == nil,
+           !selectionPlates().contains(where: { $0.contains(point) })
+        {
+            clearPick()
+        }
         if let row = checkboxRow(at: point) {
             if !isPage, let index = rows.firstIndex(where: { $0.id == row.id }), startsDrag(event) {
                 onDragTask?(rows[index].taskId, event)
@@ -2212,7 +2244,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
 
         // Picked tasks are pulled by their plates.
-        if !isPage, event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .command]),
+        if !isPage, event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .command, .option]),
            picksRows, selectionPlates().contains(where: { $0.contains(point) }),
            let index = row(at: point)
         {
@@ -2220,6 +2252,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 onDragTask?(rows[index].taskId, event)
             } else {
                 window?.makeFirstResponder(self)
+                clearPick()
                 setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
             }
             return
@@ -2806,7 +2839,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// A selection across tasks picks whole tasks: one soft continuous plate
     /// a row, accent in the key window and grey otherwise, instead of
     /// TextKit's ragged bands (owner 2026-12-13).
-    var picksRows: Bool {
+    var picksRows: Bool { picksText || picksOneByOne }
+
+    private var picksText: Bool {
         let selection = selectedRange()
         let text = string as NSString
         guard selection.length > 0, NSMaxRange(selection) <= text.length else { return false }
@@ -2816,7 +2851,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private var plateFill: NSColor {
-        window?.isKeyWindow == true && window?.firstResponder === self
+        let here = window?.firstResponder === self
+            || !BlockPick.ids.isEmpty && window?.firstResponder is ColumnTextView
+        return window?.isKeyWindow == true && here
             ? Palette.accent.withAlphaComponent(0.22)
             : .labelColor.withAlphaComponent(0.07)
     }
@@ -2827,7 +2864,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return [] }
         return rows.indices.compactMap { index in
             let paragraph = index + firstRowParagraph
-            guard paragraphIsSelected(paragraph), paragraph < paragraphStarts.count,
+            guard isPicked(index), paragraph < paragraphStarts.count,
                   let location = content.location(
                       content.documentRange.location, offsetBy: paragraphStarts[paragraph]
                   ),

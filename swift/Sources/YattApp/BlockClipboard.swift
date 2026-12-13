@@ -36,6 +36,12 @@ enum BlockClipboard {
     static func put(
         _ taskIds: [String], moving: Bool, after row: TaskRow?, in column: ColumnId, store: BoardStore
     ) throws {
+        try store.dispatch(commands(taskIds, moving: moving, after: row, in: column, store: store))
+    }
+
+    static func commands(
+        _ taskIds: [String], moving: Bool, after row: TaskRow?, in column: ColumnId, store: BoardStore
+    ) -> [Command] {
         let rows = store.snapshot(column)
         var before: String?
         var parent: String?
@@ -46,12 +52,11 @@ enum BlockClipboard {
             if next < rows.count, rows[next].depth == rows[at].depth { before = rows[next].id }
         }
         let all = ColumnId.all.flatMap { store.snapshot($0) }
-        let commands = taskIds.compactMap { taskId -> Command? in
+        return taskIds.compactMap { taskId -> Command? in
             guard let task = all.first(where: { $0.taskId == taskId }) else { return nil }
             return moving
                 ? .place(id: task.id, to: column, parent: parent, before: before)
                 : .duplicate(id: task.id, to: column, parent: parent, before: before)
         }
-        try store.dispatch(commands)
     }
 }

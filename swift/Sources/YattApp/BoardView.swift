@@ -416,7 +416,7 @@ final class BoardView: NSView {
 
 /// Flipped container inside the horizontal scroll view: lays out the four
 /// columns and draws the column dividers.
-private final class ColumnsContainerView: NSView {
+final class ColumnsContainerView: NSView {
     private let store: BoardStore
     private var columnViews: [ColumnView] = []
     let spaceId: String
@@ -460,6 +460,7 @@ private final class ColumnsContainerView: NSView {
                 )
             }
             view.onSweep = { [weak self] in self?.sweepDone(column) }
+            view.editor.peers = { [weak self] in self?.columnViews.map(\.editor) ?? [] }
             view.editor.onDragTask = { [weak self] taskId, event in
                 self?.dragTask(taskId, from: column, event: event)
             }
@@ -509,6 +510,14 @@ private final class ColumnsContainerView: NSView {
     override func mouseExited(with event: NSEvent) {
         Glide.alpha(addColumn, to: 0)
         columnViews.last?.plusShown = false
+    }
+
+    /// «Задача → Убрать готовое»: the column being typed in.
+    @objc func sweepDoneTasks(_ sender: Any?) {
+        guard let editor = window?.firstResponder as? ColumnTextView,
+              let view = columnViews.first(where: { $0.editor === editor })
+        else { return NSSound.beep() }
+        sweepDone(view.column)
     }
 
     /// Everything finished in `column` goes to the end of «Готово», one undo.

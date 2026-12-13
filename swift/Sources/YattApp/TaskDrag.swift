@@ -110,12 +110,13 @@ final class TaskDrag {
     func run(taskId: String, from column: ColumnId, event: NSEvent) {
         guard let window = editors.first?.1.window, let root = window.contentView else { return }
         if let editor = editors.first(where: { $0.0 == column })?.1 {
-            let roots = editor.pickedRoots
+            let roots = editor.allRoots
             if roots.count > 1, roots.contains(where: { $0.taskId == taskId }) {
                 picked = Set(roots.map(\.taskId))
             }
             // No plates in the pictures.
             editor.setSelectedRange(NSRange(location: editor.selectedRange().location, length: 0))
+            editor.clearPick()
         }
         window.makeFirstResponder(nil)
         source = column
@@ -167,6 +168,8 @@ final class TaskDrag {
             return image
         }
         copying = event.modifierFlags.contains(.option)
+        // Picked in other columns: they join the stack after these.
+        var others: [(rowId: String, taskId: String, extra: (NSImage, NSRect, Int)?)] = []
         for (laneColumn, editor) in editors {
             editor.rendersAll = true
             defer {
@@ -213,6 +216,18 @@ final class TaskDrag {
                     if let image = picture(whole, of: editor) {
                         extras.append((image, editor.convert(whole, to: root), rows[next].lastDepth))
                     }
+                    if copying { next = last } else { rows.removeSubrange(next..<last) }
+                }
+            } else if laneColumn != column, !picked.isEmpty {
+                var next = 0
+                while next < rows.count {
+                    guard picked.contains(rows[next].taskId) else { next += 1; continue }
+                    var last = next + 1
+                    while last < rows.count, rows[last].lastDepth > rows[next].lastDepth { last += 1 }
+                    let whole = rows[next..<last].reduce(rows[next].frame) { $0.union($1.frame) }
+                    others.append((rows[next].rowId, rows[next].taskId, picture(whole, of: editor).map {
+                        ($0, editor.convert(whole, to: root), rows[next].lastDepth)
+                    }))
                     if copying { next = last } else { rows.removeSubrange(next..<last) }
                 }
             }
@@ -262,6 +277,11 @@ final class TaskDrag {
             ))
         }
         guard let lifted else { return false }
+        for other in others {
+            carried.append(other.rowId)
+            moved.insert(other.taskId)
+            if let extra = other.extra { extras.append(extra) }
+        }
 
         // The card under the mouse.
         let inRoot = lifted.editor.convert(lifted.frame, to: root)
