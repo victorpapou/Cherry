@@ -73,9 +73,13 @@ final class DetailPaneView: NSView {
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
-        topFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+        // Eased all the way: no edge where it starts or ends (owner
+        // 2026-12-14: «плавно размажь»).
         let height = scrollView.bounds.height
-        topFade.locations = [0, NSNumber(value: Double(solid * 0.25 / height)), NSNumber(value: Double(solid / height)), 1]
+        let steps = (0...8).map { CGFloat($0) / 8 }
+        topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
+            + [NSColor.black.cgColor]
+        topFade.locations = steps.map { NSNumber(value: Double(solid * $0 / height)) } + [1]
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }
