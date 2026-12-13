@@ -2154,7 +2154,7 @@ public indirect enum Command: Equatable, Hashable {
     )
     case move(ids: [String], to: ColumnId, after: String?
     )
-    case place(ids: [String], to: ColumnId, before: String?
+    case place(ids: [String], to: ColumnId, before: String?, depth: UInt32 = UInt32(0)
     )
     case setAutoMoveDone(enabled: Bool
     )
@@ -2228,7 +2228,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case 13: return .move(ids: try FfiConverterSequenceString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), after: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 14: return .place(ids: try FfiConverterSequenceString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
+        case 14: return .place(ids: try FfiConverterSequenceString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf), depth: try FfiConverterUInt32.read(from: &buf)
         )
         
         case 15: return .setAutoMoveDone(enabled: try FfiConverterBool.read(from: &buf)
@@ -2337,11 +2337,12 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             FfiConverterOptionString.write(after, into: &buf)
             
         
-        case let .place(ids,to,before):
+        case let .place(ids,to,before,depth):
             writeInt(&buf, Int32(14))
             FfiConverterSequenceString.write(ids, into: &buf)
             FfiConverterTypeColumnId.write(to, into: &buf)
             FfiConverterOptionString.write(before, into: &buf)
+            FfiConverterUInt32.write(depth, into: &buf)
             
         
         case let .setAutoMoveDone(enabled):

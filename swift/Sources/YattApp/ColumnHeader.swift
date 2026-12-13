@@ -33,7 +33,7 @@ final class HeaderControl: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard fills, hovered else { return }
         NSColor.labelColor.withAlphaComponent(0.08).setFill()
-        NSBezierPath.smooth(bounds, radius: 6).fill()
+        NSBezierPath.smooth(bounds, radius: 5).fill()
     }
 
     override var mouseDownCanMoveWindow: Bool { false }

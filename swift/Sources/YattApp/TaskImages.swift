@@ -144,6 +144,8 @@ enum TaskImages {
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         if let image = thumbnail(path) {
+            Palette.imageBacking.setFill()
+            rect.fill()
             // `rect` already has the image's proportions.
             image.draw(
                 in: rect, from: NSRect(origin: .zero, size: image.size),

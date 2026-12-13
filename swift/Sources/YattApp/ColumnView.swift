@@ -121,12 +121,16 @@ final class ColumnView: NSView {
         titleControl.onHover = { [weak self] over in
             guard let self else { return }
             pencilShown = over
+            titleField.textColor = over ? .secondaryLabelColor : Palette.textSecondary
             if over {
                 Glide.alpha(pencil, to: 1, law: Motion.faster.eased)
             } else {
                 Glide.alpha(pencil, to: 0)
             }
             fadeTitle()
+        }
+        iconControl.onHover = { [weak self] over in
+            self?.iconView.contentTintColor = over ? .secondaryLabelColor : Palette.textSecondary
         }
         header.addSubview(iconControl)
         header.addSubview(titleControl)
@@ -577,6 +581,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let rowId: String
         /// In the editor's coordinates; neighbours touch.
         var frame: NSRect
+        /// Of its last row: how deep a task dropped under it may go.
+        var lastDepth = 0
     }
 
     /// The row on the drag card, drawn without its checkbox.
@@ -627,6 +633,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             } else {
                 result[result.count - 1].frame.size.height = bottom - result[result.count - 1].frame.minY
             }
+            result[result.count - 1].lastDepth = Int(row.depth)
         }
         return result
     }
@@ -2092,7 +2099,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
-        NSColor.tertiaryLabelColor.setStroke()
+        NSColor.quaternaryLabelColor.setStroke()
         let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
         rim.stroke()
@@ -2104,7 +2111,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return }
         let inked = NSImage(size: glyph.size, flipped: false) { area in
             glyph.draw(in: area)
-            NSColor.tertiaryLabelColor.set()
+            NSColor.quaternaryLabelColor.set()
             area.fill(using: .sourceIn)
             return true
         }

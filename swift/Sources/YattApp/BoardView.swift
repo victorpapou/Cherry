@@ -480,6 +480,9 @@ private final class ColumnsContainerView: NSView {
         addColumnGlyph.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
         addColumn.addSubview(addColumnGlyph)
         addColumn.fills = true
+        addColumn.onHover = { [weak self] over in
+            self?.addColumnGlyph.contentTintColor = over ? .secondaryLabelColor : Palette.textSecondary
+        }
         addColumn.toolTip = "Новая колонка"
         addColumn.onClick = { [weak self] in self?.askColumn() }
         // Shows only under the mouse, at the last column's header.

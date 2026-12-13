@@ -944,6 +944,8 @@ private final class PictureOverlay: NSView {
             }
             NSGraphicsContext.saveGraphicsState()
             TaskImages.continuous(rect, Layout.imageRadius).addClip()
+            Palette.imageBacking.setFill()
+            rect.fill()
             image.draw(
                 in: rect, from: NSRect(origin: .zero, size: image.size), operation: .sourceOver,
                 fraction: 1, respectFlipped: true, hints: nil

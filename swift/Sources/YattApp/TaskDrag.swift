@@ -56,6 +56,9 @@ final class TaskDrag {
     /// Mouse position inside the card, from its top-left corner.
     private var grab = CGPoint.zero
     private var target: (lane: Int, index: Int)?
+    /// Levels under the task above the gap, chosen by pulling sideways (as
+    /// layers nest in Figma).
+    private var depth = 0
     private var origin: (lane: Int, index: Int) = (0, 0)
     private var rowId = ""
     /// The space tabs: a task dropped on one moves to that space.
@@ -262,9 +265,10 @@ final class TaskDrag {
         let preview = lanes[lane].preview
         if let target, target.lane == lane {
             let top = lanes[lane].blocks.prefix(target.index).reduce(0) { $0 + $1.block.frame.height }
+            let indent = CGFloat(depth) * Layout.nestingStep
             let frame = NSRect(
-                x: Self.inset.width - 1, y: top + Self.inset.height,
-                width: lanes[lane].stage.frame.width + 2 - 2 * Self.inset.width,
+                x: Self.inset.width - 1 + indent, y: top + Self.inset.height,
+                width: lanes[lane].stage.frame.width + 2 - 2 * Self.inset.width - indent,
                 height: height - 2 * Self.inset.height
             )
             // It appears where it is; after that it slides.
@@ -298,6 +302,7 @@ final class TaskDrag {
         ))
 
         var next: (lane: Int, index: Int)?
+        var deep = 0
         tab = tabs?.tab(at: mouse)
         tabs?.highlight(tab?.id)
         for (index, lane) in lanes.enumerated() {
@@ -315,8 +320,13 @@ final class TaskDrag {
                 slot += 1
             }
             next = (index, slot)
+            // A level starts halfway to its indent.
+            let pulled = lane.stage.convert(mouse, from: nil).x + 1 - grab.x
+            let most = slot > 0 ? lane.blocks[slot - 1].block.lastDepth + 1 : 0
+            deep = min(max(Int(floor(pulled / Layout.nestingStep + 0.5)), 0), most)
         }
-        guard next?.lane != target?.lane || next?.index != target?.index else { return }
+        guard next?.lane != target?.lane || next?.index != target?.index || deep != depth else { return }
+        depth = deep
         let touched = Set([target?.lane, next?.lane].compactMap { $0 })
         target = next
         touched.forEach { arrange($0, animated: true) }
@@ -347,6 +357,7 @@ final class TaskDrag {
         }
         let place = target ?? origin
         if target == nil {
+            depth = 0
             target = origin
             arrange(origin.lane, animated: true)
         }
@@ -354,15 +365,16 @@ final class TaskDrag {
         let top = lane.blocks.prefix(place.index).reduce(0) { $0 + $1.block.frame.height }
         let landing = lane.stage.convert(
             NSRect(
-                x: Self.inset.width - 1, y: top + Self.inset.height,
+                x: Self.inset.width - 1 + CGFloat(depth) * Layout.nestingStep, y: top + Self.inset.height,
                 width: card.frame.width, height: card.frame.height
             ), to: root
         )
-        let move = place == origin
+        let move = place == origin && depth == 0
             ? nil
             : Command.place(
                 ids: [rowId], to: lane.column,
-                before: place.index < lane.blocks.count ? lane.blocks[place.index].block.rowId : nil
+                before: place.index < lane.blocks.count ? lane.blocks[place.index].block.rowId : nil,
+                depth: UInt32(depth)
             )
         Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
         Glide.alpha(handle, to: 0, law: Motion.faster.eased)

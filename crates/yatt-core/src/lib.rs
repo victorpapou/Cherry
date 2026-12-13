@@ -213,6 +213,9 @@ pub enum Command {
         ids: Vec<String>,
         to: ColumnId,
         before: Option<String>,
+        /// Levels to nest it under the task it lands after, as far as that
+        /// one reaches. The move and the nesting are one undo step.
+        depth: u32,
     },
     SetAutoMoveDone {
         enabled: bool,
@@ -303,6 +306,8 @@ struct MoveRecord {
     restored_ids: Option<Vec<String>>,
     /// Whether the tasks currently sit in `to`.
     in_target: bool,
+    /// Levels the tasks were nested in `to`; applied again on redo.
+    depth: u32,
 }
 
 /// One block of a task page, for the editor.
@@ -909,18 +914,38 @@ impl Board {
                 if before.as_ref().is_some_and(|b| ids.contains(b)) {
                     return Ok(command_id);
                 }
+                let depth = match &command {
+                    Command::Place { depth, .. } => *depth,
+                    _ => 0,
+                };
                 let moved_columns = if from == *to {
-                    Self::move_within(&mut self.docs, from, ids, before.as_deref())?;
+                    let doc = self.docs.get_mut(from);
+                    doc.stop_capturing();
+                    doc.begin_history_group();
+                    let moved = Self::move_within(&mut self.docs, from, ids, before.as_deref());
+                    let doc = self.docs.get_mut(from);
+                    if moved.is_ok() {
+                        nest(doc, ids, depth);
+                    }
+                    doc.end_history_group();
+                    moved?;
                     vec![from]
                 } else {
-                    Self::move_across(
+                    let columns = Self::move_across(
                         &mut self.docs,
                         &mut self.pending_op,
                         from,
                         *to,
                         ids,
                         before.as_deref(),
-                    )?
+                    )?;
+                    if let Some(Op::Move(record)) = &mut self.pending_op {
+                        record.depth = depth;
+                        let doc = self.docs.get_mut(*to);
+                        nest(doc, &record.live_ids, depth);
+                        doc.stop_capturing();
+                    }
+                    columns
                 };
                 // `move_within` produced a doc-level change; `move_across`
                 // produced a manual record. Rebuild the op for the log.
@@ -1851,7 +1876,6 @@ impl Board {
         before: Option<&str>,
     ) -> Result<(), CoreError> {
         let doc = docs.get_mut(column);
-        doc.stop_capturing();
         let list = ensure_root_list(doc)?;
         check_sibling(doc, &list, before)?;
         doc.move_sections(ids, Some(&list), before)
@@ -1970,6 +1994,7 @@ impl Board {
             live_ids,
             restored_ids: None,
             in_target: true,
+            depth: 0,
         };
         *pending = Some(Op::Move(record));
         Ok(())
@@ -2029,6 +2054,7 @@ impl Board {
         for spec in &record.redo_specs {
             live.push(insert_tolerant(dst, &list, record.anchor_dst.as_deref(), spec)?);
         }
+        nest(dst, &live, record.depth);
         dst.end_history_group();
         dst.stop_capturing();
         record.live_ids = live;
@@ -2058,6 +2084,18 @@ fn two_docs(docs: &mut Docs, a: ColumnId, b: ColumnId) -> (&mut Document, &mut D
         (first, second)
     } else {
         (second, first)
+    }
+}
+
+/// Indents each section up to `depth` levels, stopping where there is
+/// nothing left to nest under.
+fn nest(document: &mut Document, ids: &[String], depth: u32) {
+    for id in ids {
+        for _ in 0..depth {
+            if document.indent_section(id).is_err() {
+                break;
+            }
+        }
     }
 }
 
@@ -2988,14 +3026,14 @@ mod tests {
         let rows = board.snapshot(ColumnId::Backlog);
         let (a, b) = (rows[0].id.clone(), rows[1].id.clone());
         board
-            .dispatch(Command::Place { ids: vec![b.clone()], to: ColumnId::Backlog, before: Some(a) })
+            .dispatch(Command::Place { ids: vec![b.clone()], to: ColumnId::Backlog, before: Some(a), depth: 0 })
             .unwrap();
         assert_eq!(titles(&board, ColumnId::Backlog), ["b", "a"]);
         board.dispatch(Command::Undo).unwrap();
         assert_eq!(titles(&board, ColumnId::Backlog), ["a", "b"]);
         let b = board.snapshot(ColumnId::Backlog)[1].id.clone();
         board
-            .dispatch(Command::Place { ids: vec![b], to: ColumnId::Review, before: None })
+            .dispatch(Command::Place { ids: vec![b], to: ColumnId::Review, before: None, depth: 0 })
             .unwrap();
         assert_eq!(titles(&board, ColumnId::Review), ["b"]);
         assert_eq!(titles(&board, ColumnId::Backlog), ["a"]);
@@ -4196,4 +4234,52 @@ mod tests {
         assert_eq!(Board::open(&dir).unwrap().snapshot(shipped).len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
+
+    /// A drop with a depth nests under the task above, within a column and
+    /// across, as one undo step.
+    #[test]
+    fn place_with_depth_nests_and_undoes_at_once() {
+        let (mut board, _dir) = temp_board();
+        create(&mut board, ColumnId::Backlog, "a");
+        create(&mut board, ColumnId::Backlog, "b");
+        create(&mut board, ColumnId::InProgress, "c");
+        let shape = |board: &Board, column| {
+            board
+                .snapshot(column)
+                .iter()
+                .map(|row| format!("{}:{}", row.title, row.depth))
+                .collect::<Vec<_>>()
+        };
+        let id = |board: &Board, column, title: &str| {
+            board.snapshot(column).into_iter().find(|row| row.title == title).unwrap().id
+        };
+        let before = shape(&board, ColumnId::Backlog);
+        let (first, second) = (board.snapshot(ColumnId::Backlog)[0].clone(), board.snapshot(ColumnId::Backlog)[1].clone());
+
+        // Where it stands, one level in.
+        board
+            .dispatch(Command::Place { ids: vec![second.id], to: ColumnId::Backlog, before: None, depth: 3 })
+            .unwrap();
+        assert_eq!(shape(&board, ColumnId::Backlog), [format!("{}:0", first.title), format!("{}:1", second.title)]);
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(shape(&board, ColumnId::Backlog), before);
+
+        // From another column, two levels in: under the last subtask.
+        let b = id(&board, ColumnId::Backlog, &second.title);
+        board
+            .dispatch(Command::Place { ids: vec![b], to: ColumnId::Backlog, before: None, depth: 1 })
+            .unwrap();
+        let c = id(&board, ColumnId::InProgress, "c");
+        board
+            .dispatch(Command::Place { ids: vec![c], to: ColumnId::Backlog, before: None, depth: 2 })
+            .unwrap();
+        let nested = [format!("{}:0", first.title), format!("{}:1", second.title), "c:2".to_string()];
+        assert_eq!(shape(&board, ColumnId::Backlog), nested);
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(shape(&board, ColumnId::InProgress), ["c:0"]);
+        assert_eq!(shape(&board, ColumnId::Backlog).len(), 2);
+        board.dispatch(Command::Redo).unwrap();
+        assert_eq!(shape(&board, ColumnId::Backlog), nested);
+    }
 }
+

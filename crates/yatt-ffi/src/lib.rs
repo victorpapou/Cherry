@@ -193,6 +193,8 @@ pub enum Command {
         ids: Vec<String>,
         to: ColumnId,
         before: Option<String>,
+        #[uniffi(default = 0)]
+        depth: u32,
     },
     SetAutoMoveDone {
         enabled: bool,
@@ -616,10 +618,11 @@ fn to_core_command(cmd: Command) -> CoreCommand {
             to: to_core_column(to),
             after,
         },
-        Command::Place { ids, to, before } => CoreCommand::Place {
+        Command::Place { ids, to, before, depth } => CoreCommand::Place {
             ids,
             to: to_core_column(to),
             before,
+            depth,
         },
         Command::SetAutoMoveDone { enabled } => CoreCommand::SetAutoMoveDone { enabled },
         Command::SetWorkingColumn { column } => CoreCommand::SetWorkingColumn {

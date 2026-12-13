@@ -20,6 +20,12 @@ public enum Palette {
     }
     /// The light rim inside the image edge: the space plate's rim at its mean,
     /// (27 + 11 + 8) / 3 % of white (owner 2026-12-13).
+    /// Behind a picture with see-through parts (owner 2026-12-13).
+    public static let imageBacking = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 0.23, alpha: 1)
+            : NSColor(white: 0.93, alpha: 1)
+    }
     public static let imageRim = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.15)
     public static let textTitle = NSColor.labelColor
     public static let textSecondary = NSColor.tertiaryLabelColor
