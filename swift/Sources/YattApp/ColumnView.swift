@@ -2478,30 +2478,48 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let level = Int(rows[index].depth)
         let next = rows[(index + 1)...].first { Int($0.depth) <= level }
         let last = next.map { Int($0.depth) < level } ?? true
-        guard let path = treePath(depth: depth, startY: startY, centerY: centerY, originX: origin.x, last: last)
-        else { return }
+        let shown = branch(into: index, start: startY)
+        guard shown.length > 0, let path = treePath(
+            depth: depth, startY: shown.start, centerY: centerY, originX: origin.x, last: last
+        ) else { return }
 
         var lineColor = Palette.treeLine
         effectiveAppearance.performAsCurrentDrawingAppearance {
             lineColor = Palette.opaqueTreeLine()
         }
-        let shown = branch(into: index)
-        guard shown.alpha > 0, shown.length > 0 else { return }
-        context.saveGState()
-        context.setAlpha(shown.alpha)
-        context.setStrokeColor(lineColor.cgColor)
-        context.setLineWidth(Layout.treeLineWidth)
-        context.setLineCap(.round)
-        context.addPath(
-            shown.length < 1 && TreeStyle.current != .dots
-                ? Path(path).trimmedPath(from: 0, to: shown.length).cgPath : path
-        )
-        if TreeStyle.current == .dots {
-            context.setFillColor(lineColor.cgColor)
-            context.fillPath()
-        } else {
-            context.strokePath()
+        let line = shown.length < 1 && TreeStyle.current != .dots
+            ? Path(path).trimmedPath(from: 0, to: shown.length).cgPath : path
+        func paint() {
+            context.setStrokeColor(lineColor.cgColor)
+            context.setLineWidth(Layout.treeLineWidth)
+            context.setLineCap(.round)
+            context.addPath(line)
+            if TreeStyle.current == .dots {
+                context.setFillColor(lineColor.cgColor)
+                context.fillPath()
+            } else {
+                context.strokePath()
+            }
         }
+        guard shown.inside < 1, let plate = rowArea(index) else {
+            context.saveGState()
+            paint()
+            context.restoreGState()
+            return
+        }
+        let shape = TaskImages.continuous(plate, Layout.cardRadius).cgPath
+        // Outside the plate as ever; the part under it fades.
+        context.saveGState()
+        context.addRect(bounds)
+        context.addPath(shape)
+        context.clip(using: .evenOdd)
+        paint()
+        context.restoreGState()
+        context.saveGState()
+        context.addPath(shape)
+        context.clip()
+        context.setAlpha(max(shown.inside, 0))
+        paint()
         context.restoreGState()
     }
 

@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// A branch is drawn only between tasks at rest (owner 2026-12-13): it fades
-/// with the plate that comes over either end, and after a move it is drawn
-/// anew along its path.
+/// A branch goes under a plate (owner 2026-12-13): it starts below the
+/// parent's and stops at the child's, moving with the plate's fade, and after
+/// a move it is drawn anew along its path.
 extension ColumnTextView {
     private var litTasks: Set<String> {
         var lit: Set<String> = []
@@ -43,14 +43,18 @@ extension ColumnTextView {
         redrawDecorations()
     }
 
-    /// How much of the branch into row `index` shows: its alpha and its length.
-    func branch(into index: Int) -> (alpha: CGFloat, length: CGFloat) {
-        guard rows.indices.contains(index) else { return (1, 1) }
+    /// The branch into row `index` under its plates: `start` moved below the
+    /// parent's, how much of it shows inside its own, how far it has run.
+    func branch(into index: Int, start: CGFloat) -> (start: CGFloat, inside: CGFloat, length: CGFloat) {
+        guard rows.indices.contains(index) else { return (start, 1, 1) }
         var parent = index - 1
         while parent >= 0, rows[parent].depth >= rows[index].depth { parent -= 1 }
+        var top = start
+        if parent >= 0, let hidden = hiddenBranches[rows[parent].taskId], let plate = rowArea(parent) {
+            top += max(plate.maxY - start, 0) * hidden
+        }
         let ends = [rows[index].taskId, parent >= 0 ? rows[parent].taskId : ""]
-        let hidden = ends.map { hiddenBranches[$0] ?? 0 }.max() ?? 0
         let drawn = ends.map { drawnBranches[$0] ?? 1 }.min() ?? 1
-        return (1 - hidden, drawn)
+        return (top, 1 - (hiddenBranches[rows[index].taskId] ?? 0), drawn)
     }
 }
