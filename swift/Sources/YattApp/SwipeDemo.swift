@@ -108,7 +108,7 @@ final class SwipeDemoView: NSView {
     }
 
     private func place(part: CGFloat, appear: CGFloat) {
-        let size = SwipeSign.size, inset = 8 + 8 * min(part / 0.3, 1)
+        let size = SwipeSign.size, inset: CGFloat = 16
         sign.frame = NSRect(
             x: forward ? bounds.maxX - size - inset : inset, y: bounds.midY - size / 2, width: size, height: size
         )

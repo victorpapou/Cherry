@@ -94,7 +94,7 @@ final class SwipeScrollView: NSScrollView {
         // the edge, it showed through the pane's glass.
         let size = SwipeSign.size
         let appear = min(part / 0.3, 1)
-        let inset = 8 + 8 * appear
+        let inset: CGFloat = 16
         sign.frame = NSRect(
             x: over > 0 ? frame.minX + inset : frame.maxX - inset - size,
             y: frame.midY - size / 2, width: size, height: size
@@ -199,7 +199,7 @@ final class SwipeSign: NSView {
         face.needsDisplay = true
     }
 
-    /// Armed: the disc pops lightly and then the icon hops.
+    /// Armed: the disc pops lightly, and the icon with it.
     func pop() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         // Up from where it is, then down on a spring: no jump to the top.
@@ -211,8 +211,10 @@ final class SwipeSign: NSView {
             guard let self else { return }
             Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
-            self?.icon.addSymbolEffect(.bounce.up.byLayer, options: .nonRepeating)
+        // The icon swells and comes back where it is: nothing moves up.
+        icon.addSymbolEffect(.scale.up.byLayer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            self?.icon.removeSymbolEffect(ofType: .scale)
         }
     }
 
