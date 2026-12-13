@@ -2480,7 +2480,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let last = next.map { Int($0.depth) < level } ?? true
         let shown = branch(into: index, start: startY)
         guard shown.length > 0, let path = treePath(
-            depth: depth, startY: shown.start, centerY: centerY, originX: origin.x, last: last
+            depth: depth, startY: TreeStyle.current == .dots ? startY : shown.start, centerY: centerY, originX: origin.x, last: last
         ) else { return }
 
         var lineColor = Palette.treeLine
@@ -2491,14 +2491,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // lit task runs back the way a moved branch runs out. Dots only fade.
         let box = path.boundingBoxOfPath
         let dots = TreeStyle.current == .dots
-        let way = box.width > 1 ? max(box.height - 6, 0) / (box.height + box.width) : 1
+        // A bare corner is all turn, so all of it goes.
+        let way = TreeStyle.current == .elbows ? 0
+            : box.width > 1 ? max(box.height - 6, 0) / (box.height + box.width) : 1
         let length = shown.length * (way + (1 - way) * max(min(shown.inside, 1), 0))
         context.saveGState()
         context.setStrokeColor(lineColor.cgColor)
         context.setLineWidth(Layout.treeLineWidth)
         context.setLineCap(.round)
         if dots {
-            context.setAlpha(max(shown.inside, 0))
+            context.setAlpha(max(min(shown.inside, shown.length), 0))
             context.addPath(path)
             context.setFillColor(lineColor.cgColor)
             context.fillPath()

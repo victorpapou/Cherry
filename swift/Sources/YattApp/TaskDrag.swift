@@ -78,6 +78,7 @@ final class TaskDrag {
     private var picked: Set<String> = []
     /// The tasks in hand, to draw their branches once they have landed.
     private var moved: Set<String> = []
+    private var adopted: Set<String> = []
 
     /// The rest of a carried stack: a sheet each, under the card, trailing
     /// it on a spring of its own.
@@ -712,6 +713,8 @@ final class TaskDrag {
             for row in rows[place.index...].prefix(while: { $0.lastDepth > depth }) where row.lastDepth <= shallowest {
                 shallowest = row.lastDepth
                 moves.append(.place(id: row.rowId, to: lane.column, parent: rowId, before: nil))
+                // Taken in by the task in hand: its branch is new as well.
+                if let id = lane.editor.rows.first(where: { $0.id == row.rowId })?.taskId { adopted.insert(id) }
             }
         }
         Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
@@ -799,6 +802,7 @@ final class TaskDrag {
         }
         lanes = []
         editors.forEach { $0.1.connect(moved) }
+        editors.forEach { $0.1.connect(adopted) }
         views.forEach { $0.removeFromSuperview() }
     }
 }

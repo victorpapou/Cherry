@@ -30,7 +30,16 @@ extension ColumnTextView {
     /// The branches of tasks that have just landed run out from their parents.
     func connect(_ taskIds: Set<String>) {
         guard !isPage, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        for id in taskIds where rows.contains(where: { $0.taskId == id }) {
+        // Only what got a new parent: branches inside a carried task came
+        // with it and stay drawn.
+        var above: [String] = []
+        var roots: [String] = []
+        for row in rows {
+            above.removeLast(max(above.count - Int(row.depth), 0))
+            if taskIds.contains(row.taskId), !above.contains(where: taskIds.contains) { roots.append(row.taskId) }
+            above.append(row.taskId)
+        }
+        for id in roots {
             drawnBranches[id] = 0
             Glide.value(self, "draw-\(id)", from: 0, to: 1, law: Motion.normal.eased, apply: { [weak self] value in
                 self?.drawnBranches[id] = min(max(value, 0), 1)
@@ -53,8 +62,6 @@ extension ColumnTextView {
         if parent >= 0, let hidden = hiddenBranches[rows[parent].taskId], let plate = rowArea(parent) {
             top += max(plate.maxY + 6 - start, 0) * hidden
         }
-        let ends = [rows[index].taskId, parent >= 0 ? rows[parent].taskId : ""]
-        let drawn = ends.map { drawnBranches[$0] ?? 1 }.min() ?? 1
-        return (top, 1 - (hiddenBranches[rows[index].taskId] ?? 0), drawn)
+        return (top, 1 - (hiddenBranches[rows[index].taskId] ?? 0), drawnBranches[rows[index].taskId] ?? 1)
     }
 }
