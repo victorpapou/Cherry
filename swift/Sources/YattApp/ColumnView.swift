@@ -2317,11 +2317,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         case .lines:
             path.addLine(to: CGPoint(x: parentX, y: centerY))
         case .corner where last, .elbows:
-            path.addLine(to: CGPoint(x: parentX, y: centerY - radius))
-            path.addArc(
-                tangent1End: CGPoint(x: parentX, y: centerY),
-                tangent2End: CGPoint(x: endX, y: centerY),
-                radius: radius
+            // A continuous corner: it starts earlier than an arc of the same
+            // radius and eases into the turn.
+            let reach = min(radius * 1.6, centerY - startY, abs(endX - parentX))
+            path.addLine(to: CGPoint(x: parentX, y: centerY - reach))
+            path.addCurve(
+                to: CGPoint(x: parentX + reach, y: centerY),
+                control1: CGPoint(x: parentX, y: centerY - reach * 0.33),
+                control2: CGPoint(x: parentX + reach * 0.33, y: centerY)
             )
             path.addLine(to: CGPoint(x: endX, y: centerY))
         case .corner:

@@ -61,12 +61,12 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 76, height: 87)
+    static let size = NSSize(width: 90, height: 87)
     /// The picture is drawn half as large again and shrunk, so its 1.5 pt
     /// lines land on the screen as 1 pt (owner 2026-12-13).
     private static let shrink: CGFloat = 1 / 1.5
     /// The plate's corner (owner 2026-12-13).
-    static let radius: CGFloat = 8
+    static let radius: CGFloat = 12
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -130,9 +130,11 @@ final class TreeTile: NSButton {
         context.saveGState()
         defer { context.restoreGState() }
         let inset: CGFloat = 17
+        // More room on the left than on top (owner 2026-12-13).
+        let lead: CGFloat = 27
         context.translateBy(x: picture.minX, y: picture.minY)
         context.scaleBy(x: Self.shrink, y: Self.shrink)
-        context.translateBy(x: inset, y: inset)
+        context.translateBy(x: lead, y: inset)
         // Every word runs on to the plate's edge.
         let right = picture.width / Self.shrink / k
         context.scaleBy(x: k, y: k)
@@ -179,8 +181,8 @@ final class TreeTile: NSButton {
                 (ink.withAlphaComponent(0.052), 0.5), (ink.withAlphaComponent(0.033), 0.75),
                 (ink.withAlphaComponent(0.024), 1)
             )?.draw(
-                // `right` counts from the list's origin, `inset` in from the plate.
-                from: NSPoint(x: right - (inset + 58) / k, y: 0), to: NSPoint(x: right - (inset + 2) / k, y: 0),
+                // `right` counts from the list's origin, `lead` in from the plate.
+                from: NSPoint(x: right - (lead + 58) / k, y: 0), to: NSPoint(x: right - (lead + 2) / k, y: 0),
                 options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
             )
             NSGraphicsContext.restoreGraphicsState()
