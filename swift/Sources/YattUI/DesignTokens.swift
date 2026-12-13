@@ -12,7 +12,12 @@ public enum Palette {
     public static let dividerStrong = NSColor.separatorColor
     public static let textPrimary = NSColor.labelColor
     /// Sketch «Картинка»: the thin dark line just outside the image (#121212).
-    public static let imageHair = NSColor(srgbRed: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255, alpha: 1)
+    /// On white it is a faint line (owner 2026-12-13).
+    public static let imageHair = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255, alpha: 1)
+            : NSColor(white: 0, alpha: 0.1)
+    }
     /// The light rim inside the image edge: the space plate's rim at its mean,
     /// (27 + 11 + 8) / 3 % of white (owner 2026-12-13).
     public static let imageRim = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.15)

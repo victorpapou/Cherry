@@ -125,7 +125,14 @@ final class TaskDrag {
                     editor.liftedRow = block.rowId
                     editor.display()
                 }
-                defer { editor.liftedRow = nil }
+                // Drawn again with its box, or the editor kept showing the
+                // hole after a drop back in place.
+                defer {
+                    if editor.liftedRow != nil {
+                        editor.liftedRow = nil
+                        editor.needsDisplay = true
+                    }
+                }
                 guard let rep = editor.bitmapImageRepForCachingDisplay(in: block.frame) else { continue }
                 editor.cacheDisplay(in: block.frame, to: rep)
                 let image = NSImage(size: block.frame.size)

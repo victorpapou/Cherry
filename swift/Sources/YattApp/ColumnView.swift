@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import YattFFIBindings
 import YattUI
 
@@ -1149,6 +1150,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 return false
             }
             var bottom = last?.layoutFragmentFrame.maxY ?? 0
+            // The room kept after the last row for its pictures is not part
+            // of its frame: without it the note below ran under them.
+            if rows.count > 1, let row = rows.last {
+                bottom += TaskImages.blockHeight(row.images)
+            }
             // An empty last line has no fragment of its own; the previous
             // one already includes it as an extra line when the text ends in
             // a newline.
@@ -1912,6 +1918,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     // MARK: - Mouse
 
+    // MARK: - Quick Look
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = PicturePreview.shared
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let row = checkboxRow(at: point) {
@@ -1946,8 +1964,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             return
         }
 
-        if !isPage, let index = pictureRow(at: point), startsDrag(event) {
-            onDragTask?(rootTaskId(at: index), event)
+        // A picture drags its task; a plain click looks at it.
+        if let index = pictureRow(at: point) {
+            if startsDrag(event) {
+                if !isPage { onDragTask?(rootTaskId(at: index), event) }
+            } else {
+                window?.makeFirstResponder(self)
+                PicturePreview.shared.show(paths: rows[index].images)
+            }
             return
         }
 

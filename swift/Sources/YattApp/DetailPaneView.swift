@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import YattFFIBindings
 import YattUI
 
@@ -685,6 +686,18 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         pictureFrames().first { $0.2.contains(point) }.map { ($0.0, $0.1) }
     }
 
+    // MARK: - Quick Look
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = PicturePreview.shared
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         if toggleBox(at: convert(event.locationInWindow, from: nil)) { return }
         guard let window, let hit = picture(at: convert(event.locationInWindow, from: nil)) else {
@@ -699,6 +712,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
                 overlay.dropY = nil
                 if dragged {
                     movePicture(at: hit.location, to: dropIndex(at: convert(next.locationInWindow, from: nil)))
+                } else {
+                    PicturePreview.shared.show(paths: [hit.picture.path])
                 }
                 break
             }
@@ -842,11 +857,13 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
 /// dropped by TextKit on relayout: pictures blinked and vanished while typing.
 final class PictureAttachment: NSTextAttachment {
     let blockId: String
+    let path: String
     let picture: NSImage?
 
     @MainActor
     init(block: PageBlock) {
         blockId = block.id
+        path = block.path
         picture = TaskImages.thumbnail(block.path)
         super.init(data: nil, ofType: nil)
         image = NSImage(size: NSSize(width: 1, height: 1))

@@ -610,7 +610,7 @@ private final class TabFace: NSView {
 /// hanging from the top edge's middle (twice as wide as tall), and a 0.5 pt
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
-    private static let radius: CGFloat = 7
+    private static let radius: CGFloat = 5
     /// Swells a touch and settles, slow and a little springy, while a faint
     /// glint darts across it at the top of the swell (owner 2026-12-13).
     func toss() {
