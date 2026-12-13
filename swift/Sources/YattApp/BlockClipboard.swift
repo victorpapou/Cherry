@@ -28,6 +28,14 @@ enum BlockClipboard {
 
     /// Puts them after the block of `row`, at its level.
     static func paste(after row: TaskRow?, in column: ColumnId, store: BoardStore) throws {
+        try put(taskIds, moving: cutting, after: row, in: column, store: store)
+        if cutting { clear() }
+    }
+
+    /// Moves or copies the tasks `taskIds` below the block of `row`.
+    static func put(
+        _ taskIds: [String], moving: Bool, after row: TaskRow?, in column: ColumnId, store: BoardStore
+    ) throws {
         let rows = store.snapshot(column)
         var before: String?
         var parent: String?
@@ -38,7 +46,6 @@ enum BlockClipboard {
             if next < rows.count, rows[next].depth == rows[at].depth { before = rows[next].id }
         }
         let all = ColumnId.all.flatMap { store.snapshot($0) }
-        let moving = cutting
         let commands = taskIds.compactMap { taskId -> Command? in
             guard let task = all.first(where: { $0.taskId == taskId }) else { return nil }
             return moving
@@ -46,6 +53,5 @@ enum BlockClipboard {
                 : .duplicate(id: task.id, to: column, parent: parent, before: before)
         }
         try store.dispatch(commands)
-        if moving { clear() }
     }
 }

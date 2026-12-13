@@ -155,6 +155,20 @@ extension ColumnTextView {
         }
     }
 
+    /// ⌘D: copies of the picked tasks, or of the one with the caret, right
+    /// below them.
+    func duplicatePicked() {
+        flushPendingRename()
+        let roots = picksRows ? pickedRoots : caretRow.map { [rows[$0]] } ?? []
+        guard let last = roots.last else { return }
+        do {
+            try BlockClipboard.put(roots.map(\.taskId), moving: false, after: last, in: column, store: store)
+        } catch {
+            NSSound.beep()
+            store.reloadAll()
+        }
+    }
+
     func copyPicked(cut: Bool) {
         let roots = pickedRoots
         var lines: [String] = []

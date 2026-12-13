@@ -470,11 +470,7 @@ private final class ColumnsContainerView: NSView {
         }
         columnViews.forEach { $0.footer = Layout.columnFooterHeight }
         for (column, view) in zip(columns, columnViews) {
-            view.onTitle = { [weak self] in
-                guard let window = self?.window else { return }
-                self?.columnMenu.settings(column, in: window)
-            }
-            view.onIcon = { [weak self] anchor in self?.columnMenu.pickIcon(column, at: anchor) }
+            view.onTitle = { [weak self] anchor in self?.columnMenu.pickIcon(column, at: anchor) }
         }
         addColumnGlyph.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         addColumnGlyph.contentTintColor = Palette.textSecondary

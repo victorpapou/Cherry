@@ -78,6 +78,8 @@ final class TaskDrag {
     private var picked: Set<String> = []
     /// The tasks in hand, to draw their branches once they have landed.
     private var moved: Set<String> = []
+    /// ⌥ held as the drag began: the tasks stay and copies are carried.
+    private var copying = false
     private var adopted: Set<String> = []
 
     /// The rest of a carried stack: a sheet each, under the card, trailing
@@ -126,6 +128,7 @@ final class TaskDrag {
         var mouse = event.locationInWindow
         var cancelled = false
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic, .keyDown]) {
+            if copying, next.type == .leftMouseDragged { NSCursor.dragCopy.set() }
             if next.type == .leftMouseUp {
                 // Where it was let go counts, even with no move in between.
                 follow(next.locationInWindow, root: root)
@@ -163,6 +166,7 @@ final class TaskDrag {
             image.addRepresentation(rep)
             return image
         }
+        copying = event.modifierFlags.contains(.option)
         for (laneColumn, editor) in editors {
             editor.rendersAll = true
             defer {
@@ -195,10 +199,10 @@ final class TaskDrag {
                 if let image = picture(frame, of: editor) { lifted = (image, frame, editor) }
                 editor.liftedRow = nil
                 editor.needsDisplay = true
-                rows.removeSubrange(start..<end)
+                if !copying { rows.removeSubrange(start..<end) }
                 carried = [rowId]
                 moved = [taskId]
-                var next = start
+                var next = copying ? end : start
                 while next < rows.count {
                     guard picked.contains(rows[next].taskId) else { next += 1; continue }
                     var last = next + 1
@@ -209,7 +213,7 @@ final class TaskDrag {
                     if let image = picture(whole, of: editor) {
                         extras.append((image, editor.convert(whole, to: root), rows[next].lastDepth))
                     }
-                    rows.removeSubrange(next..<last)
+                    if copying { next = last } else { rows.removeSubrange(next..<last) }
                 }
             }
             // The card keeps its own inner connectors; the rows left behind
@@ -675,7 +679,7 @@ final class TaskDrag {
         }
         let place = target ?? origin
         let abandoned = target == nil
-        if abandoned, !sheets.isEmpty {
+        if abandoned, copying || !sheets.isEmpty {
             goHome(root: root)
             return
         }
@@ -705,10 +709,15 @@ final class TaskDrag {
         let parent = depth == 0 ? nil : rows[..<place.index].last { $0.lastDepth == depth - 1 }?.rowId
         let after = rows[place.index...].first { $0.lastDepth <= depth }
         var moves: [Command] = []
-        if !abandoned, carried.count > 1 || place != origin || depth != home {
+        if !abandoned, copying || carried.count > 1 || place != origin || depth != home {
+            let before = after?.lastDepth == depth ? after?.rowId : nil
             moves = carried.map {
-                .place(id: $0, to: lane.column, parent: parent, before: after?.lastDepth == depth ? after?.rowId : nil)
+                copying
+                    ? .duplicate(id: $0, to: lane.column, parent: parent, before: before)
+                    : .place(id: $0, to: lane.column, parent: parent, before: before)
             }
+        }
+        if !moves.isEmpty, !copying {
             var shallowest = Int.max
             for row in rows[place.index...].prefix(while: { $0.lastDepth > depth }) where row.lastDepth <= shallowest {
                 shallowest = row.lastDepth
@@ -779,7 +788,9 @@ final class TaskDrag {
             do {
                 // Each goes on top, so the last one first.
                 try self.store.dispatch(self.carried.reversed().map {
-                    .place(id: $0, to: column, parent: nil, before: nil)
+                    self.copying
+                        ? .duplicate(id: $0, to: column, parent: nil, before: nil)
+                        : .place(id: $0, to: column, parent: nil, before: nil)
                 })
             } catch {
                 NSSound.beep()

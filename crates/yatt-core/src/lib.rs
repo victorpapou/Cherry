@@ -1054,13 +1054,16 @@ impl Board {
             | Command::Outdent { .. }
             | Command::Duplicate { .. } => {
                 let doomed = self.doomed_pages(std::slice::from_ref(&command));
+                let mut made = Vec::new();
                 let columns = Self::run(
                     &mut self.docs,
                     &mut self.pending_op,
                     self.settings,
                     &command,
                     &mut open,
+                    &mut made,
                 )?;
+                self.copy_pages(&made)?;
                 Self::close_groups(&mut self.docs, &mut open, &columns);
                 let op = self
                     .pending_op
@@ -1071,6 +1074,18 @@ impl Board {
             }
         }
         Ok(command_id)
+    }
+
+    /// A copy takes the note and pictures of its original with it. Undo
+    /// leaves the page lying, so redo finds it.
+    fn copy_pages(&mut self, made: &[(String, String)]) -> Result<(), CoreError> {
+        for (from, to) in made {
+            let Some(state) = self.pages.get(from).map(Document::encode_state) else {
+                continue;
+            };
+            self.pages.edit(to).apply_update(&state).map_err(|e| storage(io::Error::other(e.to_string())))?;
+        }
+        Ok(())
     }
 
     /// Change the page of task `id` as one undo step.
@@ -1195,18 +1210,22 @@ impl Board {
             self.settings,
             commands,
             &mut Vec::new(),
+            &mut Vec::new(),
         )?;
 
         let doomed = self.doomed_pages(commands);
         // Commit pass: one history group over all sub-commands of the batch.
         let mut open = Vec::new();
+        let mut made = Vec::new();
         let columns = Self::run_batch(
             &mut self.docs,
             &mut self.pending_op,
             self.settings,
             commands,
             &mut open,
+            &mut made,
         )?;
+        self.copy_pages(&made)?;
         let mut columns = columns;
         columns.sort_by_key(|c| docs_index(&self.docs, *c));
         columns.dedup();
@@ -1305,10 +1324,11 @@ impl Board {
         settings: Settings,
         commands: &[Command],
         open: &mut Vec<ColumnId>,
+        copies: &mut Vec<(String, String)>,
     ) -> Result<Vec<ColumnId>, CoreError> {
         let mut columns: Vec<ColumnId> = Vec::new();
         for command in commands {
-            columns.extend(Self::run(docs, pending, settings, command, open)?);
+            columns.extend(Self::run(docs, pending, settings, command, open, copies)?);
         }
         Ok(columns)
     }
@@ -1334,6 +1354,7 @@ impl Board {
         settings: Settings,
         command: &Command,
         open: &mut Vec<ColumnId>,
+        copies: &mut Vec<(String, String)>,
     ) -> Result<Vec<ColumnId>, CoreError> {
         match command {
             Command::Create { column, after, parent, title } => {
@@ -1490,7 +1511,7 @@ impl Board {
                 let (from, section) = Self::locate(docs, id)?;
                 let mut spec = spec_of(docs.get(from), &section)?;
                 if copy {
-                    renew_task_ids(&mut spec);
+                    renew_task_ids(&mut spec, copies);
                 }
                 let mut touched = vec![*to];
                 if from != *to && !copy {
@@ -2398,17 +2419,23 @@ fn spec_of(document: &Document, section: &Section) -> Result<BlockSpec, CoreErro
 }
 
 /// A copy is a task of its own, its subtasks too.
-fn renew_task_ids(spec: &mut BlockSpec) {
-    fn walk(nodes: &mut [RichNode]) {
+fn renew_task_ids(spec: &mut BlockSpec, copies: &mut Vec<(String, String)>) {
+    fn walk(nodes: &mut [RichNode], copies: &mut Vec<(String, String)>) {
         for node in nodes {
             if let Some(id) = node.attrs.get_mut(TASK_ID_ATTR) {
-                *id = Value::String(new_ulid());
+                let new = new_ulid();
+                if let Value::String(old) = id {
+                    copies.push((old.clone(), new.clone()));
+                }
+                *id = Value::String(new);
             }
-            walk(&mut node.children);
+            walk(&mut node.children, copies);
         }
     }
-    walk(&mut spec.content.blocks);
-    spec.children.iter_mut().for_each(renew_task_ids);
+    walk(&mut spec.content.blocks, copies);
+    for child in &mut spec.children {
+        renew_task_ids(child, copies);
+    }
 }
 
 fn task_spec(title: &str) -> BlockSpec {
@@ -3134,6 +3161,24 @@ mod tests {
         assert_eq!(shape(&board), [("a".into(), 0), ("x".into(), 0), ("y".into(), 1)]);
         board.dispatch(Command::Undo).unwrap();
         assert_eq!(shape(&board), before);
+    }
+
+    #[test]
+    fn a_copy_takes_the_pictures_with_it() {
+        let (mut board, dir) = temp_board();
+        create(&mut board, ColumnId::Backlog, "a");
+        let id = board.snapshot(ColumnId::Backlog)[0].id.clone();
+        let file = dir.join("a.png");
+        fs::write(&file, PNG).unwrap();
+        board.dispatch(Command::AddImage { id: id.clone(), path: file.to_string_lossy().into_owned() }).unwrap();
+        let to = ColumnId::Backlog;
+        board.dispatch(Command::Duplicate { id: id.clone(), to, parent: None, before: None }).unwrap();
+        let rows = board.snapshot(to);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].images, rows[0].images);
+        assert!(!rows[1].images.is_empty());
+        board.dispatch(Command::Delete { ids: vec![id] }).unwrap();
+        assert!(Path::new(&board.snapshot(to)[0].images[0]).is_file());
     }
 
     #[test]

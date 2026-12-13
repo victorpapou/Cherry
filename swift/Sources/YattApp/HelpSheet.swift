@@ -115,6 +115,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         .action("В соседнюю колонку", "⌘← / ⌘→"),
         .action("Открыть спейс по номеру", "⌘1 / ⌘9"),
         .action("Выделить пункт целиком", "⎋"),
+        .action("Дублировать", "⌘D"),
+        .action("Перетащить копию", "⌥"),
         .action("Расширить выделение пунктов", "⇧↑ / ⇧↓"),
     ]
 

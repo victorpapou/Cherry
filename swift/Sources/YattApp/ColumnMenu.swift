@@ -69,7 +69,7 @@ final class ColumnMenu: NSObject {
 
     private var iconPopover: GlassMenu?
 
-    /// The icons, in a popover under the column's own.
+    /// The icons, in a popover under the column's name.
     func pickIcon(_ column: ColumnInfo, at anchor: NSView) {
         if iconPopover?.isOpen == true {
             iconPopover?.close()
@@ -82,15 +82,6 @@ final class ColumnMenu: NSObject {
         let popover = GlassMenu(content: grid, width: grid.frame.width, height: grid.frame.height)
         iconPopover = popover
         popover.toggle(anchor: anchor)
-    }
-
-    /// The column's settings: still to come (owner 2026-12-13).
-    func settings(_ column: ColumnInfo, in window: NSWindow) {
-        let alert = NSAlert()
-        alert.messageText = "Колонка «\(column.name)»"
-        alert.informativeText = "Настройки в разработке."
-        alert.addButton(withTitle: "Понятно")
-        alert.beginSheetModal(for: window)
     }
 
     func add(in window: NSWindow) {

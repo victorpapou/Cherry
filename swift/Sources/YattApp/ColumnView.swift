@@ -30,13 +30,13 @@ final class ColumnView: NSView {
     var plusShown = false {
         didSet { if plusShown != oldValue { fadeTitle() } }
     }
-    var onTitle: (() -> Void)?
+    /// A click on the name; the view is where to open the choice of icons.
+    var onTitle: ((NSView) -> Void)?
+    /// A click on the icon while something is ticked.
     var onSweep: (() -> Void)?
-    private let sweep = DoneSweepButton()
-    /// A click on the icon; the view is where to open the choice.
-    var onIcon: ((NSView) -> Void)?
-    private let iconControl = HeaderControl("Значок колонки")
-    private let titleControl = HeaderControl("Настройки колонки")
+    private let badge = DoneBadge()
+    private let iconControl = HeaderControl("Убрать готовые в «Готово»")
+    private let titleControl = HeaderControl("Значок колонки")
     private let pencil = NSImageView()
     private var pencilShown = false
     private let titleFade = CAGradientLayer()
@@ -81,14 +81,10 @@ final class ColumnView: NSView {
         // Native SF Symbol (tokens.md §2): point size 15 (tokens.md §2),
         // weight regular — из имени shared-стиля «08 Subheadline/1 Default».
         // Цвет — contentTintColor семантическим системным цветом.
-        let iconConfiguration = NSImage.SymbolConfiguration(
-            pointSize: Typography.columnIconSymbolSize,
-            weight: .regular
-        )
-        iconView.image = NSImage(
-            systemSymbolName: presentation.symbol,
-            accessibilityDescription: presentation.title
-        )?.withSymbolConfiguration(iconConfiguration)
+        iconView.image = Self.symbol(presentation.symbol, presentation.title)
+        // Both pictures sit on one centre at their own size, so the swap to
+        // the arrow does not jump.
+        iconView.imageScaling = .scaleNone
         iconView.contentTintColor = Palette.textSecondary
         iconSlot.addSubview(iconView)
         header.addSubview(iconSlot)
@@ -114,13 +110,15 @@ final class ColumnView: NSView {
         pencil.contentTintColor = Palette.textSecondary
         pencil.alphaValue = 0
         header.addSubview(pencil)
-        iconControl.fills = true
         titleControl.fills = true
         iconControl.onClick = { [weak self] in
-            guard let self else { return }
-            onIcon?(iconControl)
+            guard let self, !badge.isHidden else { return }
+            onSweep?()
         }
-        titleControl.onClick = { [weak self] in self?.onTitle?() }
+        titleControl.onClick = { [weak self] in
+            guard let self else { return }
+            onTitle?(titleControl)
+        }
         titleControl.onHover = { [weak self] over in
             guard let self else { return }
             pencilShown = over
@@ -139,13 +137,18 @@ final class ColumnView: NSView {
             fadeTitle()
         }
         iconControl.onHover = { [weak self] over in
-            self?.iconView.contentTintColor = over ? .secondaryLabelColor : Palette.textSecondary
+            guard let self else { return }
+            // Only an icon that will do something answers the pointer.
+            let live = over && !badge.isHidden
+            iconView.contentTintColor = live ? .secondaryLabelColor : Palette.textSecondary
+            badge.hovered = live
+            showMoveArrow(live)
         }
         header.addSubview(iconControl)
         header.addSubview(titleControl)
-        sweep.isHidden = true
-        sweep.onClick = { [weak self] in self?.onSweep?() }
-        header.addSubview(sweep)
+        iconSlot.wantsLayer = true
+        badge.isHidden = true
+        header.addSubview(badge)
 
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -170,8 +173,7 @@ final class ColumnView: NSView {
         guard bounds.width > 0 else { return }
         let length: CGFloat = 32
         let limit = bounds.width - Layout.columnHeaderPadX - (plusShown ? Self.plusRoom + 4 : 0)
-        let room = max(0, limit - Self.titleLeft - (pencilShown ? 18 : 0)
-            - (sweep.isHidden ? 0 : sweep.size.width + 8))
+        let room = max(0, limit - Self.titleLeft - (pencilShown ? 18 : 0))
         let width = titleWidth
         let shown = min(width, room)
         let pencilX = Self.titleLeft + shown + 4
@@ -179,12 +181,6 @@ final class ColumnView: NSView {
         titleControl.frame = NSRect(
             x: Self.titleLeft - 4, y: (Layout.columnHeaderHeight - 24) / 2,
             width: shown + 4 + (pencilShown ? 22 : 8), height: 24
-        )
-        // Right after the name; it steps aside for the pencil.
-        sweep.frame = NSRect(
-            x: Self.titleLeft + shown + (pencilShown ? 24 : 8),
-            y: (Layout.columnHeaderHeight - sweep.size.height) / 2,
-            width: sweep.size.width, height: sweep.size.height
         )
         let wide = width + length
         let end = width > room ? room : wide
@@ -212,14 +208,65 @@ final class ColumnView: NSView {
         let done = store.columns.first { $0.id == column }
         let target = store.columns.contains { $0.done }
         let count = target && done?.done != true ? DoneSweep.pick(store.snapshot(column)).roots.count : 0
-        if count > 0 { sweep.count = count }
-        guard sweep.isHidden == (count > 0) else { return fadeTitle() }
-        sweep.isHidden = count == 0
-        if count > 0 {
-            sweep.alphaValue = 0
-            Glide.alpha(sweep, to: 1, law: Motion.fast.eased)
+        // Ticked ran out under the pointer: the column's icon comes back.
+        if count == 0 {
+            showMoveArrow(false)
+            iconView.contentTintColor = Palette.textSecondary
+            badge.hovered = false
         }
-        fadeTitle()
+        if count > 0 { badge.count = count }
+        let appears = badge.isHidden && count > 0
+        badge.isHidden = count == 0
+        iconControl.fills = count > 0
+        iconControl.toolTip = count > 0 ? "Убрать готовые в «Готово»" : nil
+        if appears {
+            badge.alphaValue = 0
+            Glide.alpha(badge, to: 1, law: Motion.fast.eased)
+        }
+        placeBadge()
+    }
+
+    private static func symbol(_ name: String, _ description: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: description)?.withSymbolConfiguration(
+            .init(pointSize: Typography.columnIconSymbolSize, weight: .regular))
+    }
+
+    private var showsMoveArrow = false
+
+    /// Under the pointer the icon becomes an arrow towards «Готово».
+    private func showMoveArrow(_ shows: Bool) {
+        guard shows != showsMoveArrow else { return }
+        showsMoveArrow = shows
+        let ids = store.columns.map(\.id)
+        let done = store.columns.first { $0.done }?.id
+        let left = done.flatMap { ids.firstIndex(of: $0) }.map { $0 < ids.firstIndex(of: column) ?? 0 } ?? false
+        let name = !shows ? presentation.symbol : left ? "chevron.backward.2" : "chevron.forward.2"
+        if let image = Self.symbol(name, presentation.title) {
+            iconView.setSymbolImage(image, contentTransition: .replace)
+        }
+    }
+
+    /// The chip sits on the icon's top right corner, growing leftwards, and
+    /// the icon is cut out around it.
+    private func placeBadge() {
+        guard !badge.isHidden else {
+            iconSlot.layer?.mask = nil
+            return
+        }
+        let size = badge.size
+        badge.frame = NSRect(
+            x: iconSlot.frame.maxX + 7 - size.width, y: iconSlot.frame.maxY + 5 - size.height,
+            width: size.width, height: size.height
+        )
+        let hole = badge.frame.insetBy(dx: -1.5, dy: -1.5)
+            .offsetBy(dx: -iconSlot.frame.minX, dy: -iconSlot.frame.minY)
+        let path = CGMutablePath()
+        path.addRect(iconSlot.bounds.insetBy(dx: -20, dy: -20))
+        path.addPath(TaskImages.continuous(hole, hole.height / 2).cgPath)
+        let mask = CAShapeLayer()
+        mask.path = path
+        mask.fillRule = .evenOdd
+        iconSlot.layer?.mask = mask
     }
 
     func flushPendingEdits() {
@@ -248,13 +295,7 @@ final class ColumnView: NSView {
             width: iconSize,
             height: iconSize
         )
-        let iconImageSize = iconView.image?.size ?? .zero
-        iconView.frame = CGRect(
-            x: (iconSize - iconImageSize.width) / 2,
-            y: (iconSize - iconImageSize.height) / 2,
-            width: iconImageSize.width,
-            height: iconImageSize.height
-        )
+        iconView.frame = iconSlot.bounds.insetBy(dx: -8, dy: -8)
         // The icon's ink centre is the header centre; lift the title by the
         // one shared token so its ink lands on the same centre line.
         titleField.frame = CGRect(
@@ -265,6 +306,7 @@ final class ColumnView: NSView {
             height: Typography.columnTitleLineHeight
         )
         iconControl.frame = iconSlot.frame.insetBy(dx: -4, dy: -4)
+        placeBadge()
         fadeTitle()
 
         let viewport = scrollView.contentView.bounds.size
@@ -1659,6 +1701,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let key = Int(event.keyCode)
         let character = event.charactersIgnoringModifiers?.lowercased()
 
+        // By the key's place, so it works in any layout.
+        if !isPage, key == 2, flags.intersection([.command, .shift, .option, .control]) == .command {
+            duplicatePicked()
+            return
+        }
         if flags.contains(.command), character == "z" {
             performUndo(redo: flags.contains(.shift))
             return

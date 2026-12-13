@@ -363,6 +363,13 @@ private struct PageIcon: View {
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
             .background(page.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            // The plate hops too, lightly.
+            .keyframeAnimator(initialValue: 1.0, trigger: picked) { plate, scale in
+                plate.scaleEffect(scale)
+            } keyframes: { _ in
+                SpringKeyframe(1.12, duration: 0.16, spring: .snappy)
+                SpringKeyframe(1.0, duration: 0.3, spring: .bouncy)
+            }
     }
 
     /// SF Symbols' own bounce.
