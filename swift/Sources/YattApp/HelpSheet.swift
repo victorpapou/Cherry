@@ -428,7 +428,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let view = StripedRow()
-        if case .action = entries[row] { view.striped = row % 2 == 1 }
+        // Every section starts with a filled row (owner 2026-12-13).
+        if case .action = entries[row] {
+            let section = entries[..<row].lastIndex { if case .section = $0 { true } else { false } } ?? -1
+            view.striped = (row - section) % 2 == 1
+        }
         return view
     }
 

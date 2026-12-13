@@ -47,7 +47,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 118, height: 116)
+    static let size = NSSize(width: 148, height: 104)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -68,7 +68,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 90) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 78) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -92,33 +92,48 @@ final class TreeTile: NSButton {
         NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.42 : 0.74, alpha: 1)
     }
 
-    /// A task with two under it and one more under the first, without words.
+    /// A task with two under it and one more under the first, without words:
+    /// the board's own box, step and line shapes, shrunk together.
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1]
-        let widths: [CGFloat] = [48, 36, 26, 32]
-        func frame(_ row: Int) -> NSRect {
-            NSRect(x: picture.minX + 14 + CGFloat(depths[row]) * 18, y: picture.minY + 12 + CGFloat(row) * 19, width: 10, height: 10)
-        }
+        let widths: [CGFloat] = [62, 48, 34, 42]
+        let side: CGFloat = 9
+        let k = side / Layout.checkboxSize
+        let box = Layout.checkboxSize
+        let step = Layout.nestingStep
+        let pitch = 17 / k
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Centred: two steps in, a box, a gap and the longest word.
+        let width = (step * 2 + box) * k + 6 + widths[2]
+        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 10)
+        context.scaleBy(x: k, y: k)
+
+        func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
         for (row, depth) in depths.enumerated() {
-            let box = frame(row)
+            let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
             NSColor.tertiaryLabelColor.setStroke()
-            TaskImages.continuous(box.insetBy(dx: 0.5, dy: 0.5), 3).stroke()
+            let border = TaskImages.continuous(frame.insetBy(dx: 0.5 / k, dy: 0.5 / k), Layout.checkboxRadius - 0.5 / k)
+            border.lineWidth = 1 / k
+            border.stroke()
             NSColor.labelColor.withAlphaComponent(0.14).setFill()
-            NSBezierPath(roundedRect: NSRect(x: box.maxX + 6, y: box.midY - 2.5, width: widths[row], height: 5), xRadius: 2.5, yRadius: 2.5).fill()
+            let bar = NSRect(x: frame.maxX + 6 / k, y: centre(row) - 2.5 / k, width: widths[row] / k, height: 5 / k)
+            NSBezierPath(roundedRect: bar, xRadius: 2.5 / k, yRadius: 2.5 / k).fill()
             guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
                   let path = ColumnTextView.treePath(
                       style,
-                      parentX: box.minX - 13,
-                      endX: box.minX - 3,
-                      startY: frame(parent).maxY + 2,
-                      centerY: box.midY,
+                      parentX: CGFloat(depth - 1) * step + box / 2,
+                      endX: CGFloat(depth) * step - 8,
+                      startY: centre(parent) + box / 2 + 2,
+                      centerY: centre(row),
                       last: !depths[(row + 1)...].prefix { $0 >= depth }.contains(depth)
                   )
             else { continue }
             context.saveGState()
             context.setStrokeColor(Self.lineInk.cgColor)
-            context.setLineWidth(1)
+            // One point on screen, whatever the shrink.
+            context.setLineWidth(1 / k)
             context.setLineCap(.round)
             context.addPath(path)
             context.strokePath()
@@ -189,6 +204,7 @@ final class SettingsWindow {
 
     // v1 settings.rs `LENGTHS` (the usual minutes; the current one is added
     // when unusual).
+    private static let width: CGFloat = 540
     private static let workMinutes: [UInt32] = [15, 20, 25, 30, 40, 45, 50, 60, 90]
     private static let shortBreakMinutes: [UInt32] = [3, 5, 10, 15]
     private static let longBreakMinutes: [UInt32] = [10, 15, 20, 30]
@@ -334,13 +350,13 @@ final class SettingsWindow {
         column.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             column.topAnchor.constraint(equalTo: container.topAnchor),
-            column.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            column.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            container.widthAnchor.constraint(equalToConstant: Self.width),
             column.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         let viewController = NSViewController()
         viewController.view = container
-        // Each tab is as tall as what it holds.
+        // The other tab takes this size too.
         viewController.preferredContentSize = container.fittingSize
         return viewController
     }
