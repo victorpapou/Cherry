@@ -340,7 +340,6 @@ final class SpaceTabs: NSView {
 
     private func press(_ id: String, _ event: NSEvent) {
         guard doomed[id] == nil, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
-        touch(id == current ? plate : tabs[from].button, true)
         // Its own place, wherever it happens to be flying just now.
         let home = tabs.prefix(from).reduce(0) { $0 + $1.face.width + Self.gap }
         pull = Pull(
@@ -370,16 +369,15 @@ final class SpaceTabs: NSView {
             tabs.forEach { $0.twin.alphaValue = $0.id == current ? 1 : 0 }
             plate.held = tabs.firstIndex { $0.id == current }
             // What is carried goes over the rest.
-            if now.id == current {
-                addSubview(plate, positioned: .above, relativeTo: strip)
-            } else {
-                raise(tabs[from].button, true)
-            }
+            raise(tabs[from].button, true)
+            if now.id == current { addSubview(plate, positioned: .above, relativeTo: strip) }
         }
         let button = tabs[from].button
         let width = button.frame.width
         let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        let x = min(max(now.home + travel, 0), total - width - Self.gap)
+        // On half points: between pixels the plate's sign and its ground
+        // rounded each its own way, and the sign shook.
+        let x = (min(max(now.home + travel, 0), total - width - Self.gap) * 2).rounded() / 2
         // Under the hand there is no spring: tab and glass stay on it.
         Glide.hold(button, x: x, width: width)
         if now.id == current { Glide.hold(plate, x: x, width: width) }
@@ -402,8 +400,6 @@ final class SpaceTabs: NSView {
     private func release() -> Bool {
         guard let now = pull else { return false }
         pull = nil
-        touch(plate, false)
-        tabs.forEach { touch($0.button, false) }
         guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
         settle(from: from, to: now.to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
@@ -438,39 +434,30 @@ final class SpaceTabs: NSView {
         return true
     }
 
-    /// Under the finger it swells, and springs back when let go.
-    private func touch(_ view: NSView, _ on: Bool) {
-        view.wantsLayer = true
-        guard let layer = view.layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let scale: CGFloat = on ? 1.07 : 1
-        let dx = view.bounds.width * (0.5 - layer.anchorPoint.x), dy = view.bounds.height * (0.5 - layer.anchorPoint.y)
-        var shape = CATransform3DMakeTranslation(dx, dy, 0)
-        shape = CATransform3DScale(shape, scale, scale, 1)
-        shape = CATransform3DTranslate(shape, -dx, -dy, 0)
-        let to = on ? shape : CATransform3DIdentity
-        guard !CATransform3DEqualToTransform(layer.transform, to) else { return }
-        let law = Motion.faster.bouncy1
-        let spring = CASpringAnimation(keyPath: "transform")
-        spring.fromValue = NSValue(caTransform3D: layer.presentation()?.transform ?? layer.transform)
-        spring.toValue = NSValue(caTransform3D: to)
-        spring.mass = law.mass
-        spring.stiffness = law.stiffness
-        spring.damping = law.damping
-        spring.duration = spring.settlingDuration
-        layer.transform = to
-        layer.add(spring, forKey: "touch")
-    }
-
-    /// A carried tab that is not the open one gets a solid back, so the
-    /// others do not show through it.
+    /// What is carried stands on a patch of the board's colour that melts
+    /// away at its sides, so the names under it fade out and are not cut.
     private func raise(_ button: NSView, _ on: Bool) {
         button.wantsLayer = true
-        button.layer?.cornerRadius = Self.height / 2
-        button.layer?.cornerCurve = .continuous
+        guard let layer = button.layer else { return }
+        layer.sublayers?.filter { $0.name == Self.back }.forEach { $0.removeFromSuperlayer() }
+        guard on else { return }
+        let soft = CAGradientLayer()
+        soft.name = Self.back
+        soft.frame = button.bounds.insetBy(dx: -Self.melt, dy: 0)
+        soft.startPoint = CGPoint(x: 0, y: 0.5)
+        soft.endPoint = CGPoint(x: 1, y: 0.5)
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            button.layer?.backgroundColor = on ? Palette.contentBG.cgColor : nil
+            let full = Palette.contentBG.cgColor, gone = Palette.contentBG.withAlphaComponent(0).cgColor
+            soft.colors = [gone, full, full, gone]
         }
+        let edge = Self.melt * 1.5 / soft.frame.width
+        soft.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
+        layer.masksToBounds = false
+        layer.insertSublayer(soft, at: 0)
     }
+
+    private static let back = "carried.back"
+    private static let melt: CGFloat = 14
 
     private func settle(from: Int, to: Int, held: Bool) {
         var order = Array(tabs.indices)
@@ -942,8 +929,6 @@ private final class BadgeView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         glyph.imageScaling = .scaleNone
-        glyph.autoresizingMask = [.width, .height]
-        glyph.frame = bounds
         addSubview(glyph)
         showGlyph()
     }
@@ -951,16 +936,21 @@ private final class BadgeView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The sign's view is the face itself, to the point.
+    override func layout() {
+        super.layout()
+        glyph.frame = bounds
+    }
+
     private func showGlyph() {
         let name = switch timer {
         case .stopwatch: "stopwatch"
         case .pomodoro: "timer"
         case nil: icon
         }
-        let look = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+        glyph.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .semibold)
             .applying(.init(paletteColors: [.white]))
-        if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(look) {
+        if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) {
             glyph.swapSymbol(image)
         }
     }
@@ -1440,7 +1430,6 @@ private final class TabPlate: NSView {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.style = .regular
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             glass.contentView = content
             surface = glass
         } else {

@@ -191,7 +191,7 @@ final class SwipeSign: NSView {
         // Set only when it changes: a new image would cut the bounce short.
         if shownIcon != (target.icon, full) {
             shownIcon = (target.icon, full)
-            let look = NSImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
+            let look = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
                 .applying(.init(paletteColors: [full ? .white : .labelColor]))
             icon.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
                 .withSymbolConfiguration(look)
