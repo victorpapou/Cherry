@@ -611,24 +611,24 @@ private final class TabFace: NSView {
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
     private static let radius: CGFloat = 5.5
-    /// Swells a touch and settles on the slight spring, a faint glint
-    /// crossing it meanwhile.
+    /// Swells a touch and settles, slow and a little springy, while a faint
+    /// glint darts across it at the top of the swell (owner 2026-12-13).
     func toss() {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         wantsLayer = true
         guard let layer else { return }
         // The module's spring, kicked and written down frame by frame.
-        var state = MotionState(x: 0, v: 6)
+        var state = MotionState(x: 0, v: 4.5)
         // Scale about the middle, wherever AppKit keeps the anchor.
         let dx = bounds.width * (0.5 - layer.anchorPoint.x)
         let dy = bounds.height * (0.5 - layer.anchorPoint.y)
         var frames: [NSValue] = []
-        for _ in 0..<30 {
+        for _ in 0..<48 {
             let scale = 1 + state.x
             var shape = CATransform3DMakeTranslation(dx, dy, 0)
             shape = CATransform3DScale(shape, scale, scale, 1)
             frames.append(NSValue(caTransform3D: CATransform3DTranslate(shape, -dx, -dy, 0)))
-            Motion.slow.bouncy1.step(&state, target: 0, dt: 1.0 / 60.0)
+            Motion.slower.bouncy2.step(&state, target: 0, dt: 1.0 / 60.0)
         }
         frames.append(NSValue(caTransform3D: CATransform3DIdentity))
         let swell = CAKeyframeAnimation(keyPath: "transform")
@@ -654,10 +654,10 @@ private final class BadgeView: NSView {
         let cross = CABasicAnimation(keyPath: "position.x")
         cross.fromValue = -clip.bounds.width / 2
         cross.toValue = clip.bounds.width * 1.5
-        cross.duration = Motion.Time.slower
-        cross.beginTime = CACurrentMediaTime() + 0.05
+        cross.duration = Motion.Time.normal
+        cross.beginTime = CACurrentMediaTime() + 0.03
         cross.fillMode = .backwards
-        cross.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        cross.timingFunction = CAMediaTimingFunction(name: .easeOut)
         glint.add(cross, forKey: "cross")
         CATransaction.commit()
     }

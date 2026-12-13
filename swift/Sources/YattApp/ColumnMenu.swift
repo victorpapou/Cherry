@@ -153,12 +153,28 @@ final class ColumnMenu: NSObject {
 /// A one-line question in a sheet.
 @MainActor
 enum NamePrompt {
-    static func ask(_ title: String, _ value: String, in window: NSWindow, done: @escaping (String) -> Void) {
+    /// `symbol`: something new is being made, and its tile springs up.
+    static func ask(
+        _ title: String, _ value: String, in window: NSWindow, symbol: String? = nil,
+        done: @escaping (String) -> Void
+    ) {
         let alert = NSAlert()
         alert.messageText = title
         let field = NSTextField(string: value)
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
-        alert.accessoryView = field
+        var tile: NameTile?
+        if let symbol {
+            field.placeholderString = "Например, Работа"
+            let box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 24 + 16 + NameTile.side))
+            let made = NameTile(symbol: symbol)
+            made.frame.origin = NSPoint(x: (240 - NameTile.side) / 2, y: 24 + 16)
+            box.addSubview(made)
+            box.addSubview(field)
+            tile = made
+            alert.accessoryView = box
+        } else {
+            alert.accessoryView = field
+        }
         alert.addButton(withTitle: "Готово")
         alert.addButton(withTitle: "Отмена")
         alert.window.initialFirstResponder = field
@@ -166,5 +182,53 @@ enum NamePrompt {
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)
             if response == .alertFirstButtonReturn, !name.isEmpty { done(name) }
         }
+        tile?.appear()
+    }
+}
+
+/// The tile over a new name's field: a soft gradient square with a symbol.
+private final class NameTile: NSView {
+    static let side: CGFloat = 56
+
+    init(symbol: String) {
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        wantsLayer = true
+        let back = CAGradientLayer()
+        back.frame = bounds
+        back.colors = [NSColor.systemBlue.cgColor, NSColor.systemPurple.cgColor]
+        back.startPoint = CGPoint(x: 0, y: 1)
+        back.endPoint = CGPoint(x: 1, y: 0)
+        back.cornerRadius = 15
+        back.cornerCurve = .continuous
+        layer?.addSublayer(back)
+        let glyph = NSImageView(frame: bounds)
+        glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 24, weight: .semibold))
+        glyph.contentTintColor = .white
+        addSubview(glyph)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Springs up once the sheet is on its way down.
+    func appear() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer else { return }
+        let dx = (0.5 - layer.anchorPoint.x) * bounds.width
+        let dy = (0.5 - layer.anchorPoint.y) * bounds.height
+        var small = CATransform3DMakeTranslation(dx, dy, 0)
+        small = CATransform3DScale(small, 0.3, 0.3, 1)
+        small = CATransform3DTranslate(small, -dx, -dy, 0)
+        let law = Motion.slow.bouncy3
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: small)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = law.mass
+        spring.stiffness = law.stiffness
+        spring.damping = law.damping
+        spring.duration = spring.settlingDuration
+        spring.beginTime = CACurrentMediaTime() + Motion.Time.fast
+        spring.fillMode = .backwards
+        layer.add(spring, forKey: "appear")
     }
 }

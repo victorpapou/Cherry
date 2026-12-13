@@ -1810,6 +1810,10 @@ public struct TaskRow: Equatable, Hashable {
      * Local file paths of the task's images, in order.
      */
     public var images: [String]
+    /**
+     * The page has words in it.
+     */
+    public var hasNote: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1822,7 +1826,10 @@ public struct TaskRow: Equatable, Hashable {
          */taskId: String, title: String, done: Bool, depth: UInt32, parent: String?, 
         /**
          * Local file paths of the task's images, in order.
-         */images: [String]) {
+         */images: [String], 
+        /**
+         * The page has words in it.
+         */hasNote: Bool = false) {
         self.id = id
         self.taskId = taskId
         self.title = title
@@ -1830,6 +1837,7 @@ public struct TaskRow: Equatable, Hashable {
         self.depth = depth
         self.parent = parent
         self.images = images
+        self.hasNote = hasNote
     }
 
     
@@ -1854,7 +1862,8 @@ public struct FfiConverterTypeTaskRow: FfiConverterRustBuffer {
                 done: FfiConverterBool.read(from: &buf), 
                 depth: FfiConverterUInt32.read(from: &buf), 
                 parent: FfiConverterOptionString.read(from: &buf), 
-                images: FfiConverterSequenceString.read(from: &buf)
+                images: FfiConverterSequenceString.read(from: &buf), 
+                hasNote: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -1866,6 +1875,7 @@ public struct FfiConverterTypeTaskRow: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.depth, into: &buf)
         FfiConverterOptionString.write(value.parent, into: &buf)
         FfiConverterSequenceString.write(value.images, into: &buf)
+        FfiConverterBool.write(value.hasNote, into: &buf)
     }
 }
 

@@ -279,7 +279,7 @@ final class BoardView: NSView {
         spaceTabs.translatesAutoresizingMaskIntoConstraints = false
         spaceTabs.onSelect = { [weak self] id in self?.selectSpace(id) }
         spaceTabs.onAdd = { [weak self] in
-            self?.askName("Новый спейс", "") { try self?.store.createSpace(name: $0) }
+            self?.askName("Новый спейс", "", symbol: "square.stack.3d.up.fill") { try self?.store.createSpace(name: $0) }
         }
         spaceTabs.onRename = { [weak self] id in
             guard let self, let space = store.spaces.first(where: { $0.id == id }) else { return }
@@ -315,9 +315,9 @@ final class BoardView: NSView {
         refreshTimerBars()
     }
 
-    private func askName(_ title: String, _ value: String, _ done: @escaping (String) throws -> Void) {
+    private func askName(_ title: String, _ value: String, symbol: String? = nil, _ done: @escaping (String) throws -> Void) {
         guard let window else { return }
-        NamePrompt.ask(title, value, in: window) { name in
+        NamePrompt.ask(title, value, in: window, symbol: symbol) { name in
             do { try done(name) } catch { NSSound.beep() }
         }
     }

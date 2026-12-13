@@ -812,6 +812,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             forDepth: isPage ? max(0, depth - 1) : depth,
             spacingAfter: spacingAfter(index, in: list)
         )
+        // Room for the note badge after the words.
+        if !isTitleRow(index), list[index].hasNote,
+           let style = attributes[.paragraphStyle] as? NSMutableParagraphStyle
+        {
+            style.tailIndent = -(Self.badgeSize + 6)
+        }
         if isTitleRow(index), let style = attributes[.paragraphStyle] as? NSMutableParagraphStyle {
             style.firstLineHeadIndent = 0
             style.headIndent = 0
@@ -1896,6 +1902,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             return
         }
 
+        // The badge opens the note.
+        if let index = rows.indices.first(where: { noteBadge($0)?.contains(point) == true }) {
+            onTaskTap?(rows[index].id)
+            return
+        }
+
         let hitParagraph = paragraphIndex(at: point) ?? -1
         let hitTask = hitParagraph >= firstRowParagraph
             && hitParagraph - firstRowParagraph < rows.count
@@ -1980,6 +1992,46 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         path.stroke()
     }
 
+    private static let badgeSize: CGFloat = 18
+
+    /// The badge of a task that has a note: a small page right after the last
+    /// word of its title.
+    func noteBadge(_ index: Int) -> NSRect? {
+        let paragraph = index + firstRowParagraph
+        guard rows.indices.contains(index), rows[index].hasNote, !isTitleRow(index),
+              paragraph < paragraphStarts.count,
+              let layoutManager = textLayoutManager,
+              let content = layoutManager.textContentManager,
+              let location = content.location(
+                  content.documentRange.location, offsetBy: paragraphStarts[paragraph]
+              ),
+              let fragment = layoutManager.textLayoutFragment(for: location),
+              let line = fragment.textLineFragments.last(where: { $0.characterRange.length > 0 })
+        else { return nil }
+        let x = textContainerOrigin.x + fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX + 6
+        let y = textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.midY
+        return NSRect(x: min(x, bounds.width - Self.badgeSize - 4), y: y - Self.badgeSize / 2,
+                      width: Self.badgeSize, height: Self.badgeSize)
+    }
+
+    private func drawNoteBadge(_ index: Int) {
+        guard let rect = noteBadge(index) else { return }
+        Palette.textPrimary.withAlphaComponent(0.08).setFill()
+        NSBezierPath.smooth(rect, radius: 5).fill()
+        let look = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+            .applying(.init(hierarchicalColor: Palette.textSecondary))
+        guard let glyph = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: "Есть заметка")?
+            .withSymbolConfiguration(look)
+        else { return }
+        glyph.draw(
+            in: NSRect(
+                x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
+                width: glyph.size.width, height: glyph.size.height
+            ),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
+    }
+
     /// Draw the checkbox and the subtask tree line for one paragraph.
     /// `origin` is the paragraph's fragment origin in view coordinates.
     func drawTaskDecoration(
@@ -2024,6 +2076,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         } else {
             drawCheckbox(rect, state: state, in: context)
         }
+        if rowIndex >= 0 { drawNoteBadge(rowIndex) }
         if rowIndex >= 0, isTitleRow(rowIndex), rows.count > 1 {
             drawSubtasksHeader(
                 top: origin.y + max(textHeight, lineHeight(rowIndex)) + Layout.rowSpacing,

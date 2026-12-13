@@ -64,6 +64,9 @@ pub struct TaskRow {
     pub parent: Option<String>,
     /// Local file paths of the task's images, in order.
     pub images: Vec<String>,
+    /// The page has words in it.
+    #[uniffi(default = false)]
+    pub has_note: bool,
 }
 
 /// Pomodoro durations, cycle rule and the two auto-starts
@@ -572,6 +575,7 @@ fn task_row(row: CoreTaskRow) -> TaskRow {
         depth: row.depth,
         parent: row.parent,
         images: row.images,
+        has_note: row.has_note,
     }
 }
 

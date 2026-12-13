@@ -120,6 +120,8 @@ pub struct TaskRow {
     pub parent: Option<String>,
     /// Local file paths of the task's images, in order.
     pub images: Vec<String>,
+    /// The page has words in it (pictures show on the card by themselves).
+    pub has_note: bool,
 }
 
 /// One piece of a page body: a paragraph (`block` empty) or the picture block
@@ -2400,6 +2402,15 @@ fn is_paragraph(section: &Section) -> bool {
         && !section.content.blocks.iter().any(|n| n.attrs.contains_key(blocks::KIND_ATTR))
 }
 
+fn page_has_words(page: &Document) -> bool {
+    let written = |content: &RichDocument| !content.plain_text().trim().is_empty();
+    page.children(None).into_iter().any(|section| {
+        !matches!(MediaAttachment::from_content(&section.content), Ok(Some(_)))
+            && (written(&section.content)
+                || page.children(Some(&section.id)).iter().any(|child| written(&child.content)))
+    })
+}
+
 /// Rewrite the page body to `items`: paragraph blocks are reused in order,
 /// pictures keep their blocks and only move.
 fn set_page_content(page: &mut Document, items: &[PageItem]) -> Result<(), CoreError> {
@@ -2560,6 +2571,9 @@ fn task_rows(document: &Document, media: &FileMediaStore, pages: &PageStore) -> 
                 .filter_map(|(_, attachment)| media.local_path(attachment).ok())
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
+            has_note: task_id_of(&section.content)
+                .and_then(|task_id| pages.get(&task_id))
+                .is_some_and(page_has_words),
         });
     }
     rows

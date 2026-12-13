@@ -181,8 +181,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = Typography.taskLineHeight
         paragraph.maximumLineHeight = Typography.taskLineHeight
-        // Prose rhythm: 12 between paragraphs, 8 between items of a list.
-        paragraph.paragraphSpacing = 12
+        // One step between lines, with a marker or without: a line keeps its
+        // height as it turns into an item (owner 2026-12-13).
+        paragraph.paragraphSpacing = 8
         return [
             .font: NSFont.systemFont(ofSize: Typography.taskSize),
             .foregroundColor: Palette.textPrimary,
