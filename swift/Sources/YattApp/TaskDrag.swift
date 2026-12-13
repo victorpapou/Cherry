@@ -48,6 +48,7 @@ final class TaskDrag {
     private let editors: [(ColumnId, ColumnTextView)]
     private var lanes: [Lane] = []
     private var card = NSView()
+    private var face = NSView()
     /// Stands over the checkbox; fades in on the lift and out on the landing.
     private var handle = NSView()
     /// The lifted checkbox, giving its place to the handle and taking it back.
@@ -118,7 +119,6 @@ final class TaskDrag {
     private func lift(taskId: String, from column: ColumnId, event: NSEvent, root: NSView) -> Bool {
         var lifted: (image: NSImage, frame: NSRect, editor: ColumnTextView)?
         var checkbox = NSRect.zero
-        var right: CGFloat = 0
         func picture(_ frame: NSRect, of editor: ColumnTextView) -> NSImage? {
             guard frame.width > 0, frame.height > 0,
                   let rep = editor.bitmapImageRepForCachingDisplay(in: frame)
@@ -151,7 +151,6 @@ final class TaskDrag {
                     box.image = picture(around, of: editor)
                     box.imageScaling = .scaleNone
                 }
-                right = editor.contentRight(of: Set(rows[start..<end].map(\.rowId)))
                 editor.liftedRow = rowId
                 editor.display()
                 if let image = picture(frame, of: editor) { lifted = (image, frame, editor) }
@@ -199,7 +198,7 @@ final class TaskDrag {
             x: mouse.x - inRoot.minX,
             y: root.isFlipped ? mouse.y - inRoot.minY : inRoot.maxY - mouse.y
         )
-        makeCard(lifted.image, frame: inRoot, checkbox: checkbox, right: right, in: lifted.editor, root: root)
+        makeCard(lifted.image, frame: inRoot, checkbox: checkbox, in: lifted.editor, root: root)
 
         // The stages start where the columns are now: its place still open.
         target = origin
@@ -223,20 +222,19 @@ final class TaskDrag {
 
     /// Sketch «Item that being dragged»: radius 12, the window's fill, a 1 pt
     /// rim inside at 10%, three soft shadows, a handle for the checkbox.
-    private func makeCard(_ image: NSImage, frame: NSRect, checkbox: NSRect, right: CGFloat, in editor: ColumnTextView, root: NSView) {
+    private func makeCard(_ image: NSImage, frame: NSRect, checkbox: NSRect, in editor: ColumnTextView, root: NSView) {
         let inset = Self.inset
         shift = inset.width + CGFloat(home) * Layout.nestingStep
         var bounds = frame.insetBy(dx: inset.width, dy: inset.height)
-        // As wide as what it carries, with the same room right of the text as
-        // left of the checkbox.
-        let end = min(right + max(checkbox.minX - shift, 0), frame.width - inset.width)
+        // As wide as the place it will drop into: from its level to the end
+        // of the column.
         bounds.origin.x = frame.minX + shift
-        bounds.size.width = max(end - shift, 64)
+        bounds.size.width = frame.width - inset.width - shift
         card = DragStage(frame: bounds)
         card.wantsLayer = true
         card.layer?.masksToBounds = false
         let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
-        let face = DragStage(frame: card.bounds)
+        face = DragStage(frame: card.bounds)
         face.wantsLayer = true
         face.layer?.cornerRadius = Layout.cardRadius
         face.layer?.cornerCurve = .continuous
@@ -284,6 +282,26 @@ final class TaskDrag {
         face.addSubview(handle)
         card.addSubview(chrome)
         card.addSubview(face)
+    }
+
+    /// The card takes the width of its drop place, edges and shadows along.
+    private func fit(_ width: CGFloat) {
+        let (card, face, chrome) = (card, face, chrome)
+        Glide.value(
+            card, "w", from: card.frame.width, to: width, law: PointSpring(spring: Motion.faster.eased)
+        ) { width in
+            for view in [card, face, chrome] {
+                view.setFrameSize(NSSize(width: width, height: view.frame.height))
+            }
+            let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for layer in chrome.layer?.sublayers ?? [] {
+                layer.frame = card.bounds
+                if layer.shadowOpacity > 0 { layer.shadowPath = shape }
+            }
+            CATransaction.commit()
+        }
     }
 
     /// The checkbox turns into the handle (1) and back (0): one shrinks away
@@ -391,6 +409,9 @@ final class TaskDrag {
         depth = deep
         let touched = Set([target?.lane, next?.lane].compactMap { $0 })
         target = next
+        if let next {
+            fit(lanes[next.lane].stage.frame.width + 2 - 2 * Self.inset.width - CGFloat(depth) * Layout.nestingStep)
+        }
         touched.forEach { arrange($0, animated: true) }
     }
 
@@ -421,6 +442,7 @@ final class TaskDrag {
         if target == nil {
             depth = home
             target = origin
+            fit(lanes[origin.lane].stage.frame.width + 2 - 2 * Self.inset.width - CGFloat(depth) * Layout.nestingStep)
             arrange(origin.lane, animated: true)
         }
         let lane = lanes[place.lane]

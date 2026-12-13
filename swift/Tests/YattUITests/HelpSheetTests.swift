@@ -252,7 +252,7 @@ final class HelpSheetTests: XCTestCase {
             controller.view.subviews.compactMap { $0 as? NSButton }
                 .first { $0.title == "Понятно" }
         )
-        XCTAssertEqual(done.controlSize, .large)
+        XCTAssertEqual(done.controlSize, .extraLarge)
         XCTAssertEqual(sheet.defaultButtonCell?.title, "Понятно")
         done.performClick(nil)
         // The dismissal's completion runs on the loop.

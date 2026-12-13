@@ -19,7 +19,7 @@ private final class StripedRow: NSTableRowView {
 
     override func drawBackground(in dirtyRect: NSRect) {
         guard striped else { return }
-        NSColor.alternatingContentBackgroundColors.last?.setFill()
+        NSColor.labelColor.withAlphaComponent(0.04).setFill()
         TaskImages.continuous(bounds.insetBy(dx: 8, dy: 0), 8).fill()
     }
 }
@@ -146,13 +146,19 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         static let scrollHeight: CGFloat = 540
         /// Keys and the button end this far from the window's right edge:
         /// 6 pt inside the stripe, as above and below a plate.
-        static let endMargin: CGFloat = 14
+        static let endMargin: CGFloat = 20
         /// The list's soft edge under the button.
         static let footFade: CGFloat = 88
-        static let margin: CGFloat = 20
+        static let margin: CGFloat = 26
         static let gap: CGFloat = 16
+        /// Radian's sheet (owner 2026-12-13): the app's icon on top, a glass
+        /// slab with wide corners, one button across the foot.
+        static let icon: CGFloat = 52
+        static let radius: CGFloat = 32
+        static let buttonHeight: CGFloat = 36
+        static let buttonMargin: CGFloat = 20
         static let rowPadY: CGFloat = 6
-        static let rowPadX: CGFloat = 20
+        static let rowPadX: CGFloat = 26
         static let sectionExtra: CGFloat = 8
     }
 
@@ -164,6 +170,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         let window = NSWindow(contentViewController: self)
         window.title = "Сочетания клавиш"
         window.styleMask = [.borderless]
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
         return window
     }
@@ -176,10 +184,15 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         // The window's heading above the list (owner request 2026-12-12:
         // the first section of the menu must not stand in for the title).
         let title = NSTextField(labelWithString: "Сочетания клавиш")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.font = .systemFont(ofSize: 15, weight: .bold)
         title.textColor = .labelColor
         title.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(title)
+
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(icon)
 
         // The native table: two columns, the header hidden, the system's
         // group rows and alternating stripes. The trailing inset keeps the
@@ -198,6 +211,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         table.addTableColumn(keysColumn)
 
         table.headerView = nil
+        // The glass shows through the list.
+        table.backgroundColor = .clear
         table.dataSource = self
         table.delegate = self
         // The rows size themselves from the cells' Auto Layout — compact,
@@ -235,11 +250,20 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         // «Понятно» closes the sheet: ⏎ is the default button, Esc rides a
         // hidden cancel button — the standard sheet pattern.
         let done = NSButton(title: "Понятно", target: self, action: #selector(close))
-        done.bezelStyle = .rounded
-        done.controlSize = .large
+        if #available(macOS 26.0, *) {
+            done.bezelStyle = .glass
+            done.borderShape = .capsule
+            // Return works, without the accent fill of a default button.
+            done.tintProminence = .none
+        } else {
+            done.bezelStyle = .rounded
+        }
+        done.controlSize = .extraLarge
+        done.font = .systemFont(ofSize: 13, weight: .semibold)
         done.keyEquivalent = "\r"
         done.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(done)
+
 
         let cancel = NSButton(title: "", target: self, action: #selector(close))
         cancel.keyEquivalent = "\u{1b}"
@@ -254,7 +278,11 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
         NSLayoutConstraint.activate([
             title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin),
-            title.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin),
+            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: Metrics.gap),
+            icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.margin - 4),
+            icon.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.margin - 4),
+            icon.widthAnchor.constraint(equalToConstant: Metrics.icon),
+            icon.heightAnchor.constraint(equalToConstant: Metrics.icon),
 
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -276,9 +304,10 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             table.topAnchor.constraint(equalTo: document.topAnchor),
             table.bottomAnchor.constraint(equalTo: document.bottomAnchor),
 
-            done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.endMargin),
-            done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.margin),
-            done.widthAnchor.constraint(greaterThanOrEqualToConstant: 96),
+            done.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.buttonMargin),
+            done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.buttonMargin),
+            done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.buttonMargin),
+            done.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
         ])
 
         // The window's height from the same constants: `beginSheet` takes
@@ -287,10 +316,16 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             x: 0,
             y: 0,
             width: Metrics.width,
-            height: Metrics.margin + title.intrinsicContentSize.height + Metrics.gap - 4
+            height: Metrics.margin - 4 + Metrics.icon + Metrics.gap + title.intrinsicContentSize.height + Metrics.gap - 4
                 + Metrics.scrollHeight
         )
 
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: root.bounds)
+            glass.cornerRadius = Metrics.radius
+            glass.autoresizingMask = [.width, .height]
+            root.addSubview(glass, positioned: .below, relativeTo: nil)
+        }
         view = root
     }
 
