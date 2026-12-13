@@ -677,7 +677,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     required init?(coder: NSCoder) { fatalError() }
 
     /// A page's title checkbox is its icon, above the title as in Notion.
-    static let iconSize: CGFloat = 32
+    static let iconSize: CGFloat = 28
     private static let iconArea: CGFloat = 44
 
     /// The whole icon area sits above the text, none below it.
@@ -1930,7 +1930,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func checkboxRow(at point: NSPoint) -> TaskRow? {
         guard let layoutManager = textLayoutManager else { return nil }
         if isPage, !rows.isEmpty,
-           checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x).contains(point)
+           checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x)
+           .insetBy(dx: -10, dy: -10).contains(point)
         {
             return rows[0]
         }
@@ -1956,7 +1957,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func checkboxRect(_ index: Int, lineTop: CGFloat, originX: CGFloat) -> CGRect {
         if isTitleRow(index) {
             return CGRect(
-                x: originX, y: lineTop - Self.iconArea + 2,
+                x: originX, y: lineTop - Self.iconArea + 4,
                 width: Self.iconSize, height: Self.iconSize
             )
         }
@@ -2017,11 +2018,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The space swatch's shape, quiet, with «Аа» in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
-        Palette.textPrimary.withAlphaComponent(0.07).setFill()
-        NSBezierPath.smooth(rect, radius: 5.5).fill()
-        Palette.textPrimary.withAlphaComponent(0.1).setStroke()
-        let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.25, dy: 0.25), radius: 5.25)
-        rim.lineWidth = 0.5
+        Palette.textPrimary.withAlphaComponent(0.16).setStroke()
+        let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 5)
+        rim.lineWidth = 1
         rim.stroke()
         let text = NSAttributedString(string: "Аа", attributes: [
             .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
@@ -2219,13 +2218,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             context.fillPath()
             context.setStrokeColor(Palette.checkboxOffBorder.cgColor)
         case .checked:
-            // A light lift off the background.
-            context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 2, color: CGColor(gray: 0, alpha: 0.22))
             context.setFillColor(Palette.checkboxOn.cgColor)
             context.addPath(path)
             context.fillPath()
-            context.restoreGState()
             // Live Sketch (2026-12-11): one fill, no separate 5 % highlight.
             context.setStrokeColor(Palette.checkboxOn.cgColor)
         case .placeholder:
@@ -2237,7 +2232,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         context.restoreGState()
 
         if state == .checked {
+            // A tight dark shadow lifts the mark off the blue.
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 1, color: CGColor(gray: 0, alpha: 0.4))
             drawCheckmark(in: rect, context: context)
+            context.restoreGState()
         }
     }
 

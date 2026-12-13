@@ -581,6 +581,7 @@ private final class ColumnsContainerView: NSView {
         // Column dividers: 0.67 px between the columns only — no rule at the
         // board's outer edges (owner feedback 2026-12-12; the mock's tokens §4
         // list the three inner x's).
+        Palette.divider.setFill()
         let hairline = Layout.hairline
         let count = CGFloat(columnViews.count)
         for index in 1..<Int(count) {

@@ -123,35 +123,9 @@ enum TaskImages {
         return CGFloat(sin(clock * 2 * .pi * 7 + Double(index) * 1.9)) * 1.5 * .pi / 180
     }
 
-    /// A rounded rectangle with Apple's continuous corners (the curve of
-    /// `CALayer.cornerCurve = .continuous`: three Béziers per corner that
-    /// start 1.53 radii before it).
+    /// A rounded rectangle with Apple's continuous corners, drawn by Apple.
     static func continuous(_ r: CGRect, _ radius: CGFloat) -> NSBezierPath {
-        let rad = max(0, min(radius, min(r.width, r.height) / 2 / 1.52866483))
-        let p = NSBezierPath()
-        // Each corner: the point it turns at, and unit vectors back along the
-        // edge it comes from and on along the edge it leaves by.
-        let corners: [(CGPoint, CGVector, CGVector)] = [
-            (CGPoint(x: r.maxX, y: r.minY), CGVector(dx: -1, dy: 0), CGVector(dx: 0, dy: 1)),
-            (CGPoint(x: r.maxX, y: r.maxY), CGVector(dx: 0, dy: -1), CGVector(dx: -1, dy: 0)),
-            (CGPoint(x: r.minX, y: r.maxY), CGVector(dx: 1, dy: 0), CGVector(dx: 0, dy: -1)),
-            (CGPoint(x: r.minX, y: r.minY), CGVector(dx: 0, dy: 1), CGVector(dx: 1, dy: 0)),
-        ]
-        for (index, (corner, back, on)) in corners.enumerated() {
-            // `a` radii back along the incoming edge, `b` along the outgoing.
-            func at(_ a: CGFloat, _ b: CGFloat) -> CGPoint {
-                CGPoint(
-                    x: corner.x + (back.dx * a + on.dx * b) * rad,
-                    y: corner.y + (back.dy * a + on.dy * b) * rad
-                )
-            }
-            if index == 0 { p.move(to: at(1.52866483, 0)) } else { p.line(to: at(1.52866483, 0)) }
-            p.curve(to: at(0.63149399, 0.07491100), controlPoint1: at(1.08849323, 0), controlPoint2: at(0.86840689, 0))
-            p.curve(to: at(0.07491100, 0.63149399), controlPoint1: at(0.37282392, 0.16905899), controlPoint2: at(0.16905899, 0.37282392))
-            p.curve(to: at(0, 1.52866483), controlPoint1: at(0, 0.86840689), controlPoint2: at(0, 1.08849323))
-        }
-        p.close()
-        return p
+        .smooth(r, radius: radius)
     }
 
     /// A ring of `width` just outside `rect` (corner radius grows with it).

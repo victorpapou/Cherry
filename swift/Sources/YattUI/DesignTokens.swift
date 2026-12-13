@@ -153,7 +153,7 @@ public enum Layout {
     /// Sketch: Stack 3 ряда на y=8 (Basic 6C325A2F 276×40 = 8+24+8).
     public static let rowPadY: CGFloat = 8
     public static let checkboxSize: CGFloat = 16
-    public static let checkboxRadius: CGFloat = 4
+    public static let checkboxRadius: CGFloat = 5
     /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
     public static let checkboxBorderWidth: CGFloat = 1
     public static let rowTextGap: CGFloat = 8
