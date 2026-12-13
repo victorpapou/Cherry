@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Quartz
 import YattFFIBindings
 import YattUI
@@ -32,45 +33,58 @@ final class DetailPaneView: NSView {
             .foregroundColor: Palette.textSecondary,
             .paragraphStyle: paragraph,
         ]
-        let size = NSSize(width: 20, height: 16)
+        let size = NSSize(width: Keycap.width("⌥"), height: Keycap.height)
         let plate = NSImage(size: size, flipped: false) { rect in
-            let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            // Held down, the key sinks and darkens.
-            let face = rect.insetBy(dx: pressed ? 1 : 0.5, dy: pressed ? 1 : 0.5)
-                .offsetBy(dx: 0, dy: pressed ? -0.5 : 0)
-            let path = NSBezierPath.smooth(face, radius: 4)
-            (pressed ? NSColor.labelColor.withAlphaComponent(0.22) : NSColor(white: 1, alpha: dark ? 0.1 : 1)).setFill()
-            path.fill()
-            NSColor.separatorColor.setStroke()
-            path.stroke()
-            let key = NSAttributedString(string: "⌥", attributes: [
-                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                .foregroundColor: pressed ? NSColor.labelColor : NSColor.secondaryLabelColor,
-            ])
-            let drawn = key.size()
-            key.draw(at: NSPoint(x: (rect.width - drawn.width) / 2, y: (rect.height - drawn.height) / 2 - (pressed ? 0.5 : 0)))
+            MainActor.assumeIsolated { Keycap.draw("⌥", in: rect, pressed: pressed) }
             return true
         }
         let attachment = NSTextAttachment()
         attachment.image = plate
-        attachment.bounds = NSRect(x: 0, y: -3, width: size.width, height: size.height)
+        attachment.bounds = NSRect(x: 0, y: -5, width: size.width, height: size.height)
         let result = NSMutableAttributedString(attachment: attachment)
         result.addAttributes(text, range: NSRange(location: 0, length: result.length))
         result.append(NSAttributedString(string: " + клик по задаче,\nчтобы открыть её здесь", attributes: text))
         return result
     }
 
-    private var keyMonitor: Any?
-
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
-        guard window != nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.emptyHint.attributedStringValue = Self.hint(pressed: event.modifierFlags.contains(.option))
-            return event
+        Keyboard.watch()
+        NotificationCenter.default.removeObserver(self, name: Keyboard.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keysChanged), name: Keyboard.changed, object: nil)
+    }
+
+    @objc private func keysChanged() {
+        emptyHint.attributedStringValue = Self.hint(pressed: Keyboard.down.contains("⌥"))
+    }
+
+    /// Time counted on the task, as a property under its page.
+    private func showTime(_ taskId: String, _ store: BoardStore) {
+        let time = store.core.taskTime(taskId: taskId)
+        guard time.totalMs >= 60_000 else { return }
+        let today = DayLog.text(DayLog.minutes(Int(time.todayMs), step: 0))
+        let total = DayLog.text(DayLog.minutes(Int(time.totalMs), step: 0))
+        let row = NSHostingView(rootView: HStack {
+            VStack(alignment: .leading, spacing: 0) {
+                PropertyRow(symbol: "clock", name: "Сегодня", value: today, nameWidth: 110)
+                PropertyRow(symbol: "sum", name: "Всего", value: total, nameWidth: 110)
+            }
+            CopyButton { "Сегодня: \(today), всего: \(total)" }.labelStyle(.iconOnly).buttonStyle(.borderless)
+        })
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+    }
+
+    /// ⌘↩ anywhere in a line of the note starts the next one.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           let text = bodyEditor, window?.firstResponder === text
+        {
+            text.nextLine()
+            return true
         }
+        return super.performKeyEquivalent(with: event)
     }
 
     /// Esc in the page: the caret goes back to the board.
@@ -220,6 +234,7 @@ final class DetailPaneView: NSView {
             onTick(taskId, change)
         }
         bodyHost.text.onEscape = { [weak self] in self?.onEscape?() }
+        showTime(taskId, store)
         if !sameTask { scrollToTop() }
     }
 
@@ -584,6 +599,14 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
             start = NSMaxRange(line)
         }
         textStorage.endEditing()
+    }
+
+    func nextLine() {
+        let line = caretLine
+        var end = NSMaxRange(line)
+        if (string as NSString).substring(with: line).hasSuffix("\n") { end -= 1 }
+        setSelectedRange(NSRange(location: end, length: 0))
+        insertNewline(nil)
     }
 
     override func insertNewline(_ sender: Any?) {

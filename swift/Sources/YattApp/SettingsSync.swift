@@ -13,6 +13,7 @@ struct SyncedSettings: Codable, Equatable {
     var workingColumn: String
     var workSecs, shortBreakSecs, longBreakSecs, longBreakEvery: UInt32
     var autoStartBreaks, autoStartWork: Bool
+    var spaceIcons: [String: String]? = nil
 }
 
 /// Which way to carry a change: the file's, if it moved since the last look,
@@ -114,7 +115,8 @@ final class SettingsSync {
             autoMoveDone: settings.autoMoveDone, workingColumn: settings.workingColumn.value,
             workSecs: timer.workSecs, shortBreakSecs: timer.shortBreakSecs,
             longBreakSecs: timer.longBreakSecs, longBreakEvery: timer.longBreakEvery,
-            autoStartBreaks: timer.autoStartBreaks, autoStartWork: timer.autoStartWork
+            autoStartBreaks: timer.autoStartBreaks, autoStartWork: timer.autoStartWork,
+            spaceIcons: SpaceIcons.chosen.isEmpty ? nil : SpaceIcons.chosen
         )
     }
 
@@ -144,6 +146,7 @@ final class SettingsSync {
         defaults.set(new.accent, forKey: AccentChoice.key)
         defaults.set(new.treeStyle, forKey: TreeStyle.key)
         defaults.set(new.phaseSound, forKey: PomodoroNotifications.soundKey)
+        if let icons = new.spaceIcons { defaults.set(icons, forKey: SpaceIcons.key) }
         AppTheme.current.apply()
         NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
         func redraw(_ view: NSView) {

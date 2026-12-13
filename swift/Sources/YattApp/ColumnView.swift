@@ -235,47 +235,57 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     }
 
     /// The name is edited where it stands: Return or a click away keeps it,
-    /// Esc puts it back.
+    /// Esc puts it back. A field of its own over the label: the label's
+    /// paragraph style and mask leave nothing to edit in.
     func editTitle() {
-        guard !titleField.isEditable else { return }
-        titleBefore = titleField.stringValue
-        pencil.isHidden = true
-        titleControl.isHidden = true
-        titleField.layer?.mask = nil
-        titleField.isEditable = true
-        titleField.isSelectable = true
-        titleField.focusRingType = .none
-        titleField.delegate = self
-        titleField.frame.size.width = max(80, bounds.width - titleField.frame.minX - Layout.columnHeaderPadX)
-        window?.makeFirstResponder(titleField)
-        titleField.currentEditor()?.selectAll(nil)
+        guard titleEdit == nil else { return }
+        let field = NSTextField(string: titleField.stringValue)
+        field.font = .systemFont(ofSize: Typography.columnTitleSize)
+        field.textColor = Palette.textPrimary
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.delegate = self
+        let height = field.intrinsicContentSize.height
+        field.frame = NSRect(
+            x: Self.titleLeft - 2, y: titleField.frame.midY - height / 2,
+            width: max(80, bounds.width - Self.titleLeft - Layout.columnHeaderPadX), height: height
+        )
+        header.addSubview(field)
+        titleEdit = field
+        showTitleParts(false)
+        window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    private func showTitleParts(_ shown: Bool) {
+        titleField.isHidden = !shown
+        pencil.isHidden = !shown
+        titleControl.isHidden = !shown
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
-        guard titleField.isEditable else { return }
-        let name = titleField.stringValue.trimmingCharacters(in: .whitespaces)
-        titleField.isEditable = false
-        titleField.isSelectable = false
-        pencil.isHidden = false
-        titleControl.isHidden = false
-        if name.isEmpty || name == titleBefore {
-            titleField.stringValue = titleBefore
-            needsLayout = true
-        } else {
-            onRename?(name)
-        }
+        guard let field = titleEdit else { return }
+        titleEdit = nil
+        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+        field.removeFromSuperview()
+        showTitleParts(true)
+        if !name.isEmpty, name != titleField.stringValue { onRename?(name) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.cancelOperation(_:))
-            || selector == #selector(NSResponder.insertNewline(_:))
-        else { return false }
-        if selector == #selector(NSResponder.cancelOperation(_:)) { titleField.stringValue = titleBefore }
+        if selector == #selector(NSResponder.cancelOperation(_:)) {
+            titleEdit?.stringValue = titleField.stringValue
+        } else if selector != #selector(NSResponder.insertNewline(_:)) {
+            return false
+        }
         window?.makeFirstResponder(editor)
         return true
     }
 
-    private var titleBefore = ""
+    private(set) var titleEdit: NSTextField?
 
     /// An icon under the pointer in the picker, tried on; `nil` takes it off.
     func preview(_ name: String?) {
@@ -2226,6 +2236,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        // The note's badge opens it in a window of its own.
+        if event.modifierFlags.intersection([.command, .option, .shift]).isEmpty, let index = row(at: point),
+           noteBadge(index)?.insetBy(dx: -4, dy: -4).contains(point) == true
+        {
+            flushPendingRename()
+            NotificationCenter.default.post(name: NoteWindows.open, object: rows[index].taskId)
+            return
+        }
         // ⌘ picks tasks one by one.
         if event.modifierFlags.contains(.command), let index = row(at: point) {
             togglePick(index)

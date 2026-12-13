@@ -120,6 +120,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         .action("Добавить пункт в выделение", "⌘"),
         .action("Открыть в боковой панели", "⌥"),
         .action("Режим фокуса", "⌘."),
+        .action("Лог времени", "⌘L"),
         .action("Расширить выделение пунктов", "⇧↑ / ⇧↓"),
     ]
 
@@ -682,35 +683,6 @@ final class ShortcutCellView: NSTableCellView {
     }
 
     private func makePlate(_ text: String) -> NSView {
-        let plate = NSView()
-        plate.wantsLayer = true
-        // White in the light, a faint lift in the dark (owner 2026-12-13).
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        plate.layer?.backgroundColor = NSColor(white: 1, alpha: dark ? 0.1 : 1).cgColor
-        plate.layer?.borderColor = NSColor.separatorColor.cgColor
-        plate.layer?.borderWidth = 1
-        plate.layer?.cornerRadius = Metrics.plateRadius
-        plate.layer?.cornerCurve = .continuous
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.05)
-        shadow.shadowBlurRadius = 1
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
-        plate.shadow = shadow
-        plate.translatesAutoresizingMaskIntoConstraints = false
-
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.textColor = .secondaryLabelColor
-        label.translatesAutoresizingMaskIntoConstraints = false
-        plate.addSubview(label)
-        NSLayoutConstraint.activate([
-            plate.widthAnchor.constraint(
-                greaterThanOrEqualToConstant: Metrics.plateMinWidth
-            ),
-            plate.heightAnchor.constraint(equalToConstant: Metrics.plateHeight),
-            label.centerXAnchor.constraint(equalTo: plate.centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: plate.centerYAnchor),
-        ])
-        return plate
+        KeycapView(text)
     }
 }

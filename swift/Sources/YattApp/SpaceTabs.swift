@@ -146,6 +146,8 @@ final class SpaceTabs: NSView {
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
             tab.twin.tintPlate(space.color)
+            tab.face.plateIcon(SpaceIcons.of(space.id))
+            tab.twin.plateIcon(SpaceIcons.of(space.id))
             tab.button.isCurrent = space.id == current
         }
         paint()
@@ -380,7 +382,13 @@ final class SpaceTabs: NSView {
             })
         }
         let color = shown.first { $0.id == id }?.color ?? 0
-        let content = TabMenu(rows, color: color, pick: { [weak self] in self?.onColor?(id, $0) }) {
+        let content = TabMenu(rows, color: color, pick: { [weak self] in self?.onColor?(id, $0) }, icon: (
+            SpaceIcons.of(id),
+            { [weak self] name in
+                SpaceIcons.set(name, for: id)
+                self?.faces(of: id).forEach { $0.plateIcon(name) }
+            }
+        )) {
             [weak self] in self?.dropdown?.close()
         }
         let opened = GlassMenu(content: content, width: content.frame.width, height: content.frame.height)
@@ -470,6 +478,8 @@ private final class TabFace: NSView {
     private var plateColor: UInt8?
 
     func timer(_ look: PlateTimer?) { badge.timer = look }
+
+    func plateIcon(_ name: String) { badge.icon = name }
 
     func tintPlate(_ color: UInt8) {
         let changed = plateColor != nil && plateColor != color
@@ -699,6 +709,10 @@ private final class BadgeView: NSView {
         didSet { needsDisplay = true }
     }
 
+    var icon = SpaceIcons.standard {
+        didSet { if icon != oldValue { needsDisplay = true } }
+    }
+
     var timer: PlateTimer? {
         didSet { if timer != oldValue { needsDisplay = true } }
     }
@@ -726,7 +740,7 @@ private final class BadgeView: NSView {
         let name = switch timer {
         case .stopwatch: "stopwatch"
         case .pomodoro: "timer"
-        case nil: "square.stack.fill"
+        case nil: icon
         }
         let look = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
             .applying(.init(paletteColors: [.white]))
@@ -914,17 +928,32 @@ final class TabMenu: NSView {
     private let shut: () -> Void
     private var swatches: [Swatch] = []
 
-    init(_ rows: [Row], color: UInt8, pick: @escaping (UInt8) -> Void, shut: @escaping () -> Void) {
+    init(
+        _ rows: [Row], color: UInt8, pick: @escaping (UInt8) -> Void,
+        icon: (current: String, pick: (String) -> Void), shut: @escaping () -> Void
+    ) {
         self.shut = shut
-        let size = NSSize(width: 184, height: CGFloat(rows.count) * Self.row + Self.paletteRow + 2 * Self.inset)
+        var tried = icon.current
+        let grid = IconGrid(
+            SpaceIcons.all, current: icon.current,
+            preview: { icon.pick($0 ?? tried) },
+            pick: { tried = $0; icon.pick($0); shut() }
+        )
+        let size = NSSize(
+            width: grid.frame.width,
+            height: grid.frame.height + CGFloat(rows.count) * Self.row + Self.paletteRow + 2 * Self.inset
+        )
         super.init(frame: NSRect(origin: .zero, size: size))
+        // The icons first, then the colours, then what else can be done.
+        let top = grid.frame.height
+        addSubview(grid)
         for (index, row) in rows.enumerated() {
             let view = TabMenuRow(row) { [weak self] in
                 self?.shut()
                 row.action()
             }
             view.frame = NSRect(
-                x: Self.inset, y: Self.inset + Self.paletteRow + CGFloat(index) * Self.row,
+                x: Self.inset, y: top + Self.inset + Self.paletteRow + CGFloat(index) * Self.row,
                 width: size.width - 2 * Self.inset, height: Self.row
             )
             addSubview(view)
@@ -941,7 +970,7 @@ final class TabMenu: NSView {
                 pick(number)
             }
             swatch.frame = NSRect(
-                x: left + CGFloat(number) * step, y: Self.inset + 4,
+                x: left + CGFloat(number) * step, y: top + 4,
                 width: side, height: side
             )
             swatch.chosen = number == color
@@ -954,6 +983,25 @@ final class TabMenu: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+}
+
+/// The sign on a space's plate, kept by the space's id.
+enum SpaceIcons {
+    static let key = "yatt.spaceIcons"
+    static let standard = "square.stack.fill"
+    static let all = [
+        standard, "briefcase.fill", "house.fill", "star.fill", "bolt.fill", "flag.fill",
+        "book.fill", "hammer.fill", "paintbrush.fill", "gamecontroller.fill", "heart.fill", "leaf.fill",
+    ]
+    static var chosen: [String: String] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+    static func of(_ id: String) -> String { chosen[id] ?? standard }
+    static func set(_ name: String, for id: String) {
+        var icons = chosen
+        icons[id] = name
+        UserDefaults.standard.set(icons, forKey: key)
+    }
 }
 
 /// The plate's colours: grey first, then five.

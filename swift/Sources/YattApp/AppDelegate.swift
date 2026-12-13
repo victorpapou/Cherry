@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var core: Core?
     private(set) var store: BoardStore?
     private var settingsSync: SettingsSync?
+    private var noteWindows: NoteWindows?
+    private let timeLogWindow = TimeLogWindow()
+    private var dataURL: URL?
     private let listener = CoreListenerBridge()
     private var flushTimer: Timer?
 
@@ -43,11 +46,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         listener.onColumnsChanged = { [weak self, weak store] columns in
             store?.reload(columns: columns)
             self?.refreshPane()
+            self?.noteWindows?.refresh()
             self?.scheduleFlush()
         }
 
         self.core = core
         self.store = store
+        dataURL = URL(fileURLWithPath: dataDir)
+        noteWindows = NoteWindows(store: store)
 
         let scene = MainWindowFactory.make(store: store)
         scene.board.onTaskTap = { [weak self, weak scene] id in
@@ -83,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        noteWindows?.flush()
         flushTimer?.invalidate()
         scene?.board.flushPendingEdits()
         try? core?.flush()
@@ -449,6 +456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let focus = NSMenuItem(title: "Режим фокуса (ADHD)", action: #selector(toggleFocusMode(_:)), keyEquivalent: ".")
         focus.target = self
         taskMenu.addItem(focus)
+        let log = NSMenuItem(title: "Лог времени", action: #selector(showTimeLog(_:)), keyEquivalent: "l")
+        log.target = self
+        taskMenu.addItem(log)
         let auto = NSMenuItem(title: "Фокус сам на помидоре", action: #selector(toggleAutoFocus(_:)), keyEquivalent: "")
         auto.target = self
         taskMenu.addItem(auto)
@@ -458,6 +468,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         HelpSheetController.markOwn(mainMenu)
         return mainMenu
+    }
+
+    @objc func showTimeLog(_ sender: Any?) {
+        guard let store, let dataURL else { return }
+        timeLogWindow.show(store: store, dataDir: dataURL)
     }
 
     @objc func toggleFocusMode(_ sender: Any?) {
