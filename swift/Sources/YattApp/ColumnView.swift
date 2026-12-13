@@ -2662,6 +2662,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                   ),
                   let fragment = layoutManager.textLayoutFragment(for: location)
             else { return nil }
+            // The same plate ⌘ hover shows (owner 2026-12-13).
+            if !isPage { return rowArea(index) }
             let x = max(textContainerOrigin.x + checkboxLead - 6, 0)
             let images = TaskImages.blockHeight(rows[index].images)
             return NSRect(
@@ -2685,7 +2687,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         super.drawBackground(in: rect)
         plateFill.setFill()
         for plate in selectionPlates() {
-            NSBezierPath.smooth(plate, radius: 8).fill()
+            if isPage {
+                NSBezierPath.smooth(plate, radius: 8).fill()
+            } else {
+                TaskImages.continuous(plate, Layout.cardRadius).fill()
+            }
         }
     }
 

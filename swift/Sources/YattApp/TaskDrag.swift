@@ -455,7 +455,10 @@ final class TaskDrag {
             // halfway to its indent. Not shallower than the row below, or
             // that one would become its subtask.
             let pulled = lane.stage.convert(mouse, from: nil).x + 1 - grab.x
-            let least = slot < lane.blocks.count ? lane.blocks[slot].block.lastDepth : 0
+            // Where it was lifted it may come out a level in place: what
+            // follows deeper then goes under it (owner 2026-12-13).
+            let inPlace = index == origin.lane && slot == origin.index
+            let least = !inPlace && slot < lane.blocks.count ? lane.blocks[slot].block.lastDepth : 0
             let most = slot > 0 ? lane.blocks[slot - 1].block.lastDepth + 1 : 0
             deep = min(max(home + Int(floor(pulled / Layout.nestingStep + 0.5)), least), most)
         }
@@ -512,19 +515,25 @@ final class TaskDrag {
         let rows = lane.blocks.map(\.block)
         let parent = depth == 0 ? nil : rows[..<place.index].last { $0.lastDepth == depth - 1 }?.rowId
         let after = rows[place.index...].first { $0.lastDepth <= depth }
-        let move = place == origin && depth == home
-            ? nil
-            : Command.place(
+        var moves: [Command] = []
+        if place != origin || depth != home {
+            moves.append(.place(
                 id: rowId, to: lane.column, parent: parent,
                 before: after?.lastDepth == depth ? after?.rowId : nil
-            )
+            ))
+            var shallowest = Int.max
+            for row in rows[place.index...].prefix(while: { $0.lastDepth > depth }) where row.lastDepth <= shallowest {
+                shallowest = row.lastDepth
+                moves.append(.place(id: row.rowId, to: lane.column, parent: rowId, before: nil))
+            }
+        }
         Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
         swap(to: 0)
         Glide.alpha(lane.preview, to: 0, law: Motion.faster.eased)
         Glide.origin(card, to: landing.origin) {
-            if let move {
+            if !moves.isEmpty {
                 do {
-                    try self.store.dispatch([move])
+                    try self.store.dispatch(moves)
                 } catch {
                     NSSound.beep()
                     self.store.reloadAll()

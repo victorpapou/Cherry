@@ -1472,6 +1472,28 @@ impl Board {
                 }
                 Ok(touched)
             }
+            // Inside a batch only a move within one column: across columns
+            // `place` writes its own history.
+            Command::Place { id, to, parent, before } => {
+                let (column, _) = Self::locate(docs, id)?;
+                if column != *to {
+                    return Err(CoreError::InvalidMove);
+                }
+                let doc = docs.get_mut(column);
+                doc.stop_capturing();
+                if !open.contains(&column) {
+                    open.push(column);
+                    doc.begin_history_group();
+                }
+                let list = match parent {
+                    Some(parent) => task_list_id(doc, parent)?,
+                    None => ensure_root_list(doc)?,
+                };
+                check_sibling(doc, &list, before.as_deref())?;
+                doc.move_sections(std::slice::from_ref(id), Some(&list), before.as_deref())
+                    .map_err(invalid)?;
+                Ok(vec![column])
+            }
             _ => Err(CoreError::InvalidMove),
         }
     }
@@ -3040,6 +3062,37 @@ mod tests {
             .unwrap();
         assert!(board.can_undo());
         assert!(!board.can_redo());
+    }
+
+    #[test]
+    fn a_batch_of_places_adopts_and_undoes_as_one() {
+        let (mut board, _dir) = temp_board();
+        create(&mut board, ColumnId::Backlog, "a");
+        let a = board.snapshot(ColumnId::Backlog)[0].id.clone();
+        for title in ["x", "y"] {
+            let after = board.snapshot(ColumnId::Backlog).iter().skip(1).last().map(|r| r.id.clone());
+            board
+                .dispatch(Command::Create { column: ColumnId::Backlog, after, parent: Some(a.clone()), title: title.into() })
+                .unwrap();
+        }
+        let shape = |board: &Board| {
+            board.snapshot(ColumnId::Backlog).into_iter().map(|r| (r.title, r.depth)).collect::<Vec<_>>()
+        };
+        let before = shape(&board);
+        let rows = board.snapshot(ColumnId::Backlog);
+        let (x, y) = (rows[1].id.clone(), rows[2].id.clone());
+        let to = ColumnId::Backlog;
+        board
+            .dispatch(Command::Batch {
+                commands: vec![
+                    Command::Place { id: x.clone(), to, parent: None, before: None },
+                    Command::Place { id: y, to, parent: Some(x), before: None },
+                ],
+            })
+            .unwrap();
+        assert_eq!(shape(&board), [("a".into(), 0), ("x".into(), 0), ("y".into(), 1)]);
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(shape(&board), before);
     }
 
     #[test]

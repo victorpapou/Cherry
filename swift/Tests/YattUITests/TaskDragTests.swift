@@ -106,6 +106,46 @@ final class TaskDragTests: XCTestCase {
         XCTAssertEqual(store.snapshot(.inProgress).map(\.title), [])
     }
 
+    func test_pulled_left_in_place_a_subtask_comes_out_and_takes_those_under_it() throws {
+        SharedBoardFixture.clearBoard()
+        defer { SharedBoardFixture.clearBoard() }
+        SharedBoardFixture.create("a", in: .inProgress)
+        let store = SharedBoardFixture.store
+        let a = store.snapshot(.inProgress)[0]
+        for title in ["x", "y"] {
+            let after = store.snapshot(.inProgress).last { $0.depth == 1 }?.id
+            try store.dispatch([.create(column: .inProgress, after: after, parent: a.id, title: title)])
+        }
+        let titles = store.snapshot(.inProgress).map(\.title)
+        let editor = ColumnTextView(column: .inProgress, store: store)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 500))
+        scroll.documentView = editor
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scroll
+        editor.updateSize(width: 300, viewportHeight: 500)
+        editor.apply(rows: editor.fetchRows())
+        window.layoutIfNeeded()
+        let middle = editor.rowBlocks()[1]
+        func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(
+                with: type, location: editor.convert(point, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            )!
+        }
+        let start = NSPoint(x: 60, y: middle.frame.midY)
+        let end = NSPoint(x: 10, y: middle.frame.midY)
+        NSApplication.shared.postEvent(mouse(.leftMouseDragged, end), atStart: false)
+        NSApplication.shared.postEvent(mouse(.leftMouseUp, end), atStart: false)
+        TaskDrag(store: store, editors: [(.inProgress, editor)])
+            .run(taskId: middle.taskId, from: .inProgress, event: mouse(.leftMouseDown, start))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+
+        let rows = store.snapshot(.inProgress)
+        XCTAssertEqual(rows.map(\.title), titles)
+        XCTAssertEqual(rows.map(\.depth), [0, 0, 1])
+    }
+
     func test_command_arrows_throw_the_task_around() throws {
         SharedBoardFixture.clearBoard()
         defer { SharedBoardFixture.clearBoard() }
