@@ -61,10 +61,10 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 90, height: 92)
-    /// The picture is drawn half as large again and shrunk, so its 1.5 pt
-    /// lines land on the screen as 1 pt (owner 2026-12-13).
-    private static let shrink: CGFloat = 1 / 1.5
+    static let size = NSSize(width: 90, height: 96)
+    /// How much the board's own sizes, taken 11 pt to the box, shrink here.
+    /// The lines stay 1 pt whatever this is (owner 2026-12-13).
+    private static let shrink: CGFloat = 0.8
     /// The plate's corner (owner 2026-12-13).
     static let radius: CGFloat = 12
 
@@ -87,7 +87,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 66) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 70) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -129,9 +129,9 @@ final class TreeTile: NSButton {
         let pitch = 18 / k
         context.saveGState()
         defer { context.restoreGState() }
-        let inset: CGFloat = 17
+        let inset: CGFloat = 11
         // More room on the left than on top (owner 2026-12-13).
-        let lead: CGFloat = 27
+        let lead: CGFloat = 17
         context.translateBy(x: picture.minX, y: picture.minY)
         context.scaleBy(x: Self.shrink, y: Self.shrink)
         context.translateBy(x: lead, y: inset)
@@ -144,7 +144,7 @@ final class TreeTile: NSButton {
         defer {
             context.setStrokeColor(Self.lineInk.cgColor)
             // One point on screen, whatever the shrink.
-            context.setLineWidth(1.5 / k)
+            context.setLineWidth(1 / Self.shrink / k)
             context.setLineCap(.round)
             context.addPath(lines)
             if style == .dots {
@@ -161,12 +161,12 @@ final class TreeTile: NSButton {
                 NSColor.controlAccentColor.setFill()
                 TaskImages.continuous(frame, Layout.checkboxRadius).fill()
                 // The tick is the lines' own weight.
-                CheckboxView.drawTick(in: frame, flipped: true, width: 1.5 / k)
+                CheckboxView.drawTick(in: frame, flipped: true, width: 1 / Self.shrink / k)
             } else {
                 // One ink for the boxes and the tree.
                 Self.lineInk.setStroke()
-                let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / k, dy: 0.75 / k), Layout.checkboxRadius - 0.75 / k)
-                border.lineWidth = 1.5 / k
+                let border = TaskImages.continuous(frame.insetBy(dx: 0.5 / Self.shrink / k, dy: 0.5 / Self.shrink / k), Layout.checkboxRadius - 0.5 / Self.shrink / k)
+                border.lineWidth = 1 / Self.shrink / k
                 border.stroke()
             }
             let start = frame.maxX + 6 / k
@@ -181,8 +181,8 @@ final class TreeTile: NSButton {
                 (ink.withAlphaComponent(0.052), 0.5), (ink.withAlphaComponent(0.033), 0.75),
                 (ink.withAlphaComponent(0.024), 1)
             )?.draw(
-                // `right` counts from the list's origin, `lead` in from the plate.
-                from: NSPoint(x: right - (lead + 58) / k, y: 0), to: NSPoint(x: right - (lead + 2) / k, y: 0),
+                // From the foot of the box furthest right to the plate's edge.
+                from: NSPoint(x: step * 2 + box, y: 0), to: NSPoint(x: right - lead / k, y: 0),
                 options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
             )
             NSGraphicsContext.restoreGraphicsState()
