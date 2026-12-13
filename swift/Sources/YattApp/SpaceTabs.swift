@@ -78,8 +78,19 @@ final class SpaceTabs: NSView {
 
     override var intrinsicContentSize: NSSize {
         let width = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        return NSSize(width: width + Self.height, height: Self.height)
+        return NSSize(width: width + (pinsAdd ? 0 : Self.height), height: Self.height)
     }
+
+    /// The row overflows: its «+» leaves it for a fixed place at the end.
+    var pinsAdd = false {
+        didSet {
+            guard pinsAdd != oldValue else { return }
+            addButton.isHidden = pinsAdd
+            invalidateIntrinsicContentSize()
+        }
+    }
+    /// The row's own width, the «+» counted in.
+    var fullWidth: CGFloat { intrinsicContentSize.width + (pinsAdd ? Self.height : 0) }
 
     private var shown: [SpaceInfo] = []
     private var clock: (space: String, look: PlateTimer)?
@@ -1796,6 +1807,8 @@ final class TabScroller: NSScrollView {
     let tabs: SpaceTabs
     private let fade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
+    /// The «+» that stays put beside the search while the row scrolls.
+    let pin = NSButton()
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
     static let spill: CGFloat = 8
@@ -1813,6 +1826,14 @@ final class TabScroller: NSScrollView {
         hasVerticalScroller = false
         verticalScrollElasticity = .none
         borderType = .noBorder
+        pin.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
+        pin.isBordered = false
+        pin.contentTintColor = Palette.textSecondary
+        pin.toolTip = "Новый спейс"
+        pin.translatesAutoresizingMaskIntoConstraints = false
+        pin.isHidden = true
+        pin.target = self
+        pin.action = #selector(addPinned)
         automaticallyAdjustsContentInsets = false
         contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
         documentView = tabs
@@ -1836,10 +1857,15 @@ final class TabScroller: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    @objc private func addPinned() { tabs.onAdd?() }
+
     private func fit() {
+        let most = max(80, room)
+        tabs.pinsAdd = tabs.fullWidth > most
+        pin.isHidden = !tabs.pinsAdd
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
-        wide?.constant = min(size.width, max(80, room)) + 2 * Self.spill
+        wide?.constant = min(size.width, tabs.pinsAdd ? most - 28 : most) + 2 * Self.spill
         melt()
     }
 

@@ -299,18 +299,9 @@ final class MainWindowFactory {
         // lights sit in the bar, not pressed to the board's corner. The
         // header (title, play, 🍅) stays in the board, below the bar, as in
         // the mock («он в макете идет ПОСЛЕ тулбара»).
-        let paneToggle = GlassButton(
-            frame: .zero,
-            glyphs: [
-                .init(
-                    content: .symbol("interface.window.on.rectangle.dashed"),
-                    size: Typography.toolbarPaneIconSize,
-                    color: Palette.headerGlyph,
-                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
-                ),
-            ],
-            style: .glass
-        )
+        // No glass of its own: a bare sign, as the «+» beside the spaces
+        // (owner 2026-12-14).
+        let paneToggle = BareButton(symbol: "interface.window.on.rectangle.dashed")
         let paneClose = GlassButton(
             frame: .zero,
             glyphs: [
@@ -340,11 +331,9 @@ final class MainWindowFactory {
         help.setAccessibilityLabel("Справка")
         help.toolTip = "Справка"
         help.setAction { [weak board] in board?.onHelp?() }
-        paneToggle.setAccessibilityElement(true)
-        paneToggle.setAccessibilityRole(.button)
         paneToggle.setAccessibilityLabel("Открыть в отдельном окне")
         paneToggle.toolTip = "Открыть в отдельном окне"
-        paneToggle.setAction { [weak board] in board?.onPopOut?() }
+        paneToggle.press = { [weak board] in board?.onPopOut?() }
         // While the pane is open the close button closes it; when shut, the
         // whole section hides (the menu's ⌘⌥I brings the pane back).
         paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
@@ -373,6 +362,14 @@ final class MainWindowFactory {
             NSLayoutConstraint.activate([
                 board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: 92 - TabScroller.spill),
                 board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
+            ])
+            let pin = board.tabScroller.pin
+            titlebar.addSubview(pin, positioned: .above, relativeTo: nil)
+            NSLayoutConstraint.activate([
+                pin.leadingAnchor.constraint(equalTo: board.tabScroller.trailingAnchor, constant: -TabScroller.spill),
+                pin.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
+                pin.widthAnchor.constraint(equalToConstant: 28),
+                pin.heightAnchor.constraint(equalToConstant: 28),
             ])
         }
         window.toolbarStyle = .unified
@@ -443,7 +440,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     private static let helpID = NSToolbarItem.Identifier("yatt.help")
 
-    init(searchHost: NSView, help: GlassButton, paneToggle: GlassButton, paneClose: GlassButton) {
+    init(searchHost: NSView, help: GlassButton, paneToggle: NSView, paneClose: GlassButton) {
         super.init()
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
@@ -570,4 +567,37 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         ])
         return host
     }
+}
+
+/// A sign to click with nothing around it, darker under the pointer.
+private final class BareButton: NSButton {
+    var press: (() -> Void)?
+
+    init(symbol: String) {
+        super.init(frame: NSRect(x: 0, y: 0, width: Layout.titlebarItemSize, height: Layout.titlebarItemSize))
+        let size = NSImage.SymbolConfiguration(pointSize: Typography.toolbarPaneIconSize, weight: .regular)
+        image = (NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(named: symbol))?
+            .withSymbolConfiguration(size)
+        imagePosition = .imageOnly
+        isBordered = false
+        contentTintColor = Palette.textSecondary
+        target = self
+        action = #selector(pressed)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: Layout.titlebarItemSize, height: Layout.titlebarItemSize)
+    }
+
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+
+    @objc private func pressed() { press?() }
+    override func mouseEntered(with event: NSEvent) { contentTintColor = Palette.textPrimary }
+    override func mouseExited(with event: NSEvent) { contentTintColor = Palette.textSecondary }
 }
