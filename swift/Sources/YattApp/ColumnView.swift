@@ -2639,9 +2639,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // A note emptied: its plate is dropped from where it was.
         let kept = Set(newRows.filter { !$0.hasNote }.map(\.taskId))
         for (index, row) in rows.enumerated() where row.hasNote && kept.contains(row.taskId) {
-            if let overlay, let rect = noteBadge(index), let sheet = noteSheet(index, rect) {
-                NoteLanding.drop(sheet, from: rect, in: overlay)
-            }
+            if let overlay, let rect = noteBadge(index) { NoteLanding.drop(from: rect, in: overlay) }
         }
         let fresh = newRows.filter { $0.hasNote && bare.contains($0.taskId) }.map(\.taskId)
         guard !fresh.isEmpty else { return }
@@ -2650,44 +2648,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         DispatchQueue.main.async { [weak self] in
             guard let self, let overlay else { return }
             for id in fresh {
-                guard let index = rows.firstIndex(where: { $0.taskId == id }), let rect = noteBadge(index),
-                      let sheet = noteSheet(index, rect) else {
+                guard let index = rows.firstIndex(where: { $0.taskId == id }), let rect = noteBadge(index) else {
                     noteFlying.remove(id)
                     continue
                 }
-                NoteLanding.fly(sheet, to: rect, in: overlay) { [weak self] in
+                NoteLanding.fly(to: rect, in: overlay) { [weak self] in
                     self?.noteFlying.remove(id)
                     self?.overlay?.needsDisplay = true
                 }
             }
             overlay.needsDisplay = true
         }
-    }
-
-    /// The plate as a picture on paper.
-    private func noteSheet(_ index: Int, _ rect: NSRect) -> CGImage? {
-        let flying = noteFlying
-        noteFlying.remove(rows[index].taskId)
-        defer { noteFlying = flying }
-        let image = NSImage(size: rect.size, flipped: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                let move = NSAffineTransform()
-                move.translateX(by: -rect.minX, yBy: -rect.minY)
-                move.concat()
-                NSColor.textBackgroundColor.setFill()
-                NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5).fill()
-                self?.drawNoteBadge(index)
-                return true
-            }
-        }
-        var proposed = NSRect(origin: .zero, size: rect.size)
-        let scale = NSAffineTransform()
-        scale.scale(by: window?.backingScaleFactor ?? 2)
-        var cg: CGImage?
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            cg = image.cgImage(forProposedRect: &proposed, context: nil, hints: [.ctm: scale])
-        }
-        return cg
     }
 
     /// The badge of a task that has a note: a small page right after the last

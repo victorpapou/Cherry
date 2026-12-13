@@ -1,117 +1,217 @@
 import AppKit
 import QuartzCore
 
-/// A new note's plate arrives as a leaf of paper on the wind (owner
-/// 2026-12-14): it flies in from the words' side, goes round a loop, its
-/// surface waving, twisting and curling, and lies down flat. A note taken away
-/// is let go: it crumples a little and flutters down. The sheet is a mesh of
-/// tiles, each warped to its four corners; every frame is laid out ahead.
+/// A new note's plate flies in as a sheet of paper and a note taken away
+/// twists off (owner 2026-12-14, tuned frame by frame on video). The sheet is
+/// drawn as vector outlines laid out ahead for every frame.
 final class NoteLanding: NSView {
-    static let columns = 11
-    static let rows = 8
-    static let flight: CFTimeInterval = 1.1
-    static let fall: CFTimeInterval = 0.8
-    private static let reach: CGFloat = 170
-
     enum Way { case landing, falling }
+
+    static let landing: CFTimeInterval = 1.9
+    static let falling: CFTimeInterval = 0.95
+    private static let reach: CGFloat = 70
+    private static let size = CGSize(width: 18, height: 14)
+    private static let radius: CGFloat = 4.5
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    /// A point of the sheet (`u`, `v` from 0 to 1, y up) at `t`: where it is
-    /// seen, about the landing spot, and how far it is turned from the light.
-    static func vertex(_ u: CGFloat, _ v: CGFloat, t: CGFloat, size: CGSize, way: Way) -> CGPoint3 {
-        let along = way == .landing ? 1 - pow(1 - t, 2) : t
-        // How far from flat: flying in it dies out, falling off it grows.
-        let loose = way == .landing ? pow(1 - t, 1.2) : min(1, t * 3)
-        var x = (u - 0.5) * size.width, y = (v - 0.5) * size.height
-        let wave = t * .pi * (way == .landing ? 6 : 5)
-        // A wave along the leaf, a lesser one across, and two corners curling.
-        var z = size.width * loose * (
-            0.24 * sin(u * .pi * 1.7 - wave)
-                + 0.1 * sin(v * .pi * 1.4 - wave * 1.3 + u * 2)
-                + 0.42 * pow(u * v, 2) + 0.3 * pow((1 - u) * (1 - v), 2) * sin(wave * 0.7)
-        )
-        // The wind wrings it along its length.
-        let twist = (u - 0.5) * 1.5 * loose * sin(wave * 0.6 + 1)
-        (y, z) = (y * cos(twist) - z * sin(twist), y * sin(twist) + z * cos(twist))
-        func roll(_ a: CGFloat) { (x, y) = (x * cos(a) - y * sin(a), x * sin(a) + y * cos(a)) }
-        func pitch(_ a: CGFloat) { (y, z) = (y * cos(a) - z * sin(a), y * sin(a) + z * cos(a)) }
-        func yaw(_ a: CGFloat) { (x, z) = (x * cos(a) + z * sin(a), -x * sin(a) + z * cos(a)) }
-        let move: CGPoint
+    // MARK: - Where the sheet is at a moment
+
+    struct Pose {
+        var at = CGPoint.zero
+        var roll: CGFloat = 0, bow: CGFloat = 0, axis: CGFloat = 0
+        var flip: CGFloat = 0, scale: CGFloat = 1, alpha: CGFloat = 1
+
+        /// A point of the flat sheet (about its middle, y up): bowed without
+        /// stretching, turned over, seen with perspective.
+        func place(_ p: CGPoint) -> CGPoint {
+            let c = cos(axis), s = sin(axis)
+            let d = p.x * c + p.y * s, e = -p.x * s + p.y * c
+            let bent = abs(bow) > 1e-4
+            let d2 = bent ? sin(bow * d) / bow : d, z = bent ? (1 - cos(bow * d)) / bow : 0
+            let x = d2 * c - e * s, y = d2 * s + e * c
+            let near = scale / (1 - (-x * sin(flip) + z * cos(flip)) / 40)
+            let x2 = (x * cos(flip) + z * sin(flip)) * near, y2 = y * near
+            return CGPoint(
+                x: at.x + x2 * cos(roll) - y2 * sin(roll), y: at.y + x2 * sin(roll) + y2 * cos(roll)
+            )
+        }
+    }
+
+    private static func ease(_ a: CGFloat) -> CGFloat {
+        let a = min(max(a, 0), 1)
+        return a * a * (3 - 2 * a)
+    }
+
+    /// A cubic-bezier timing, as in CSS.
+    private static func timing(_ t: CGFloat, _ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) -> CGFloat {
+        func at(_ m: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
+            3 * (1 - m) * (1 - m) * m * a + 3 * (1 - m) * m * m * b + m * m * m
+        }
+        var low: CGFloat = 0, high: CGFloat = 1
+        for _ in 0..<30 {
+            let middle = (low + high) / 2
+            if at(middle, x1, x2) < t { low = middle } else { high = middle }
+        }
+        return at(low, y1, y2)
+    }
+
+    /// A monotone curve through many points that ends dead still.
+    private static func smooth(_ points: [(CGFloat, CGFloat)], _ x: CGFloat) -> CGFloat {
+        let n = points.count
+        let h = (0..<n - 1).map { points[$0 + 1].0 - points[$0].0 }
+        let d = (0..<n - 1).map { (points[$0 + 1].1 - points[$0].1) / h[$0] }
+        var m = [d[0]]
+        for i in 1..<n - 1 { m.append(d[i - 1] * d[i] <= 0 ? 0 : 2 / (1 / d[i - 1] + 1 / d[i])) }
+        m.append(0)
+        let i = (0..<n - 1).first { x <= points[$0 + 1].0 } ?? n - 2
+        let s = (x - points[i].0) / h[i], s2 = s * s, s3 = s2 * s
+        return (2 * s3 - 3 * s2 + 1) * points[i].1 + (s3 - 2 * s2 + s) * h[i] * m[i]
+            + (-2 * s3 + 3 * s2) * points[i + 1].1 + (s3 - s2) * h[i] * m[i + 1]
+    }
+
+    private typealias Curve = (CGPoint, CGPoint, CGPoint, CGPoint)
+
+    private static func walk(_ curves: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)])
+        -> [CGPoint] {
+        curves.flatMap { c in
+            (0...200).map { step -> CGPoint in
+                let t = CGFloat(step) / 200, m = 1 - t
+                let a = m * m * m, b = 3 * m * m * t, d = 3 * m * t * t, e = t * t * t
+                return CGPoint(x: a * c.0 + b * c.2 + d * c.4 + e * c.6, y: a * c.1 + b * c.3 + d * c.5 + e * c.7)
+            }
+        }
+    }
+
+    /// The point `share` of the way along a polyline, by length.
+    private static func along(_ points: [CGPoint], _ share: CGFloat) -> CGPoint {
+        var lengths: [CGFloat] = [0]
+        for (a, b) in zip(points, points.dropFirst()) {
+            lengths.append(lengths[lengths.count - 1] + hypot(b.x - a.x, b.y - a.y))
+        }
+        let want = share * lengths[lengths.count - 1]
+        return points[lengths.firstIndex { $0 >= want } ?? points.count - 1]
+    }
+
+    /// Offsets from the landing spot: in from the words' side, off downwards.
+    private static let wayIn = walk([(-34, 3, -26, -3, -20, 9, -13, 9), (-13, 9, -7, 9, -6, 0, 0, 0)])
+    private static let wayOff = walk([(0, 0, 3, 2, 5, -4, 6, -12)])
+    private static let place: [(CGFloat, CGFloat)] = [
+        (0.1, 0.48), (0.2, 0.60), (0.3, 0.70), (0.4, 0.78), (0.5, 0.845), (0.6, 0.898), (0.7, 0.938),
+        (0.8, 0.968), (0.88, 0.985), (0.95, 0.996), (1, 1),
+    ]
+    private static let turn: [(CGFloat, CGFloat)] = [
+        (0, 0), (0.12, 0.17), (0.25, 0.35), (0.38, 0.51), (0.5, 0.65), (0.62, 0.77), (0.74, 0.87),
+        (0.85, 0.94), (0.93, 0.98), (1, 1),
+    ]
+
+    static func pose(_ t: CGFloat, _ way: Way) -> Pose {
+        var pose = Pose()
         switch way {
         case .landing:
-            let away = 1 - along
-            let turn = min(max((along - 0.2) / 0.65, 0), 1)
-            let angle = 2 * .pi * turn * turn * (3 - 2 * turn)
-            let grow = 1 + 0.3 * away
-            (x, y, z) = (x * grow, y * grow, z * grow)
-            pitch(0.9 * away)
-            yaw(0.5 * away * sin(wave * 0.5))
-            roll(angle)
-            move = CGPoint(x: -130 * away + 24 * sin(angle), y: 24 * (1 - cos(angle)) - 8 * sin(.pi * along))
+            // Where it is and how far it has turned are timed apart, so the
+            // turn is still finishing while the sheet settles; the last seven
+            // frames are of a flat sheet.
+            let start = timing(0.235, 0.34, 0.22, 0.22, 1)
+            let flat = 1 - 7 / 60 / CGFloat(landing)
+            let first = start / 0.85
+            let q = first + (1 - first) * smooth(turn, min(1, t / flat))
+            let v = 0.85 * q
+            pose.at = along(wayIn, smooth([(0, start)] + place, t))
+            pose.flip = 2 * .pi * ease(q)
+            let depth = pow(sin(.pi * ease(q)), 2)
+            pose.roll = 48 * .pi / 180 * sin(v * .pi * 2) * pow(max(1 - v, 0), 0.8) * (1 - pow(q, 6))
+            pose.bow = 0.15 * sin(v * .pi * 2.3 + 0.5) * pow(max(1 - q, 0), 0.96)
+            pose.axis = (28 + 25 * v) * .pi / 180
+            pose.scale = 1 + 0.3 * depth
+            pose.alpha = min(1, 0.3 + 0.7 * t * CGFloat(landing) / 0.18)
         case .falling:
-            pitch(1.3 * t * sin(t * .pi * 2.5))
-            yaw(1.1 * t * sin(t * .pi * 2))
-            roll(-0.9 * t + 0.6 * sin(t * .pi * 3) * t)
-            // Side to side as a leaf drops, lifting at the end of each swing.
-            move = CGPoint(x: 18 * sin(t * .pi * 3) + 14 * t, y: 24 * t - 96 * t * t + 7 * abs(sin(t * .pi * 3)) * t)
+            let u = timing(t, 0.65, 0, 0.35, 1)
+            pose.at = along(wayOff, u)
+            pose.flip = u * .pi * 0.4
+            pose.roll = -62 * .pi / 180 * u
+            pose.bow = 0.11 * ease(u * 1.6)
+            pose.axis = 35 * .pi / 180
+            pose.scale = 1 - 0.14 * u
+            pose.alpha = 1 - u * u * u
         }
-        let near = 1 / (1 - z / 180)
-        // The slope along the wave shades it.
-        return CGPoint3(x: x * near + move.x, y: y * near + move.y,
-                        shade: min(0.22, loose * abs(cos(u * .pi * 1.7 - wave)) * 0.2))
+        // Seen near edge on, a bowed sheet's outline crossed itself into knots
+        // and tails: it flattens as it turns edge on.
+        pose.bow *= pow(cos(pose.flip), 2)
+        return pose
     }
 
-    struct CGPoint3 { var x, y, shade: CGFloat }
+    // MARK: - The sheet's outlines
 
-    /// The transform that lays a `size` tile, centred on its own position,
-    /// onto the corners `q` (from bottom left, anticlockwise): the nearest
-    /// parallelogram. A true perspective fit blows up on a tile seen edge on.
-    static func warp(_ size: CGSize, onto q: [CGPoint3]) -> CATransform3D {
-        var m = CATransform3DIdentity
-        m.m11 = (q[1].x - q[0].x + q[2].x - q[3].x) / 2 / size.width
-        m.m12 = (q[1].y - q[0].y + q[2].y - q[3].y) / 2 / size.width
-        m.m21 = (q[3].x - q[0].x + q[2].x - q[1].x) / 2 / size.height
-        m.m22 = (q[3].y - q[0].y + q[2].y - q[1].y) / 2 / size.height
-        m.m41 = q.reduce(0) { $0 + $1.x } / 4
-        m.m42 = q.reduce(0) { $0 + $1.y } / 4
-        return m
-    }
-
-    /// The four corners of a tile at `t`, a hair apart so no seams show.
-    static func corners(_ column: Int, _ row: Int, t: CGFloat, size: CGSize, way: Way) -> [CGPoint3] {
-        let q = [(0, 0), (1, 0), (1, 1), (0, 1)].map {
-            vertex(CGFloat(column + $0.0) / CGFloat(columns), CGFloat(row + $0.1) / CGFloat(rows),
-                   t: t, size: size, way: way)
+    /// A rectangle with continuous corners about its middle, as points.
+    private static let rim: [CGPoint] = {
+        let (a, b, c, d, e, f, g): (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) =
+            (1.52866, 1.08849, 0.86841, 0.63149, 0.07491, 0.37282, 0.16906)
+        let corner = walk([(a, 0, b, 0, c, 0, d, e), (d, e, f, g, g, f, e, d), (e, d, 0, c, 0, b, 0, a)])
+            .enumerated().filter { $0.offset % 8 == 0 }.map(\.element)
+        var out: [CGPoint] = []
+        for (sx, sy, back) in [(1, 1, true), (-1, 1, false), (-1, -1, true), (1, -1, false)] as [(CGFloat, CGFloat, Bool)] {
+            let points = corner.map {
+                CGPoint(x: sx * (size.width / 2 - $0.x * radius), y: sy * (size.height / 2 - $0.y * radius))
+            }
+            out += back ? points.reversed() : points
         }
-        let cx = q.reduce(0) { $0 + $1.x } / 4, cy = q.reduce(0) { $0 + $1.y } / 4
-        return q.map {
-            let dx = $0.x - cx, dy = $0.y - cy, length = max(hypot(dx, dy), 0.01)
-            return CGPoint3(x: $0.x + dx / length * 0.35, y: $0.y + dy / length * 0.35, shade: $0.shade)
+        // Straight sides too are cut fine, so they can bow.
+        return zip(out, out.dropFirst() + out.prefix(1)).flatMap { p, q in
+            let parts = max(1, Int(hypot(q.x - p.x, q.y - p.y) / 0.4))
+            return (0..<parts).map {
+                let t = CGFloat($0) / CGFloat(parts)
+                return CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)
+            }
         }
+    }()
+
+    private static let lines: [[CGPoint]] = [(3, 9), (0, 9), (-3, 5.5)].map { (y: CGFloat, width: CGFloat) in
+        (0...24).map { CGPoint(x: -4.5 + width * CGFloat($0) / 24, y: y) }
     }
 
-    /// Flies `sheet` onto `target` (in `host`'s coordinates).
-    static func fly(_ sheet: CGImage, to target: NSRect, in host: NSView, done: @escaping @MainActor () -> Void) {
-        play(.landing, sheet, target, host, done: done)
+    static func outline(_ pose: Pose, about centre: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        path.addLines(between: rim.map { pose.place($0) }.map { CGPoint(x: $0.x + centre.x, y: $0.y + centre.y) })
+        path.closeSubpath()
+        return path
     }
 
-    /// Lets `sheet` go from `target`: it flutters down and fades.
-    static func drop(_ sheet: CGImage, from target: NSRect, in host: NSView) {
-        play(.falling, sheet, target, host, done: {})
+    static func writing(_ pose: Pose, about centre: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        for line in lines {
+            path.addLines(between: line.map { pose.place($0) }.map { CGPoint(x: $0.x + centre.x, y: $0.y + centre.y) })
+        }
+        return path
     }
 
-    private static func play(
-        _ way: Way, _ sheet: CGImage, _ target: NSRect, _ host: NSView, done: @escaping @MainActor () -> Void
-    ) {
+    // MARK: - Playing
+
+    /// Flies the plate onto `target` (in `host`'s coordinates).
+    static func fly(to target: NSRect, in host: NSView, done: @escaping @MainActor () -> Void) {
+        play(.landing, target, host, done: done)
+    }
+
+    /// Lets the plate at `target` go.
+    static func drop(from target: NSRect, in host: NSView) {
+        play(.falling, target, host, done: {})
+    }
+
+    private static func play(_ way: Way, _ target: NSRect, _ host: NSView, done: @escaping @MainActor () -> Void) {
         let view = NoteLanding(frame: target.insetBy(dx: -reach, dy: -reach))
         view.wantsLayer = true
         host.addSubview(view)
         guard let ground = view.layer else { return done() }
-        let tile = CGSize(width: target.width / CGFloat(columns), height: target.height / CGFloat(rows))
-        let frames = 60
-        let times = (0...frames).map { CGFloat($0) / CGFloat(frames) }
-        let length = way == .landing ? flight : fall
+        var ink = CGColor(gray: 0.7, alpha: 1), paper = CGColor(gray: 1, alpha: 1)
+        host.effectiveAppearance.performAsCurrentDrawingAppearance {
+            ink = NSColor.quaternaryLabelColor.cgColor
+            paper = NSColor.textBackgroundColor.cgColor
+        }
+        let length = way == .landing ? landing : falling
+        let frames = Int(length * 120)
+        let poses = (0...frames).map { pose(CGFloat($0) / CGFloat(frames), way) }
+        let centre = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        let outlines = poses.map { outline($0, about: centre) }
         func animate(_ layer: CALayer, _ key: String, _ values: [Any]) {
             let animation = CAKeyframeAnimation(keyPath: key)
             animation.values = values
@@ -120,9 +220,6 @@ final class NoteLanding: NSView {
             animation.isRemovedOnCompletion = false
             layer.add(animation, forKey: key)
         }
-        let seen = times.map {
-            Float(way == .landing ? min(1, $0 * 7) : 1 - pow($0, 3))
-        }
         CATransaction.begin()
         CATransaction.setCompletionBlock {
             MainActor.assumeIsolated {
@@ -130,28 +227,35 @@ final class NoteLanding: NSView {
                 view.removeFromSuperview()
             }
         }
-        let wide = CGFloat(sheet.width) / CGFloat(columns), high = CGFloat(sheet.height) / CGFloat(rows)
-        for column in 0..<columns {
-            for row in 0..<rows {
-                let piece = CALayer()
-                piece.bounds = CGRect(origin: .zero, size: tile)
-                piece.position = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-                // The picture's rows count from the top, the mesh's from the foot.
-                piece.contents = sheet.cropping(to: CGRect(
-                    x: CGFloat(column) * wide, y: CGFloat(rows - 1 - row) * high, width: wide, height: high
-                ).integral)
-                let shade = CALayer()
-                shade.frame = piece.bounds
-                shade.backgroundColor = NSColor.black.cgColor
-                shade.opacity = 0
-                piece.addSublayer(shade)
-                ground.addSublayer(piece)
-                let shapes = times.map { corners(column, row, t: $0, size: target.size, way: way) }
-                animate(piece, "transform", shapes.map { NSValue(caTransform3D: warp(tile, onto: $0)) })
-                animate(piece, "opacity", seen)
-                animate(shade, "opacity", shapes.map { q in Float(q.reduce(0) { $0 + $1.shade } / 4) })
-            }
+        let sheet = CALayer()
+        sheet.frame = view.bounds
+        ground.addSublayer(sheet)
+        func shape(_ width: CGFloat, fill: CGColor?) -> CAShapeLayer {
+            let shape = CAShapeLayer()
+            shape.frame = view.bounds
+            shape.fillColor = fill
+            shape.strokeColor = ink
+            shape.lineWidth = width
+            shape.lineJoin = .round
+            shape.lineCap = .round
+            shape.contentsScale = host.window?.backingScaleFactor ?? 2
+            return shape
         }
+        let face = shape(1, fill: paper)
+        sheet.addSublayer(face)
+        animate(face, "path", outlines)
+        let text = shape(1.1, fill: nil)
+        sheet.addSublayer(text)
+        animate(text, "path", poses.map { writing($0, about: centre) })
+        // The writing never pokes past the edge, and is gone on the back and
+        // edge on.
+        let mask = CAShapeLayer()
+        mask.frame = view.bounds
+        mask.fillColor = .black
+        text.mask = mask
+        animate(mask, "path", outlines)
+        animate(text, "opacity", poses.map { Float(ease((cos($0.flip) - 0.15) / 0.35)) })
+        animate(sheet, "opacity", poses.map { Float($0.alpha) })
         CATransaction.commit()
     }
 }

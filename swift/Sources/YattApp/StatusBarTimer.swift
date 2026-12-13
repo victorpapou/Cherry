@@ -7,8 +7,6 @@ import YattFFIBindings
 /// its buttons, the choice of timer and the tasks being worked on; a right
 /// click a plain menu (owner 2026-12-14). The button redraws only when the
 /// minute, the phase or the state changes.
-// CUSTOM-VIEW: AppKit has no control for a progress disc inside an
-// NSStatusItem — the tomato is drawn into an NSImage.
 @MainActor
 final class StatusBarTimer: NSObject, NSPopoverDelegate {
     struct TaskRow: Identifiable {
@@ -31,6 +29,10 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let engine: TimerEngine
     private var lastKey: TimerLookKey?
+    private var fill: Double?
+    private var cut: CGFloat = 0
+    /// The stopwatch stands in the bar as text.
+    private var minutes = false
     private let popover = NSPopover()
     private var ticker: Timer?
     private let model = MenuModel()
@@ -47,7 +49,7 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(clicked)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        statusItem.button?.image = Self.tomato(fill: 1, rest: true, pause: false)
+        statusItem.button?.image = TomatoIcon.image(fill: nil, open: 0)
     }
 
     /// Publishes a new timer state and the tracked tasks.
@@ -63,63 +65,41 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
 
     // MARK: - Button
 
+    /// The tomato alone, with nothing to read beside it (owner 2026-12-14);
+    /// the stopwatch has no tomato and keeps its minutes.
     private func redraw(_ state: TimerState) {
         guard let button = statusItem.button else { return }
         let look = TimerLook(state)
-        button.image = look.disc.map {
-            Self.tomato(fill: $0, rest: state.phase == .idle, pause: state.phase != .work && state.phase != .idle)
-        }
-        button.appearsDisabled = look.dimmed
-        // Monospaced digits so «1 ч 05 мин» does not wiggle.
-        button.attributedTitle = look.label.map { label in
-            NSAttributedString(
-                string: (look.disc != nil ? " " : "") + label,
+        fill = state.phase == .idle ? nil : look.disc
+        minutes = look.disc == nil
+        if let label = look.label, minutes {
+            button.image = nil
+            button.appearsDisabled = look.dimmed
+            // Monospaced digits so «1 ч 05 мин» does not wiggle.
+            button.attributedTitle = NSAttributedString(
+                string: label,
                 attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
             )
-        } ?? NSAttributedString(string: "")
+            return
+        }
+        button.attributedTitle = NSAttributedString(string: "")
+        button.appearsDisabled = false
+        let paused = state.phase != .idle && !state.isRunning
+        // The pause cuts the tomato open, and going on closes it.
+        Glide.value(
+            self, "cut", from: cut, to: paused ? 1 : 0, law: Motion.normal.eased,
+            apply: { [weak self] in
+                self?.cut = $0
+                self?.paint()
+            }
+        )
+        paint()
     }
 
-    /// A tomato as a pie chart: what is left of the phase, red at work and
-    /// green on a break; at rest a plain template outline.
-    static func tomato(fill: Double, rest: Bool, pause: Bool) -> NSImage {
-        let side: CGFloat = 18
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
-            let centre = NSPoint(x: side / 2, y: side / 2 - 1)
-            let radius: CGFloat = 7.5
-            let body = NSBezierPath(ovalIn: NSRect(
-                x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius
-            ))
-            let red: NSColor = rest ? .black : pause ? .systemGreen : .systemRed
-            red.withAlphaComponent(rest ? 0.2 : 0.28).setFill()
-            body.fill()
-            if rest {
-                NSColor.black.setStroke()
-                body.lineWidth = 1.5
-                body.stroke()
-            } else {
-                let wedge = NSBezierPath()
-                wedge.move(to: centre)
-                wedge.appendArc(
-                    withCenter: centre, radius: radius, startAngle: 90, endAngle: 90 - 360 * fill, clockwise: true
-                )
-                wedge.close()
-                red.setFill()
-                wedge.fill()
-            }
-            // The stalk and two leaves on top.
-            (rest ? NSColor.black : .systemGreen).setFill()
-            let top = centre.y + radius
-            let leaves = NSBezierPath()
-            leaves.move(to: NSPoint(x: centre.x, y: top - 1.5))
-            for point in [(-4.5, 0.5), (-1.2, 0.3), (0, 3.2), (1.2, 0.3), (4.5, 0.5)] {
-                leaves.line(to: NSPoint(x: centre.x + point.0, y: top + point.1))
-            }
-            leaves.close()
-            leaves.fill()
-            return true
-        }
-        image.isTemplate = rest
-        return image
+    private func paint() {
+        // A frame of the cut may land after the stopwatch has taken over.
+        guard !minutes else { return }
+        statusItem.button?.image = TomatoIcon.image(fill: fill, open: Double(cut))
     }
 
     // MARK: - Clicks
@@ -261,11 +241,11 @@ struct MenuPanel: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Picker("", selection: Binding(get: { stopwatch }, set: { owner?.choose(stopwatch: $0) })) {
-                Text("Помидор").tag(false)
-                Text("Таймер").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden()
+            LensTabs(
+                labels: ["Помидор", "Таймер"], selected: stopwatch ? 1 : 0,
+                width: 252, select: { owner?.choose(stopwatch: $0 == 1) }
+            )
+            .fixedSize()
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(clock).font(.system(size: 30, weight: .semibold).monospacedDigit())
