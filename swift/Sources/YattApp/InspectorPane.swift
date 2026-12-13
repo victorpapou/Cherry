@@ -44,7 +44,7 @@ final class InspectorViewController: NSViewController {
         // материал .inspector»).
         let root = NSView()
         view = root
-        content.fadeTop = 96
+        content.fadeTop = 64
 
         content.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(content)
