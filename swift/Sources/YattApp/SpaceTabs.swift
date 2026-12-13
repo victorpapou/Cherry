@@ -381,6 +381,12 @@ final class SpaceTabs: NSView {
             tab.button.toolTip = index < 9 ? "⌘\(index + 1)" : nil
         }
         plate.show(tabs.map(\.twin))
+        // The faces stand by the new order at once, not by the old places.
+        var x: CGFloat = 0
+        plate.place(tabs.map { tab in
+            defer { x += tab.face.width + Self.gap }
+            return NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
+        })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             // Already carrying again: it stays on top.
             guard let self, pull?.moving != true else { return }
@@ -1394,6 +1400,9 @@ final class TabScroller: NSScrollView {
     let tabs: SpaceTabs
     private let fade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
+    /// Clear room round the row: the glass swells past its tab under the
+    /// finger, and a scroll view cuts whatever leaves it.
+    static let spill: CGFloat = 8
 
     /// The most the row may take.
     var room: CGFloat = 80 {
@@ -1409,11 +1418,12 @@ final class TabScroller: NSScrollView {
         verticalScrollElasticity = .none
         borderType = .noBorder
         automaticallyAdjustsContentInsets = false
+        contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
         documentView = tabs
         tabs.translatesAutoresizingMaskIntoConstraints = true
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        heightAnchor.constraint(equalToConstant: tabs.intrinsicContentSize.height).isActive = true
+        heightAnchor.constraint(equalToConstant: tabs.intrinsicContentSize.height + 2 * Self.spill).isActive = true
         wide = widthAnchor.constraint(equalToConstant: 200)
         wide?.isActive = true
         contentView.postsBoundsChangedNotifications = true
@@ -1433,7 +1443,7 @@ final class TabScroller: NSScrollView {
     private func fit() {
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
-        wide?.constant = min(size.width, max(80, room))
+        wide?.constant = min(size.width, max(80, room)) + 2 * Self.spill
         melt()
     }
 
@@ -1443,9 +1453,9 @@ final class TabScroller: NSScrollView {
     }
 
     @objc private func melt() {
-        let over = tabs.frame.width - bounds.width
+        let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
         guard over > 0.5, bounds.width > 64 else { layer?.mask = nil; return }
-        let x = contentView.bounds.minX
+        let x = contentView.bounds.minX + Self.spill
         let edge = 32 / bounds.width
         let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
         CATransaction.begin()
@@ -1465,7 +1475,8 @@ final class TabScroller: NSScrollView {
             return super.scrollWheel(with: event)
         }
         let step = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
-        let x = min(max(contentView.bounds.minX - step, 0), max(0, tabs.frame.width - bounds.width))
+        let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
+        let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
         contentView.scroll(to: NSPoint(x: x, y: 0))
         reflectScrolledClipView(contentView)
     }

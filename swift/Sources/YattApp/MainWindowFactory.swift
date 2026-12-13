@@ -371,7 +371,7 @@ final class MainWindowFactory {
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
             titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
-                board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: 92),
+                board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: 92 - TabScroller.spill),
                 board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
             ])
         }

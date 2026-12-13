@@ -685,3 +685,102 @@ final class ShortcutCellView: NSTableCellView {
         KeycapView(text)
     }
 }
+
+/// Any form laid over the window as the help sheet is: the dimmed window, the
+/// frosted glass plate with its own shadow, the same way in and out.
+@MainActor
+final class PanelSheet: NSObject {
+    private static var shown: PanelSheet?
+    private static let room: CGFloat = 48
+    private static let radius: CGFloat = 32
+
+    private let panel: PanelWindow
+    private let plate: NSView
+    private let scrim: Scrim
+    private weak var host: NSWindow?
+
+    static func present(_ content: NSView, over parent: NSWindow) {
+        guard shown == nil, let frameView = parent.contentView?.superview else { return }
+        shown = PanelSheet(content, over: parent, in: frameView)
+    }
+
+    static func close() {
+        shown?.leave()
+        shown = nil
+    }
+
+    private init(_ content: NSView, over parent: NSWindow, in frameView: NSView) {
+        let size = content.fittingSize
+        let plate = NSView(frame: NSRect(x: Self.room, y: Self.room, width: size.width, height: size.height))
+        content.frame = plate.bounds
+        plate.addSubview(content)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: plate.bounds)
+            glass.cornerRadius = Self.radius
+            let frost = Frost(frame: plate.bounds)
+            frost.radius = Self.radius
+            plate.addSubview(frost, positioned: .below, relativeTo: nil)
+            plate.addSubview(glass, positioned: .below, relativeTo: nil)
+        }
+        plate.wantsLayer = true
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+        shadow.shadowBlurRadius = 28
+        shadow.shadowOffset = NSSize(width: 0, height: -10)
+        plate.shadow = shadow
+        let holder = NSView(frame: plate.frame.insetBy(dx: -Self.room, dy: -Self.room))
+        holder.wantsLayer = true
+        holder.addSubview(plate)
+        panel = PanelWindow(contentRect: holder.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isReleasedWhenClosed = false
+        panel.contentView = holder
+        self.plate = plate
+        host = parent
+        scrim = Scrim(frame: frameView.bounds)
+        super.init()
+        scrim.autoresizingMask = [.width, .height]
+        scrim.alphaValue = 0
+        frameView.addSubview(scrim)
+        panel.setFrameOrigin(NSPoint(
+            x: (parent.frame.midX - panel.frame.width / 2).rounded(),
+            y: (parent.frame.midY - panel.frame.height / 2).rounded()
+        ))
+        pose(0)
+        parent.addChildWindow(panel, ordered: .above)
+        panel.makeKeyAndOrderFront(nil)
+        Glide.alpha(scrim, to: 1)
+        Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.bouncy2, apply: { [weak self] in
+            self?.pose($0)
+        })
+    }
+
+    private func pose(_ shown: CGFloat) {
+        guard let layer = plate.layer else { return }
+        let scale = 0.9 + 0.1 * shown
+        let size = plate.bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.setAffineTransform(CGAffineTransform(
+            a: scale, b: 0, c: 0, d: scale,
+            tx: size.width * (1 - scale) / 2, ty: size.height * (1 - scale) / 2 - 8 * (1 - shown)
+        ))
+        CATransaction.commit()
+        panel.alphaValue = min(max(shown * 1.6, 0), 1)
+    }
+
+    private func leave() {
+        host?.makeKeyAndOrderFront(nil)
+        panel.ignoresMouseEvents = true
+        Glide.value(self, "shown", from: 1, to: 0, law: Motion.faster.eased, apply: { [self] in
+            pose($0)
+        }, done: { [self] in
+            host?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        })
+        scrim.passes = true
+        Glide.alpha(scrim, to: 0) { [scrim] in scrim.removeFromSuperview() }
+    }
+}

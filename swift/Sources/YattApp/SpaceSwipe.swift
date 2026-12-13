@@ -17,19 +17,17 @@ final class SwipeScrollView: NSScrollView {
     var turn: ((Bool) -> Void)?
 
     /// How far the fingers go past the end before it turns.
-    static let pull: CGFloat = 140
+    static let pull: CGFloat = 220
 
     private var fingers = false
     private var armed = false
     /// Finger travel past the end, and the band's stretch when let go.
     private var pulled: CGFloat = 0
+    private var atStart = false
+    private var atEnd = false
     private var stretch: CGFloat = 0
     private let sign = SwipeSign()
     private var watch: NSObjectProtocol?
-
-    override func wantsForwardedScrollEvents(for axis: NSEvent.GestureAxis) -> Bool {
-        axis == .horizontal
-    }
 
     /// How far past an end: negative before the start, positive after the end.
     var overshoot: CGFloat {
@@ -48,30 +46,39 @@ final class SwipeScrollView: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        begin(event)
+        if event.phase.contains(.began) {
+            fingers = true
+            pulled = 0
+            // A scroll across the board that runs into its end is not a pull:
+            // it has to set off from there.
+            let x = contentView.bounds.minX
+            let end = max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width)
+            atStart = x <= 0.5
+            atEnd = x >= end - 0.5
+        }
+        let go = event.phase.contains(.ended) && armed
+        let over = overshoot
+        let leaving = !event.phase.intersection([.ended, .cancelled]).isEmpty
+        if leaving {
+            fingers = false
+            armed = false
+            stretch = abs(over)
+        }
         super.scrollWheel(with: event)
         if fingers, event.phase.contains(.changed) {
-            pulled = overshoot == 0 ? 0 : pulled + abs(event.scrollingDeltaX)
+            count(event.scrollingDeltaX, event.scrollingDeltaY)
             follow()
         }
-        end(event)
-    }
-
-    /// A column hands on only what moves: the fingers landing and leaving
-    /// it tells the board itself. Hearing either twice changes nothing.
-    func begin(_ event: NSEvent) {
-        guard event.phase.contains(.began), !fingers else { return }
-        fingers = true
-        pulled = 0
-    }
-
-    func end(_ event: NSEvent) {
-        guard fingers, event.phase.contains(.ended) || event.phase.contains(.cancelled) else { return }
-        let go = armed && event.phase.contains(.ended), over = overshoot
-        fingers = false
-        armed = false
-        stretch = abs(over)
         if go, over != 0 { turn?(over > 0) }
+    }
+
+    /// Travel towards the far side of the end, taken back on the way back.
+    private func count(_ dx: CGFloat, _ dy: CGFloat) {
+        let over = overshoot
+        guard over != 0, over > 0 ? atEnd : atStart else { return pulled = 0 }
+        // Fingers to the left (negative) stretch the far end.
+        let outward = over > 0 ? -dx : dx
+        if abs(dx) > 2 * abs(dy) { pulled = max(0, pulled + outward) }
     }
 
     /// The sign comes out with the pull and goes home with the band.

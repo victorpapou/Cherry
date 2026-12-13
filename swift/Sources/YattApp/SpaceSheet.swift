@@ -11,33 +11,21 @@ enum SpaceSheet {
         _ title: String, name: String, icon: String, color: NSColor, in window: NSWindow,
         done: @escaping (_ name: String, _ icon: String) -> Void
     ) {
-        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        let view = SpaceForm(title: title, color: Color(nsColor: color), name: name, icon: icon) {
-            [weak window, weak sheet] result in
-            guard let window, let sheet else { return }
-            window.endSheet(sheet)
+        let view = SpaceForm(title: title, color: Color(nsColor: color), name: name, icon: icon) { result in
+            PanelSheet.close()
             if let result { done(result.0, result.1) }
         }
-        let host = NSHostingController(rootView: view)
-        sheet.contentViewController = host
-        sheet.setContentSize(host.view.fittingSize)
-        window.beginSheet(sheet)
+        PanelSheet.present(NSHostingView(rootView: view), over: window)
     }
 
     static func confirmDelete(
         _ name: String, icon: String, color: NSColor, in window: NSWindow, done: @escaping () -> Void
     ) {
-        let sheet = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        let view = DeleteForm(name: name, icon: icon, color: Color(nsColor: color)) {
-            [weak window, weak sheet] yes in
-            guard let window, let sheet else { return }
-            window.endSheet(sheet)
+        let view = DeleteForm(name: name, icon: icon, color: Color(nsColor: color)) { yes in
+            PanelSheet.close()
             if yes { done() }
         }
-        let host = NSHostingController(rootView: view)
-        sheet.contentViewController = host
-        sheet.setContentSize(host.view.fittingSize)
-        window.beginSheet(sheet)
+        PanelSheet.present(NSHostingView(rootView: view), over: window)
     }
 }
 

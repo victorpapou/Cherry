@@ -1,4 +1,5 @@
 import AppKit
+import YattUI
 
 /// The keys held right now, by the sign a plate shows.
 @MainActor
@@ -70,7 +71,7 @@ enum Keycap {
     static func draw(_ text: String, in rect: NSRect, pressed: Bool) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         // The edge under the face.
-        NSColor(white: dark ? 0.06 : 0.74, alpha: 1).setFill()
+        Palette.contentBG.setFill()
         TaskImages.continuous(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face), 5).fill()
         let top = NSRect(
             x: rect.minX, y: rect.minY + (pressed ? 0.25 : travel), width: rect.width, height: face

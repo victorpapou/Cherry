@@ -953,7 +953,9 @@ final class TaskSlide {
             editor.addSubview(stage)
             stages.append(stage)
         }
-        flying.forEach { root.addSubview($0) }
+        let sky = Self.under(header: editors.first, in: root)
+        flying.forEach { sky.addSubview($0) }
+        stages.append(sky)
         cards = flying
         var left = moves.count
         for move in moves {
@@ -963,6 +965,33 @@ final class TaskSlide {
                 if left == 0, let self, self.cards.first === marker { self.finish() }
             }
         }
+    }
+
+    /// Where cards fly: the window below the columns' headers, melting at
+    /// their line. It counts as the root does, so frames need no converting.
+    private static func under(header editor: NSView?, in root: NSView) -> DragStage {
+        var rect = root.bounds
+        var view = editor
+        while let now = view, !(now is BoardView) { view = now.superview }
+        let flipped = root.isFlipped
+        if let board = view as? BoardView {
+            let line = root.convert(NSPoint(x: 0, y: board.headerLine), from: board).y
+            if flipped { rect = NSRect(x: 0, y: line, width: rect.width, height: rect.maxY - line) }
+            else { rect.size.height = line }
+        }
+        let sky = DragStage(frame: rect)
+        sky.bounds = rect
+        sky.wantsLayer = true
+        let mask = CAGradientLayer()
+        mask.frame = sky.layer?.bounds ?? rect
+        let downward = sky.layer?.contentsAreFlipped() ?? true
+        mask.startPoint = CGPoint(x: 0.5, y: downward ? 0 : 1)
+        mask.endPoint = CGPoint(x: 0.5, y: downward ? 1 : 0)
+        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
+        mask.locations = [0, NSNumber(value: Double(min(16 / max(rect.height, 1), 1)))]
+        sky.layer?.mask = mask
+        root.addSubview(sky)
+        return sky
     }
 
     private func finish() {

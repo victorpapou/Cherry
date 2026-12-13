@@ -494,24 +494,63 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
 /// The column text editor. A native `NSTextView` backed by TextKit 2; the
 /// only custom drawing is the per-paragraph checkbox and subtask tree line,
 /// which AppKit has no control for (they are part of a text line, not a view).
-/// The column itself never scrolls sideways (the text wraps to its width):
-/// with no give on that axis AppKit hands the sideways swipe to the board,
-/// which asks for it (`SwipeScrollView`). Axes are the system's own affair.
+/// The column itself never scrolls sideways (the text wraps to its width),
+/// but a plain `NSScrollView` swallows horizontal wheel deltas: a sideways
+/// gesture is handed up to the board.
 private final class ColumnScrollView: NSScrollView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        horizontalScrollElasticity = .none
-    }
-
-    required init?(coder: NSCoder) { fatalError("no coder") }
+    /// The way the gesture set off; its whole run and momentum keep to it,
+    /// so a wobble of the finger does not slide the board (owner 2026-12-13).
+    private var sideways: Bool?
+    private var travel = CGSize.zero
 
     override func scrollWheel(with event: NSEvent) {
+        // The board hears the fingers land and leave, whichever way they go:
+        // its rubber band and the swipe past an end need both.
+        let edge = !event.phase.intersection([.began, .ended, .cancelled]).isEmpty
         var view = superview
         while let now = view, !(now is SwipeScrollView) { view = now.superview }
-        let board = view as? SwipeScrollView
-        board?.begin(event)
-        super.scrollWheel(with: event)
-        board?.end(event)
+        defer { if edge, sideways != true { view?.scrollWheel(with: Self.still(event)) } }
+        let dx = abs(event.scrollingDeltaX)
+        let dy = abs(event.scrollingDeltaY)
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            sideways = nil
+            travel = .zero
+        }
+        // A mouse wheel has no gesture: each notch speaks for itself.
+        let free = event.phase.isEmpty && event.momentumPhase.isEmpty
+        if free {
+            sideways = dx > dy
+        } else if sideways == nil {
+            // The first grain of a gesture points anywhere: judge it by a few
+            // points of way, and sideways only when plainly so.
+            travel.width += dx
+            travel.height += dy
+            if travel.width + travel.height >= 12 { sideways = travel.width > travel.height * 3 }
+        }
+        if sideways == true {
+            nextResponder?.scrollWheel(with: event)
+            return
+        }
+        // Vertical: nothing sideways goes on up to the board.
+        guard dx > 0, let copy = event.cgEvent?.copy() else { return super.scrollWheel(with: event) }
+        for field: CGEventField in [
+            .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2,
+        ] {
+            copy.setIntegerValueField(field, value: 0)
+        }
+        super.scrollWheel(with: NSEvent(cgEvent: copy) ?? event)
+    }
+
+    /// The same event, moving nothing.
+    private static func still(_ event: NSEvent) -> NSEvent {
+        guard let copy = event.cgEvent?.copy() else { return event }
+        for field: CGEventField in [
+            .scrollWheelEventDeltaAxis1, .scrollWheelEventPointDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1,
+            .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2,
+        ] {
+            copy.setIntegerValueField(field, value: 0)
+        }
+        return NSEvent(cgEvent: copy) ?? event
     }
 }
 
