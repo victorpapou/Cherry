@@ -730,6 +730,10 @@ private final class BadgeView: NSView {
             context.setBlendMode(.overlay)
             strengths = [0.55, 0.35, 0.25]
         }
+        // Light grey swallows a faint white rim: its own is stronger.
+        if tint == nil, paper {
+            strengths = [0.7, 0.45, 0.4]
+        }
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,
                               colors: strengths.map(ink) as CFArray,
