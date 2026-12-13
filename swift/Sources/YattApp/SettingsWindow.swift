@@ -210,10 +210,10 @@ final class TileStrip: NSScrollView {
         super.init(frame: .zero)
         let row = NSView(frame: NSRect(
             x: 0, y: 0,
-            width: CGFloat(tiles.count) * (TreeTile.size.width + 6) + 10, height: TreeTile.size.height
+            width: CGFloat(tiles.count) * (TreeTile.size.width + 12) + 4, height: TreeTile.size.height
         ))
         for (index, tile) in tiles.enumerated() {
-            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * (TreeTile.size.width + 6), y: 0)
+            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * (TreeTile.size.width + 12), y: 0)
             row.addSubview(tile)
         }
         documentView = row
@@ -667,16 +667,16 @@ final class SettingsWindow {
 
     init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 426, height: 580),
+            contentRect: NSRect(x: 0, y: 0, width: 444, height: 580),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 426, height: 580))
+        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 444, height: 580))
         // One size for every page.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 426, height: 580))
+        window.setContentSize(NSSize(width: 444, height: 580))
         window.title = "Настройки"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
