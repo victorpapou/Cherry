@@ -61,9 +61,9 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 110, height: 110)
-    /// The plate's corner (owner 2026-12-13: 12 or 16, not settled).
-    static var radius: CGFloat = 16
+    static let size = NSSize(width: 110, height: 118)
+    /// The plate's corner (owner 2026-12-13).
+    static let radius: CGFloat = 12
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -84,7 +84,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 84) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 92) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -99,7 +99,7 @@ final class TreeTile: NSButton {
         }
         NSGraphicsContext.saveGraphicsState()
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), Self.radius - 1).addClip()
-        // The list goes on to the right and below: one soft shape cuts both.
+        // The words run on to the right and fade there.
         if let context = NSGraphicsContext.current?.cgContext, let mask = Self.cut(picture.size) {
             context.clip(to: picture, mask: mask)
         }
@@ -113,29 +113,18 @@ final class TreeTile: NSButton {
         name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 7))
     }
 
-    /// White where the list shows. A single rounded corner: full up to
-    /// `core`, then gone smoothly with the distance from it, so the right and
-    /// bottom fades are one shape and not two laid over each other.
+    /// White where the list shows, gone smoothly towards the right edge over
+    /// more than half the plate.
     private static func cut(_ size: NSSize) -> CGImage? {
-        let scale = 2
-        let width = Int(size.width) * scale, height = Int(size.height) * scale
-        let fade = (x: CGFloat(36), y: CGFloat(22))
-        // Below, the fade runs past the edge: the fifth box, cut at its
-        // middle, still shows.
-        let core = (x: size.width - fade.x, y: size.height - 13)
-        var pixels = [UInt8](repeating: 0, count: width * height)
-        for row in 0..<height {
-            // The view is flipped: the image's first row lands at the bottom.
-            let y = CGFloat(height - 1 - row) / CGFloat(scale)
-            for column in 0..<width {
-                let x = CGFloat(column) / CGFloat(scale)
-                let far = min(1, hypot(max(0, x - core.x) / fade.x, max(0, y - core.y) / fade.y))
-                pixels[row * width + column] = UInt8((255 * (1 - far * far * (3 - 2 * far))).rounded())
-            }
+        let width = Int(size.width) * 2
+        let fade: CGFloat = 62
+        let pixels = (0..<width).map { column -> UInt8 in
+            let far = min(1, max(0, CGFloat(column) / 2 - (size.width - fade)) / fade)
+            return UInt8((255 * (1 - far * far * (3 - 2 * far))).rounded())
         }
         guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
         return CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+            width: width, height: 1, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
@@ -150,7 +139,7 @@ final class TreeTile: NSButton {
     /// the board's own box, step and line shapes, shrunk together.
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let depths = [0, 1, 2, 1, 0, 1]
+        let depths = [0, 1, 2, 1]
         let side: CGFloat = 11
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
