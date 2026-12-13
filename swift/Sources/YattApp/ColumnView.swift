@@ -2740,8 +2740,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         rim.curve(to: NSPoint(x: edge.minX + r, y: edge.minY),
                   controlPoint1: NSPoint(x: edge.minX, y: edge.minY + k), controlPoint2: NSPoint(x: edge.minX + k, y: edge.minY))
         rim.close()
+        // Paper is white, on a grey row too; under the pointer it darkens.
+        if !store.noteMatches(rows[index]) {
+            NSColor.textBackgroundColor.setFill()
+            rim.fill()
+        }
         if turned > 0 {
-            NSColor.labelColor.withAlphaComponent(0.022 * turned).setFill()
+            NSColor.labelColor.withAlphaComponent(0.06 * turned).setFill()
             rim.fill()
         }
         ink.setStroke()
