@@ -34,4 +34,23 @@ final class NestDropTests: XCTestCase {
         XCTAssertEqual(titles(store, .inProgress), before)
         XCTAssertEqual(titles(store, .backlog), ["c:0"])
     }
+
+    /// A dragged task takes its own subtasks down with it, and one undo lifts them all.
+    func test_nestingKeepsTheSubtasks() throws {
+        let store = SharedBoardFixture.store
+        SharedBoardFixture.clearBoard()
+        for title in ["b", "a"] {
+            try store.dispatch([.create(column: .inProgress, after: nil, parent: nil, title: title)])
+        }
+        let b = store.snapshot(.inProgress).first { $0.title == "b" }!.id
+        try store.dispatch([.create(column: .inProgress, after: nil, parent: b, title: "b1")])
+        let before = titles(store, .inProgress)
+        XCTAssertEqual(before, ["a:0", "b:0", "b1:1"])
+
+        try store.dispatch([.place(ids: [b], to: .inProgress, before: nil, depth: 1)])
+        XCTAssertEqual(titles(store, .inProgress), ["a:0", "b:1", "b1:2"])
+
+        try store.dispatch([.undo])
+        XCTAssertEqual(titles(store, .inProgress), before)
+    }
 }
