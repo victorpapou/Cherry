@@ -2302,6 +2302,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         _ style: TreeStyle, parentX: CGFloat, endX: CGFloat, startY: CGFloat, centerY: CGFloat, last: Bool
     ) -> CGPath? {
         let radius: CGFloat = 4
+        // Every bare corner has the same short way down, the first child's too.
+        let startY = style == .elbows ? centerY - 10 : startY
         guard centerY - startY > radius else { return nil }
         let path = CGMutablePath()
         if style == .dots {
@@ -2309,13 +2311,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             path.addEllipse(in: CGRect(x: parentX - 2, y: centerY - 2, width: 4, height: 4))
             return path
         }
-        // A corner alone keeps only a short way down from above it.
-        path.move(to: CGPoint(x: parentX, y: style == .elbows ? max(startY, centerY - 10) : startY))
+        path.move(to: CGPoint(x: parentX, y: startY))
         switch style {
         case .dots:
             break
         case .lines:
-            path.addLine(to: CGPoint(x: parentX, y: centerY))
+            // Down to the last box's foot, 1 pt short of it.
+            path.addLine(to: CGPoint(x: parentX, y: centerY + Layout.checkboxSize / 2 - 1))
         case .corner where last, .elbows:
             // A continuous corner: it starts earlier than an arc of the same
             // radius and eases into the turn.
