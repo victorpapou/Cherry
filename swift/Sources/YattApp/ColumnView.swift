@@ -2072,12 +2072,19 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
         rim.stroke()
+        // The bare symbol painted over with the rim's own colour: a palette
+        // colour with alpha came out fainter than the outline beside it.
         let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
-            .applying(.init(paletteColors: [.tertiaryLabelColor]))
         guard let glyph = NSImage(systemSymbolName: "text.menu", accessibilityDescription: "Заметка")?
             .withSymbolConfiguration(configuration)
         else { return }
-        glyph.draw(
+        let inked = NSImage(size: glyph.size, flipped: false) { area in
+            glyph.draw(in: area)
+            NSColor.tertiaryLabelColor.set()
+            area.fill(using: .sourceIn)
+            return true
+        }
+        inked.draw(
             in: NSRect(x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
                        width: glyph.size.width, height: glyph.size.height),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
