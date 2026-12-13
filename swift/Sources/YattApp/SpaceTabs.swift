@@ -110,9 +110,7 @@ final class SpaceTabs: NSView {
         guard doomed[id] == nil else { return }
         let timer = Timer(timeInterval: Self.grace, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.doomed[id] = nil
-                self?.scatter(id)
-                finish()
+                self?.settle(id, finish)
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -120,10 +118,42 @@ final class SpaceTabs: NSView {
         faces(of: id).forEach { $0.doom(for: Self.grace, of: Self.grace) }
     }
 
+    /// The count is over: the ring becomes a ticked box and goes, then the space.
+    private func settle(_ id: String, _ finish: @escaping @MainActor () -> Void) {
+        let quick = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !quick { faces(of: id).forEach { $0.tickOff() } }
+        let timer = Timer(timeInterval: quick ? 0.05 : 0.8, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.doomed[id] = nil
+                finish()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        doomed[id] = (timer, Date())
+    }
+
     func revive(_ id: String) {
         guard let doom = doomed.removeValue(forKey: id) else { return }
         doom.timer.invalidate()
         faces(of: id).forEach { $0.revive() }
+    }
+
+    static let agentAt = Notification.Name("yatt.agentAt")
+    private var thinking: [String: Timer] = [:]
+
+    /// An agent touched a space: its tab thinks until the calls stop.
+    @objc private func agent(_ note: Notification) {
+        guard let id = note.object as? String, window != nil else { return }
+        if thinking[id] == nil { faces(of: id).forEach { $0.think(true) } }
+        thinking[id]?.invalidate()
+        let timer = Timer(timeInterval: 8, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.thinking[id] = nil
+                self?.faces(of: id).forEach { $0.think(false) }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        thinking[id] = timer
     }
 
     private func faces(of id: String) -> [TabFace] {
@@ -192,23 +222,6 @@ final class SpaceTabs: NSView {
             slide.duration = slide.settlingDuration
             view.layer?.add(slide, forKey: "close")
         }
-    }
-
-    /// What is left of a deleted tab flies apart as dust.
-    private func scatter(_ id: String) {
-        guard let button = tabs.first(where: { $0.id == id })?.button, window != nil,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        wantsLayer = true
-        let area = convert(button.bounds, from: button).insetBy(dx: 6, dy: 8)
-        let dust = Dust.emitter(size: area.size, color: Palette.textPrimary, in: effectiveAppearance)
-        dust.emitterPosition = CGPoint(x: area.midX, y: area.midY)
-        dust.emitterShape = .rectangle
-        dust.birthRate = 1
-        dust.emitterCells?.first?.birthRate = 2600
-        layer?.addSublayer(dust)
-        dust.beginTime = CACurrentMediaTime()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { dust.birthRate = 0 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { dust.removeFromSuperlayer() }
     }
 
     private func rebuild(_ spaces: [SpaceInfo]) {
@@ -318,6 +331,10 @@ final class SpaceTabs: NSView {
     private var bandArea: (view: NSView, area: NSTrackingArea)?
 
     override func viewDidMoveToWindow() {
+        NotificationCenter.default.removeObserver(self, name: Self.agentAt, object: nil)
+        if window != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(agent(_:)), name: Self.agentAt, object: nil)
+        }
         super.viewDidMoveToWindow()
         watchClicks()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
@@ -833,7 +850,8 @@ private final class TabFace: NSView {
         steam = nil
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let dust = Dust.emitter(
-            size: CGSize(width: 2, height: 12), color: Palette.textPrimary, in: effectiveAppearance
+            size: CGSize(width: 2, height: 12), color: label.textColor ?? Palette.textSecondary,
+            in: effectiveAppearance
         )
         dust.emitterShape = .rectangle
         dust.emitterCells?.first?.birthRate = 70
@@ -848,6 +866,106 @@ private final class TabFace: NSView {
         dust.add(run, forKey: "run")
         layer?.addSublayer(dust)
         steam = dust
+    }
+
+    /// The ring squares off into a checkbox, is ticked, and fades away.
+    func tickOff() {
+        guard isDoomed, ring.count == 2 else { return }
+        steam?.birthRate = 0
+        func box(_ side: CGFloat, _ radius: CGFloat) -> CGPath {
+            CGPath(roundedRect: CGRect(x: -side / 2, y: -side / 2, width: side, height: side),
+                   cornerWidth: radius, cornerHeight: radius, transform: nil)
+        }
+        ring[1].removeAllAnimations()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring[1].opacity = 0
+        CATransaction.commit()
+        let shape = ring[0]
+        var ink = CGColor(gray: 0.5, alpha: 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance { ink = Palette.textSecondary.cgColor }
+        shape.strokeColor = ink
+        let square = CABasicAnimation(keyPath: "path")
+        square.fromValue = box(11, 5.5)
+        square.toValue = box(12, 3.5)
+        square.duration = 0.25
+        square.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        shape.path = box(12, 3.5)
+        shape.add(square, forKey: "square")
+        let tick = CAShapeLayer()
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: -3, y: 0))
+        line.addLine(to: CGPoint(x: -1, y: -2.5))
+        line.addLine(to: CGPoint(x: 3.2, y: 2.5))
+        tick.path = line
+        tick.fillColor = nil
+        tick.strokeColor = ink
+        tick.lineWidth = 1.6
+        tick.lineCap = .round
+        tick.lineJoin = .round
+        shape.addSublayer(tick)
+        let draw = CABasicAnimation(keyPath: "strokeEnd")
+        draw.fromValue = 0
+        draw.toValue = 1
+        draw.beginTime = CACurrentMediaTime() + 0.2
+        draw.duration = 0.2
+        draw.fillMode = .backwards
+        tick.add(draw, forKey: "draw")
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.beginTime = CACurrentMediaTime() + 0.55
+        fade.duration = 0.25
+        fade.fillMode = .both
+        fade.isRemovedOnCompletion = false
+        shape.add(fade, forKey: "fade")
+    }
+
+    private var thought: [CALayer] = []
+
+    /// An agent is at work in this space: three dots that hop by turns, and a
+    /// gleam running over the name.
+    func think(_ on: Bool) {
+        thought.forEach { $0.removeFromSuperlayer() }
+        thought = []
+        layer?.mask = nil
+        guard on else { return }
+        wantsLayer = true
+        layoutSubtreeIfNeeded()
+        var ink = CGColor(gray: 0.5, alpha: 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance { ink = Palette.textSecondary.cgColor }
+        for n in 0..<3 {
+            let dot = CALayer()
+            dot.frame = CGRect(x: bounds.width - 18 + CGFloat(n) * 4.5, y: bounds.midY - 1.5, width: 3, height: 3)
+            dot.cornerRadius = 1.5
+            dot.backgroundColor = ink
+            let hop = CAKeyframeAnimation(keyPath: "opacity")
+            hop.values = [0.25, 1, 0.25, 0.25]
+            hop.keyTimes = [0, 0.25, 0.5, 1]
+            hop.duration = 1.1
+            hop.repeatCount = .infinity
+            hop.beginTime = CACurrentMediaTime() + Double(n) * 0.18
+            dot.add(hop, forKey: "hop")
+            layer?.addSublayer(dot)
+            thought.append(dot)
+        }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, bounds.width > 0 else { return }
+        let gleam = CAGradientLayer()
+        gleam.frame = bounds
+        gleam.startPoint = CGPoint(x: 0, y: 0.5)
+        gleam.endPoint = CGPoint(x: 1, y: 0.5)
+        let solid = NSColor.black.cgColor, thin = NSColor.black.withAlphaComponent(0.35).cgColor
+        gleam.colors = [solid, solid, thin, solid, solid]
+        let from = Double(label.frame.minX / bounds.width), to = Double(min(label.frame.maxX / bounds.width, 0.86))
+        func stops(_ at: Double) -> [NSNumber] { [0, at - 0.1, at, at + 0.1, 1].map { NSNumber(value: $0) } }
+        gleam.locations = stops(from + 0.1)
+        let run = CABasicAnimation(keyPath: "locations")
+        run.fromValue = stops(from + 0.1)
+        run.toValue = stops(max(to - 0.05, from + 0.15))
+        run.duration = 1.3
+        run.repeatCount = .infinity
+        gleam.add(run, forKey: "gleam")
+        layer?.mask = gleam
     }
 
     func revive() {
@@ -992,7 +1110,7 @@ private enum Dust {
         cell.xAcceleration = 10
         cell.alphaSpeed = -1
         appearance.performAsCurrentDrawingAppearance {
-            cell.color = color.withAlphaComponent(0.85).cgColor
+            cell.color = color.cgColor
         }
         let layer = CAEmitterLayer()
         layer.emitterSize = size
@@ -1165,7 +1283,7 @@ private final class BadgeView: NSView {
 
 /// «⋯» with a round fill of its own that fades in under the mouse.
 private final class DotsButton: NSButton {
-    private let round = HoverFill(alpha: 0.12)
+    private let round = HoverFill(alpha: 0.06)
     /// Whether the mouse is over the dots: the icon's tint is labelColor on
     /// hover, secondaryLabelColor without (owner 2026-12-13).
     private var hovered = false {

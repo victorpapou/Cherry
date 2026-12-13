@@ -217,7 +217,7 @@ public enum Layout {
     public static let hairline: CGFloat = 0.67
     public static let divider: CGFloat = 1
 
-    public static let cardRadius: CGFloat = 16
+    public static let cardRadius: CGFloat = 14
 
     /// Detail pane, pane-local (the pane starts at window x = width − 400).
     public static let paneContentX: CGFloat = 24

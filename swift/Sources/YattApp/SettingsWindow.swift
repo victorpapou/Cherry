@@ -383,12 +383,12 @@ private struct PageIcon: View {
 /// Radian's rows and cards (owner 2026-12-13: one to one), under square
 /// tabs, an icon over its name.
 private enum Radian {
-    static let row: CGFloat = 40
+    static let row: CGFloat = 42
     /// Between islands, as in Radian (21 pt off the owner's picture).
     static let gap: CGFloat = 21
     /// A row is 12 in from the card, its labels 4 more (owner 2026-12-13).
     static let inset: CGFloat = 12
-    static let labelInset: CGFloat = 4
+    static let labelInset: CGFloat = 2
     /// Measured off the owner's Radian picture, as the row and insets are.
     static let radius: CGFloat = 16
 
@@ -434,7 +434,7 @@ private struct BlockingSettings: View {
                     if !trusted {
                         Card {
                             row("Нужен доступ в системе") {
-                                Button("Открыть настройки", action: ask)
+                                Button("Открыть настройки", action: ask).buttonStyle(Plate())
                             }
                         }
                     }
@@ -453,7 +453,7 @@ private struct BlockingSettings: View {
                             ForEach(blocker.rules.apps, id: \.self) { id in
                                 row(Self.name(id)) { remove { $0.apps.removeAll { $0 == id } } }
                             }
-                            row("Приложение") { Button("Добавить…", action: addApp) }
+                            row("Приложение") { Button("Добавить…", action: addApp).buttonStyle(Plate()) }
                         }
                     }
                     .disabled(!trusted)
@@ -535,6 +535,21 @@ extension View {
                     .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                     .padding(-1)
             )
+    }
+}
+
+/// The button in a row, as Radian's «Check Now».
+private struct Plate: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 14)
+            .frame(height: 25)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.13 : 0.07), in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.07)))
+            .contentShape(shape)
     }
 }
 

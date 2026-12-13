@@ -5,6 +5,8 @@ import YattUI
 @MainActor
 enum Keyboard {
     static let changed = Notification.Name("yatt.keys")
+    /// A key went down anew, the same as before too.
+    static let struck = Notification.Name("yatt.strike")
     private(set) static var down: Set<String> = []
     private static var monitor: Any?
 
@@ -22,6 +24,9 @@ enum Keyboard {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
             let kept = MainActor.assumeIsolated { () -> Bool in
                 take(event)
+                if event.type == .keyDown, !event.isARepeat {
+                    NotificationCenter.default.post(name: struck, object: nil)
+                }
                 // ↩ and ⎋ still close the help.
                 return event.type == .keyDown && down.isDisjoint(with: ["↩", "⎋"]) && practised.contains(down)
             }
@@ -112,14 +117,13 @@ enum Keycap {
 final class KeycapView: NSView {
     private let text: String
     private let combo: Set<String>?
-    /// The plate the confetti flies from: the combo's own key.
+    /// The plate the combo counts by: the combo's own key.
     private let throwsConfetti: Bool
     private var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
     private var lit = false {
         didSet {
             guard lit != oldValue else { return }
             needsDisplay = true
-            if lit, throwsConfetti { Confetti.burst(from: self) }
         }
     }
 
@@ -135,6 +139,7 @@ final class KeycapView: NSView {
         setAccessibilityLabel(text)
         Keyboard.watch()
         NotificationCenter.default.addObserver(self, selector: #selector(keys), name: Keyboard.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(struck), name: Keyboard.struck, object: nil)
     }
 
     @available(*, unavailable)
@@ -149,53 +154,9 @@ final class KeycapView: NSView {
         lit = combo.map { down == $0 } ?? false
     }
 
+    /// Every fresh strike of a whole combo counts.
+    @objc private func struck() { if lit, throwsConfetti { Combo.hit(from: self) } }
+
     override func draw(_ dirtyRect: NSRect) { Keycap.draw(text, in: bounds, pressed: pressed, lit: lit) }
 }
 
-/// A short burst of paper from a key.
-@MainActor
-enum Confetti {
-    private static let paper: CGImage? = {
-        let context = CGContext(
-            data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        )
-        context?.setFillColor(CGColor(gray: 1, alpha: 1))
-        context?.fill(CGRect(x: 0, y: 0, width: 12, height: 8))
-        return context?.makeImage()
-    }()
-
-    static func burst(from view: NSView) {
-        guard !view.visibleRect.isEmpty, let ground = view.window?.contentView, let layer = ground.layer,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let emitter = CAEmitterLayer()
-        let spot = ground.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), from: view)
-        emitter.emitterPosition = spot
-        let colors: [NSColor] = [.systemRed, .systemOrange, .systemYellow, .systemGreen, .systemBlue, .systemPurple, .systemPink]
-        emitter.emitterCells = colors.map { color in
-            let cell = CAEmitterCell()
-            cell.contents = paper
-            cell.color = color.cgColor
-            cell.birthRate = 110
-            cell.lifetime = 1.1
-            cell.lifetimeRange = 0.3
-            cell.velocity = 150
-            cell.velocityRange = 70
-            // Up and to the sides, then it falls.
-            cell.emissionLongitude = ground.isFlipped ? -.pi / 2 : .pi / 2
-            cell.emissionRange = .pi / 2.5
-            cell.yAcceleration = ground.isFlipped ? 420 : -420
-            cell.spin = 4
-            cell.spinRange = 8
-            cell.scale = 0.45
-            cell.scaleRange = 0.2
-            cell.alphaSpeed = -0.8
-            return cell
-        }
-        emitter.beginTime = CACurrentMediaTime()
-        emitter.zPosition = 100
-        layer.addSublayer(emitter)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { emitter.birthRate = 0 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { emitter.removeFromSuperlayer() }
-    }
-}

@@ -9,6 +9,18 @@ struct AgentTools {
     /// Text still in the editors is saved before the agent reads or writes.
     var flush: () -> Void = {}
 
+    /// The tab of the space being worked in shows it.
+    private func touched(_ name: String, _ arguments: [String: Any]) {
+        guard name != "list_spaces" else { return }
+        let task = arguments["id"] as? String ?? arguments["parent"] as? String
+        let column = arguments["column"] as? String
+        let space = task.flatMap { id in rows().first { $0.row.taskId == id }?.space.id }
+            ?? arguments["space"] as? String
+            ?? column.flatMap { id in store.spaces.first { $0.columns.contains { $0.id.value == id } }?.id }
+            ?? store.currentSpace
+        NotificationCenter.default.post(name: SpaceTabs.agentAt, object: space)
+    }
+
     private struct Found {
         let space: SpaceInfo
         let column: ColumnInfo
@@ -17,6 +29,7 @@ struct AgentTools {
 
     func call(_ name: String, _ arguments: [String: Any]) throws -> String {
         flush()
+        defer { touched(name, arguments) }
         func text(_ key: String) throws -> String {
             guard let value = arguments[key] as? String,
                   !value.trimmingCharacters(in: .whitespaces).isEmpty else {

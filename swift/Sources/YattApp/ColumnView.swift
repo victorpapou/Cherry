@@ -145,7 +145,6 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         scrollView.documentView = editor
         addSubview(scrollView)
 
-        iconControl.fills = true
         editor.onUpOut = { [weak self] x in
             guard let self else { return }
             editTitle()
@@ -238,7 +237,9 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         if count > 0 { badge.count = count }
         let appears = badge.isHidden && count > 0
         badge.isHidden = count == 0
-        iconControl.fills = true
+        // A plate under the sign only where a click does something.
+        iconControl.fills = count > 0
+        iconControl.round = 10
         iconControl.toolTip = count > 0 ? "Убрать готовые в «Готово»" : nil
         if appears {
             badge.alphaValue = 0
@@ -413,7 +414,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             width: titleWidth,
             height: Typography.columnTitleLineHeight
         )
-        iconControl.frame = iconSlot.frame.insetBy(dx: -4, dy: -4)
+        iconControl.frame = iconSlot.frame.insetBy(dx: -7, dy: -7)
         placeBadge()
         fadeTitle()
 
@@ -811,7 +812,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let picture = pictureSet(at: convert(event.locationInWindow, from: nil))
         hoverPicture(picture.map { $0.paths[$0.index] })
         let point = convert(event.locationInWindow, from: nil)
-        hoverNote(row(at: point).flatMap { noteBadge($0)?.contains(point) == true ? rows[$0].taskId : nil })
+        hoverNote(row(at: point).flatMap { noteZone($0)?.contains(point) == true ? rows[$0].taskId : nil })
         updateCommandHover(flags: event.modifierFlags)
         pointAtCheckbox(event)
     }
@@ -826,7 +827,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func pointAtCheckbox(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let badged = row(at: point).flatMap(noteBadge)?.insetBy(dx: -4, dy: -4).contains(point) == true
+        let badged = row(at: point).flatMap(noteZone)?.contains(point) == true
         if checkboxRow(at: point) != nil || pictureSet(at: point) != nil || badged {
             NSCursor.pointingHand.set()
         } else if event.modifierFlags.contains(.option) {
@@ -1332,6 +1333,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     func apply(rows newRows: [TaskRow], caret: Int? = nil, forceFullRebuild: Bool = false) {
         noteShuffles(to: newRows)
         guard !isApplyingSnapshot else { return }
+        land(newRows)
 
         var effective = newRows
         if let pending = pendingRename,
@@ -2446,7 +2448,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let point = convert(event.locationInWindow, from: nil)
         // The note's badge opens it in a window of its own.
         if event.modifierFlags.intersection([.command, .option, .shift]).isEmpty, let index = row(at: point),
-           noteBadge(index)?.insetBy(dx: -4, dy: -4).contains(point) == true
+           noteZone(index)?.contains(point) == true
         {
             flushPendingRename()
             NotificationCenter.default.post(name: NoteWindows.open, object: rows[index].taskId)
@@ -2526,7 +2528,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
 
         // The badge opens the note.
-        if let index = rows.indices.first(where: { noteBadge($0)?.contains(point) == true }) {
+        if let index = rows.indices.first(where: { noteZone($0)?.contains(point) == true }) {
             onTaskTap?(rows[index].id)
             return
         }
@@ -2619,6 +2621,29 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private static let badgeSize = NSSize(width: 19, height: 15)
 
+    /// Where the plate answers the pointer: well beyond its own edges.
+    func noteZone(_ index: Int) -> NSRect? {
+        noteBadge(index)?.insetBy(dx: -9, dy: -9)
+    }
+
+    /// How far a new plate has flown in: 1 once it lies flat.
+    private var noteLanding: [String: CGFloat] = [:]
+
+    private func land(_ newRows: [TaskRow]) {
+        let bare = Set(rows.filter { !$0.hasNote }.map(\.taskId))
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        for id in newRows.filter({ $0.hasNote && bare.contains($0.taskId) }).map(\.taskId) {
+            noteLanding[id] = 0
+            Glide.value(self, "land-\(id)", from: 0, to: 1, law: Motion.slower.bouncy1, apply: { [weak self] in
+                self?.noteLanding[id] = $0
+                self?.overlay?.needsDisplay = true
+            }, done: { [weak self] in
+                self?.noteLanding[id] = nil
+                self?.overlay?.needsDisplay = true
+            })
+        }
+    }
+
     /// The badge of a task that has a note: a small page right after the last
     /// word of its title.
     func noteBadge(_ index: Int) -> NSRect? {
@@ -2642,6 +2667,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
+        // A leaf blown in: it swings and flaps, then lies down flat.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if let p = noteLanding[rows[index].taskId], let context = NSGraphicsContext.current?.cgContext {
+            let away = 1 - p, wind = sin(min(p, 1) * .pi * 3) * max(away, 0)
+            context.setAlpha(min(max(p * 3, 0), 1))
+            context.translateBy(x: rect.midX + 22 * away + 5 * wind, y: rect.midY - 18 * away)
+            context.rotate(by: 0.7 * wind - 0.35 * away)
+            context.scaleBy(x: (0.4 + 0.6 * p) * (1 - 0.35 * abs(wind)), y: 0.4 + 0.6 * p)
+            context.translateBy(x: -rect.midX, y: -rect.midY)
+        }
         // A search that found the note lights its plate.
         if store.noteMatches(rows[index]) {
             SoftSelection.found.setFill()

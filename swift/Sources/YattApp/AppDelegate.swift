@@ -162,6 +162,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let statusBar = StatusBarTimer(engine: engine)
         self.statusBar = statusBar
         statusBar.onOpenWindow = { [weak self] in self?.showMainWindow() }
+        statusBar.onStart = { [weak self] mode in
+            self?.dispatchRunningTimer(mode == .stopwatch ? .timerStopwatch : .timerStartPause)
+        }
+        statusBar.onSettings = { [weak self] in
+            self?.showMainWindow()
+            self?.showSettingsAction(nil)
+        }
+        statusBar.onTaskDone = { [weak self] id in
+            guard let self else { return }
+            scene.board.flushPendingEdits()
+            _ = try? store.dispatch([.setDone(id: id, done: true)])
+            engine.refresh(force: true)
+        }
         statusBar.onPauseResume = { [weak self] in self?.dispatchRunningTimer(.timerStartPause) }
         statusBar.onStop = { [weak self] in self?.dispatchRunningTimer(.timerStop) }
         statusBar.onSkip = { [weak self] in self?.dispatchRunningTimer(.timerSkip) }
@@ -273,9 +286,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let top = store.core.snapshot(column: store.trackedColumn).filter { $0.parent == nil }
         let active = Set(state.activeTaskIds)
         let rows = top.filter { active.contains($0.taskId) }
-        let chosen = rows.isEmpty ? top : rows
+        let chosen = (rows.isEmpty ? top : rows).filter { !$0.done }
         return chosen.map {
             StatusBarTimer.TaskRow(
+                id: $0.id,
                 taskId: $0.taskId,
                 title: $0.title,
                 totalMs: store.taskTime(taskId: $0.taskId)
