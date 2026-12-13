@@ -151,6 +151,13 @@ final class BoardStore {
         columnsChanged()
     }
 
+    /// A column for any space, the open one or not.
+    func addColumn(name: String, icon: String, space: String) throws -> ColumnId {
+        let id = try core.addColumn(space: space, name: name, icon: icon)
+        columnsChanged()
+        return id
+    }
+
     func updateColumn(_ id: ColumnId, name: String, icon: String) throws {
         try core.updateColumn(column: id, name: name, icon: icon)
         columnsChanged()

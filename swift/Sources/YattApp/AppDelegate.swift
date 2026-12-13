@@ -106,9 +106,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         sync.start()
         settingsSync = sync
+
+        NotificationCenter.default.addObserver(
+            forName: AgentSocket.changed, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.serveAgents() }
+        }
+        serveAgents()
+    }
+
+    private var agents: AgentSocket?
+
+    /// The agent's way in is there only while its switch is on.
+    private func serveAgents() {
+        agents?.stop()
+        agents = nil
+        guard UserDefaults.standard.bool(forKey: AgentSocket.key), let store else { return }
+        let tools = AgentTools(store: store) { [weak self] in
+            self?.noteWindows?.flush()
+            self?.scene?.board.flushPendingEdits()
+        }
+        agents = AgentSocket { line in
+            AgentProtocol.reply(to: line, call: tools.call)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        agents?.stop()
         // Quitting to get out of the block costs the run.
         if blocker?.active == true { dispatchTimer(.timerStop) }
         noteWindows?.flush()

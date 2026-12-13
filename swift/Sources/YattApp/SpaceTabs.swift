@@ -923,19 +923,46 @@ private final class BadgeView: NSView {
     var icon = SpaceIcons.standard {
         didSet {
             guard icon != oldValue else { return }
-            if window != nil {
-                wantsLayer = true
-                let swap = CATransition()
-                swap.duration = Motion.Time.fast
-                layer?.add(swap, forKey: "icon")
-                toss()
-            }
-            needsDisplay = true
+            showGlyph()
         }
     }
 
     var timer: PlateTimer? {
-        didSet { if timer != oldValue { needsDisplay = true } }
+        didSet {
+            guard timer != oldValue else { return }
+            showGlyph()
+            needsDisplay = true
+        }
+    }
+
+    /// The sign stands in a view of its own, so that only it changes, layer
+    /// by layer, while the plate stays.
+    private let glyph = NSImageView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        glyph.imageScaling = .scaleNone
+        glyph.autoresizingMask = [.width, .height]
+        glyph.frame = bounds
+        addSubview(glyph)
+        showGlyph()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func showGlyph() {
+        let name = switch timer {
+        case .stopwatch: "stopwatch"
+        case .pomodoro: "timer"
+        case nil: icon
+        }
+        let look = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+            .applying(.init(paletteColors: [.white]))
+        if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(look) {
+            glyph.swapSymbol(image)
+        }
     }
 
     /// The pomodoro's time gone darkens the face clockwise from the top; the
@@ -958,22 +985,6 @@ private final class BadgeView: NSView {
             context.fillPath()
             context.restoreGState()
         }
-        let name = switch timer {
-        case .stopwatch: "stopwatch"
-        case .pomodoro: "timer"
-        case nil: icon
-        }
-        let look = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
-            .applying(.init(paletteColors: [.white]))
-        guard let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(look) else { return }
-        glyph.draw(
-            in: NSRect(
-                x: bounds.midX - glyph.size.width / 2, y: bounds.midY - glyph.size.height / 2,
-                width: glyph.size.width, height: glyph.size.height
-            ),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-        )
     }
 
     override func draw(_ dirtyRect: NSRect) {

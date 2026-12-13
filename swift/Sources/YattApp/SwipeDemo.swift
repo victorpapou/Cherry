@@ -97,6 +97,12 @@ final class SwipeDemoView: NSView {
         place(part: part, appear: min(part / 0.3, 1))
         if (part >= 1) != armed {
             armed = part >= 1
+            // Felt only under the hand, not while it shows itself.
+            if timer == nil {
+                NSHapticFeedbackManager.defaultPerformer.perform(
+                    armed ? .levelChange : .alignment, performanceTime: .now
+                )
+            }
             if armed { sign.pop() }
         }
     }

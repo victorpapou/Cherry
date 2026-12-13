@@ -199,7 +199,7 @@ final class SwipeSign: NSView {
     /// Armed: the disc pops lightly and then the icon hops.
     func pop() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        Glide.value(self, "swell", from: 1.1, to: 1, law: Motion.normal.bouncy1, apply: { [weak self] in
+        Glide.value(self, "swell", from: 1.22, to: 1, law: Motion.slow.bouncy1, apply: { [weak self] in
             self?.swell = $0
             self?.pose()
         })
@@ -218,16 +218,12 @@ final class SwipeSign: NSView {
 
     /// Size, haze and presence, all from `appear` and the swell.
     private func pose() {
-        guard let layer else { return }
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let scale = still ? 1 : (0.6 + 0.4 * appear) * swell
-        let dx = bounds.width * (0.5 - layer.anchorPoint.x), dy = bounds.height * (0.5 - layer.anchorPoint.y)
-        var shape = CATransform3DMakeTranslation(dx, dy, 0)
-        shape = CATransform3DScale(shape, scale, scale, 1)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.transform = CATransform3DTranslate(shape, -dx, -dy, 0)
-        CATransaction.commit()
+        // By the bounds, about the middle: AppKit moved a layer's scale to
+        // the foot of the disc.
+        let side = Self.size / (still ? 1 : (0.6 + 0.4 * appear) * swell)
+        bounds = NSRect(x: (Self.size - side) / 2, y: (Self.size - side) / 2, width: side, height: side)
+        needsDisplay = true
         alphaValue = appear
         let haze = still ? 0 : (1 - appear) * 8
         contentFilters = haze > 0.1

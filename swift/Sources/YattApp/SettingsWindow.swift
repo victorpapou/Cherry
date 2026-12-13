@@ -445,12 +445,12 @@ private struct BlockingSettings: View {
 
     private func row(_ title: String, @ViewBuilder _ tail: () -> some View) -> some View {
         HStack {
-            Text(title).lineLimit(1)
-            Spacer(minLength: 12)
+            Text(title).lineLimit(1).padding(.horizontal, Radian.labelInset)
+            Spacer(minLength: 8)
             tail()
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 36)
+        .padding(.horizontal, Radian.inset)
+        .frame(minHeight: Radian.row)
     }
 
     private func remove(_ edit: @escaping (inout BlockRules) -> Void) -> some View {
@@ -575,6 +575,8 @@ private struct SettingsView: View {
     private static let above: CGFloat = 16
     private static var header: CGFloat { above + Radian.tab.height + 12 }
     private static let foot: CGFloat = 24
+    /// Air under the last card at the end of the scroll.
+    private static let tail: CGFloat = 40
 
     var body: some View {
         ScrollView {
@@ -587,7 +589,7 @@ private struct SettingsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, Self.header)
-            .padding(.bottom, Self.foot)
+            .padding(.bottom, Self.tail)
         }
         .scrollIndicators(.never)
         // Each page starts at its top.
@@ -705,6 +707,8 @@ private struct SettingsView: View {
     @AppStorage(FocusMode.key) private var focusOn = false
     @AppStorage(FocusMode.autoKey) private var focusAuto = false
     @AppStorage(SwipeScrollView.key) private var swipeSpaces = true
+    @AppStorage(AgentSocket.key) private var agents = false
+    @State private var copied = false
 
     private var general: some View {
         Group {
@@ -728,6 +732,29 @@ private struct SettingsView: View {
                     }
                     .opacity(swipeSpaces ? 1 : 0.4)
                 Card { toggle("Листать спейсы свайпом за край", $swipeSpaces) }
+            }
+            Titled("Агенты") {
+                Card {
+                    toggle("Доступ для агентов (MCP)", Binding(get: { agents }, set: {
+                        agents = $0
+                        NotificationCenter.default.post(name: AgentSocket.changed, object: nil)
+                    }))
+                    if agents {
+                        Row("Команда для Claude Code") {
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(
+                                    "claude mcp add yatt -- \(Bundle.main.executablePath ?? "") --mcp",
+                                    forType: .string
+                                )
+                                copied = true
+                            } label: {
+                                SwapIcon(symbol: copied ? "checkmark" : "doc.on.doc").frame(width: 16, height: 16)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
             Titled("Задачи") {
                 Card {

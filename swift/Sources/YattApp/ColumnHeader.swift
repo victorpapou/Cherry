@@ -9,6 +9,7 @@ final class HeaderControl: NSView {
     var onHover: ((Bool) -> Void)?
     /// A soft fill under the mouse, for a part that shows no other sign.
     var fills = false
+    var round: CGFloat = 6
 
     private var hovered = false {
         didSet {
@@ -40,7 +41,7 @@ final class HeaderControl: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard fills, hovered else { return }
         NSColor.labelColor.withAlphaComponent(0.08).setFill()
-        NSBezierPath.smooth(bounds, radius: 6).fill()
+        NSBezierPath.smooth(bounds, radius: round).fill()
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -92,6 +93,8 @@ final class IconGrid: NSView {
         for (index, name) in names.enumerated() {
             let control = HeaderControl(name)
             control.fills = true
+            // Concentric with the menu's corner it sits in.
+            control.round = GlassMenu.radius - Self.inset
             control.frame = NSRect(
                 x: Self.inset + CGFloat(index % Self.perRow) * Self.cell,
                 y: Self.inset + CGFloat(index / Self.perRow) * Self.cell,

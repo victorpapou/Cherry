@@ -8,6 +8,11 @@ struct YattAppMain {
     /// so the test target can `@testable import YattApp` (owner 2026-12-12:
     /// UI scenarios are covered by XCTest).
     static func main() throws {
+    // Started by an agent: only the lines go through, no window.
+    if CommandLine.arguments.contains("--mcp") {
+        AgentSocket.bridge()
+        return
+    }
     // No font smoothing anywhere in the app (owner 2026-12-12: «для всего
     // отключи»): it thickens stems and regular text reads as medium. Must be
     // registered before AppKit draws its first text.
