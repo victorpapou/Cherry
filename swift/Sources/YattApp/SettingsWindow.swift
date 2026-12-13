@@ -99,10 +99,6 @@ final class TreeTile: NSButton {
         }
         NSGraphicsContext.saveGraphicsState()
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), Self.radius - 1).addClip()
-        // The words run on to the right and fade there.
-        if let context = NSGraphicsContext.current?.cgContext, let mask = Self.cut(picture.size) {
-            context.clip(to: picture, mask: mask)
-        }
         drawList()
         NSGraphicsContext.restoreGraphicsState()
 
@@ -111,23 +107,6 @@ final class TreeTile: NSButton {
             .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
         name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 7))
-    }
-
-    /// White where the list shows, gone smoothly towards the right edge over
-    /// more than half the plate.
-    private static func cut(_ size: NSSize) -> CGImage? {
-        let width = Int(size.width) * 2
-        let fade: CGFloat = 62
-        let pixels = (0..<width).map { column -> UInt8 in
-            let far = min(1, max(0, CGFloat(column) / 2 - (size.width - fade)) / fade)
-            return UInt8((255 * (1 - far * far * (3 - 2 * far))).rounded())
-        }
-        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
-        return CGImage(
-            width: width, height: 1, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
-            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
-        )
     }
 
     /// Opaque: the pieces of a line overlap.
@@ -149,7 +128,7 @@ final class TreeTile: NSButton {
         defer { context.restoreGState() }
         let inset: CGFloat = 17
         context.translateBy(x: picture.minX + inset, y: picture.minY + inset)
-        // Every word runs on under the mask.
+        // Every word runs on to the plate's edge.
         let right = picture.width / k
         context.scaleBy(x: k, y: k)
 
@@ -177,10 +156,21 @@ final class TreeTile: NSButton {
                 border.lineWidth = 1.5 / k
                 border.stroke()
             }
-            NSColor.labelColor.withAlphaComponent(0.08).setFill()
             let start = frame.maxX + 6 / k
             let bar = NSRect(x: start, y: centre(row) - 3 / k, width: right - start, height: 6 / k)
-            NSBezierPath(roundedRect: bar, xRadius: 3 / k, yRadius: 3 / k).fill()
+            // Only the words fade, all along one line: boxes and tree stay whole.
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: bar, xRadius: 3 / k, yRadius: 3 / k).addClip()
+            let ink = NSColor.labelColor
+            NSGradient(colorsAndLocations:
+                (ink.withAlphaComponent(0.08), 0), (ink.withAlphaComponent(0.066), 0.25),
+                (ink.withAlphaComponent(0.04), 0.5), (ink.withAlphaComponent(0.014), 0.75),
+                (ink.withAlphaComponent(0), 1)
+            )?.draw(
+                from: NSPoint(x: right - 62 / k, y: 0), to: NSPoint(x: right - 4 / k, y: 0),
+                options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
+            )
+            NSGraphicsContext.restoreGraphicsState()
             guard depth > 0, let parent = (0..<row).last(where: { depths[$0] == depth - 1 }),
                   let path = ColumnTextView.treePath(
                       style,
