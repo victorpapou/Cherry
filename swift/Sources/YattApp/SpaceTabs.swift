@@ -742,7 +742,7 @@ final class TabFace: NSView {
     var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
-            Glide.alpha(more, to: isHovered && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+            Glide.alpha(more, to: (isHovered || !thought.isEmpty) && !isDoomed ? 1 : 0, law: Motion.faster.eased)
             tint()
             needsLayout = true
         }
@@ -923,57 +923,60 @@ final class TabFace: NSView {
 
     private var thought: [CALayer] = []
 
-    /// An agent is at work in this space: three dots that hop by turns, and a
-    /// gleam running over the name.
+    /// An agent is at work in this space: «⋯» comes out and its dots hop by
+    /// turns, the space's sign pulses and a gleam crosses the name now and then.
     func think(_ on: Bool) {
         thought.forEach { $0.removeFromSuperlayer() }
         thought = []
         layer?.mask = nil
-        // The dots take the sign's place in the badge: nothing moves.
-        badge.subviews.forEach { $0.isHidden = on }
+        badge.pulses = on
+        more.imagePosition = on ? .noImage : .imageOnly
+        Glide.alpha(more, to: on || isHovered && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+        needsLayout = true
         guard on else { return }
         wantsLayer = true
         layoutSubtreeIfNeeded()
         let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        var ink = CGColor(gray: 0.5, alpha: 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance { ink = NSColor.secondaryLabelColor.cgColor }
         for n in 0..<3 {
             let dot = CALayer()
-            dot.frame = CGRect(x: badge.frame.midX - 6.5 + CGFloat(n) * 5, y: badge.frame.midY - 1.5, width: 3, height: 3)
+            dot.frame = CGRect(x: more.frame.midX - 6.5 + CGFloat(n) * 5, y: more.frame.midY - 1.5, width: 3, height: 3)
             dot.cornerRadius = 1.5
-            dot.backgroundColor = NSColor.white.cgColor
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [0.45, 1, 0.45, 0.45]
+            dot.backgroundColor = ink
             let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
             hop.values = calm ? [0, 0, 0, 0] : [0, 3, 0, 0]
-            let both = CAAnimationGroup()
-            both.animations = [fade, hop]
-            for animation in [fade, hop] {
-                animation.keyTimes = [0, 0.2, 0.4, 1]
-                animation.duration = 1.1
-                animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
-            }
-            both.duration = 1.1
-            both.repeatCount = .infinity
-            both.beginTime = CACurrentMediaTime() + Double(n) * 0.16
-            dot.add(both, forKey: "hop")
+            hop.keyTimes = [0, 0.2, 0.4, 1]
+            hop.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
+            hop.duration = 1.1
+            hop.repeatCount = .infinity
+            hop.beginTime = CACurrentMediaTime() + Double(n) * 0.16
+            dot.add(hop, forKey: "hop")
             layer?.addSublayer(dot)
             thought.append(dot)
         }
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, bounds.width > 0 else { return }
+        guard !calm, bounds.width > 0 else { return }
+        // Three tabs wide, so it is solid wherever the gleam is not.
+        let wide = bounds.width * 3, half = 26 / wide
         let gleam = CAGradientLayer()
-        gleam.frame = bounds
+        gleam.bounds = CGRect(x: 0, y: 0, width: wide, height: bounds.height)
+        gleam.position = CGPoint(x: -40, y: bounds.midY)
         gleam.startPoint = CGPoint(x: 0, y: 0.5)
         gleam.endPoint = CGPoint(x: 1, y: 0.5)
-        let solid = NSColor.black.cgColor, thin = NSColor.black.withAlphaComponent(0.35).cgColor
+        let solid = NSColor.black.cgColor, thin = NSColor.black.withAlphaComponent(0.3).cgColor
         gleam.colors = [solid, solid, thin, solid, solid]
-        let from = Double(label.frame.minX / bounds.width), to = Double(min(label.frame.maxX / bounds.width, 0.9))
-        func stops(_ at: Double) -> [NSNumber] { [0, at - 0.1, at, at + 0.1, 1].map { NSNumber(value: $0) } }
-        gleam.locations = stops(from + 0.1)
-        let run = CABasicAnimation(keyPath: "locations")
-        run.fromValue = stops(from + 0.1)
-        run.toValue = stops(max(to - 0.05, from + 0.15))
-        run.duration = 1.3
-        run.repeatCount = .infinity
-        gleam.add(run, forKey: "gleam")
+        gleam.locations = [0, 0.5 - half, 0.5, 0.5 + half, 1].map { NSNumber(value: Double($0)) }
+        // A quick pass, then a rest.
+        let run = CABasicAnimation(keyPath: "position.x")
+        run.fromValue = -40
+        run.toValue = bounds.width + 40
+        run.duration = 0.65
+        run.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        let rest = CAAnimationGroup()
+        rest.animations = [run]
+        rest.duration = 2.4
+        rest.repeatCount = .infinity
+        gleam.add(rest, forKey: "gleam")
         layer?.mask = gleam
     }
 
@@ -1064,7 +1067,7 @@ final class TabFace: NSView {
         let wide = textWidth + Self.fadeLength
         // A name that stops short of the button is left alone.
         let room = max(0, more.frame.minX - label.frame.minX)
-        let end = isHovered && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
+        let end = (isHovered || !thought.isEmpty) && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
@@ -1129,6 +1132,7 @@ private enum Dust {
 }
 
 private final class BadgeSign: ObservableObject {
+    @Published var pulses = false
     @Published var symbol = SpaceIcons.standard
 }
 
@@ -1139,6 +1143,7 @@ private struct BadgeSignView: View {
         SwapIcon(symbol: sign.symbol)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
+            .symbolEffect(.pulse, isActive: sign.pulses)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -1153,6 +1158,10 @@ private final class BadgeView: NSView {
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
         didSet { needsDisplay = true }
+    }
+
+    var pulses = false {
+        didSet { sign.pulses = pulses }
     }
 
     var icon = SpaceIcons.standard {
