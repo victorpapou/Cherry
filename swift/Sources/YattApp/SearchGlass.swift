@@ -25,6 +25,9 @@ final class SearchGlass: NSObject {
     let field: NSTextField
     private let mag: NSButton
     private var motion: Animated?
+    /// The row of tabs takes what the search leaves.
+    final class Grown { var to: ((CGFloat) -> Void)? }
+    let grown: Grown
     private var openFlag = false
     // nonisolated: removed from deinit (the monitor must die with the view).
     nonisolated(unsafe) private var monitor: Any?
@@ -92,9 +95,12 @@ final class SearchGlass: NSObject {
         let spring = Motion.normal.bouncy1
         let magLayer = mag.layer
         let magBounds = mag.bounds.size
+        let grown = Grown()
+        self.grown = grown
         let motion = Animated(clock: clock, law: spring, x: 0) { [weak glass, weak field] p in
             let w = Self.folded + (Self.open - Self.folded) * p
             glass?.frame = NSRect(x: Self.open - w, y: 0, width: w, height: Self.height)
+            grown.to?(CGFloat(w))
             field?.alphaValue = CGFloat(min(max((p - 0.35) / 0.65, 0.0), 1.0))
             // Folded, the field takes no clicks.
             field?.isHidden = p < 0.01

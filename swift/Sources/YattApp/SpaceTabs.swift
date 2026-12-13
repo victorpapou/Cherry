@@ -170,7 +170,9 @@ final class SpaceTabs: NSView {
             button.tag = index
             if index < 9 { button.toolTip = "⌘\(index + 1)" }
             button.onRightClick = { [weak self] in self?.popUp(space.id) }
-            button.onDrag = { [weak self] event in self?.drag(space.id, from: event) ?? false }
+            button.onPress = { [weak self] event in self?.press(space.id, event) }
+            button.onDrag = { [weak self] event in self?.drag(event) }
+            button.onRelease = { [weak self] in self?.release() ?? false }
             let face = TabFace()
             let twin = TabFace()
             face.onMore = { [weak self] in self?.popUp(space.id) }
@@ -179,6 +181,13 @@ final class SpaceTabs: NSView {
             strip.addSubview(button)
             return (space.id, button, face, twin)
         }
+        // The glass lies over the open tab: its press is that tab's.
+        plate.onPress = { [weak self] event in
+            guard let self else { return }
+            press(current, event)
+        }
+        plate.onDrag = { [weak self] event in self?.drag(event) }
+        plate.onRelease = { [weak self] in _ = self?.release() }
         plate.onRightClick = { [weak self] in
             guard let self else { return }
             popUp(current)
@@ -214,6 +223,8 @@ final class SpaceTabs: NSView {
     override func layout() {
         super.layout()
         strip.frame = bounds
+        // A tick of the clock must not snap a held tab home.
+        if lifted != nil { return }
         var x: CGFloat = 0
         for tab in tabs {
             let width = tab.face.width
@@ -296,47 +307,83 @@ final class SpaceTabs: NSView {
     }
 
     /// A tab pulled along the row; the others make way on the spring the
-    /// ticked tasks move by. False for a click that never went anywhere.
-    private func drag(_ id: String, from down: NSEvent) -> Bool {
-        guard doomed[id] == nil, tabs.count > 1, let window,
-              let from = tabs.firstIndex(where: { $0.id == id }) else { return false }
-        let start = convert(down.locationInWindow, from: nil).x
+    /// ticked tasks move by. A pulled tab opens first, so the glass comes with
+    /// it. Real mouse events, not a loop of our own: the springs stood still
+    /// while such a loop ran.
+    private struct Pull {
+        let id: String
+        let start: CGFloat
+        let home: CGFloat
+        var to: Int
+        var moving = false
+    }
+
+    private var pull: Pull?
+
+    private func press(_ id: String, _ event: NSEvent) {
+        guard doomed[id] == nil, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        pull = Pull(
+            id: id, start: convert(event.locationInWindow, from: nil).x,
+            home: tabs[from].button.frame.minX, to: from
+        )
+    }
+
+    private func drag(_ event: NSEvent) {
+        guard var now = pull, tabs.count > 1,
+              let from = tabs.firstIndex(where: { $0.id == now.id }) else { return }
+        let travel = convert(event.locationInWindow, from: nil).x - now.start
+        if !now.moving {
+            guard abs(travel) > 4 else { return }
+            now.moving = true
+            pull = now
+            lifted = now.id
+            dropdown?.close()
+            setHovered(nil)
+            if now.id != current { onSelect?(now.id) }
+            strip.addSubview(tabs[from].button)
+            tabs.forEach { $0.twin.alphaValue = $0.id == now.id ? 1 : 0 }
+        }
         let button = tabs[from].button
-        let home = button.frame.minX
         let width = button.frame.width
         let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        var to = from
-        var moving = false
-        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            if event.type == .leftMouseUp { break }
-            let travel = convert(event.locationInWindow, from: nil).x - start
-            if !moving {
-                guard abs(travel) > 4 else { continue }
-                moving = true
-                lifted = id
-                dropdown?.close()
-                setHovered(nil)
-                strip.addSubview(button)
-            }
-            let x = min(max(home + travel, 0), total - width - Self.gap)
-            button.setFrameOrigin(NSPoint(x: x, y: 0))
-            if id == current { plate.frame = button.frame }
-            // Its place: past the middles of the tabs before it.
-            var edge: CGFloat = 0
-            var place = 0
-            for (index, tab) in tabs.enumerated() where index != from {
-                if x + width / 2 > edge + width / 2 + tab.face.width / 2 { place += 1 }
-                edge += tab.face.width + Self.gap
-            }
-            if place != to {
-                to = place
-                settle(from: from, to: to, held: true)
-            }
+        let x = min(max(now.home + travel, 0), total - width - Self.gap)
+        button.setFrameOrigin(NSPoint(x: x, y: 0))
+        Glide.span(plate, x: x, width: width, spring: Motion.faster.eased)
+        // Its place: past the middles of the tabs before it.
+        var edge: CGFloat = 0
+        var place = 0
+        for (index, tab) in tabs.enumerated() where index != from {
+            if x + width / 2 > edge + width / 2 + tab.face.width / 2 { place += 1 }
+            edge += tab.face.width + Self.gap
         }
-        guard moving else { return false }
-        settle(from: from, to: to, held: false)
-        lifted = nil
-        if to != from { onMove?(id, to) }
+        if place != now.to {
+            now.to = place
+            settle(from: from, to: place, held: true)
+        }
+        pull = now
+        button.autoscroll(with: event)
+    }
+
+    /// True when the press had turned into a drag.
+    private func release() -> Bool {
+        guard let now = pull else { return false }
+        pull = nil
+        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
+        settle(from: from, to: now.to, held: false)
+        // The views keep their places in the new order, nothing is rebuilt.
+        tabs.insert(tabs.remove(at: from), at: now.to)
+        for (index, tab) in tabs.enumerated() {
+            tab.button.tag = index
+            tab.button.toolTip = index < 9 ? "⌘\(index + 1)" : nil
+        }
+        plate.show(tabs.map(\.twin))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self else { return }
+            lifted = nil
+            tabs.forEach { $0.twin.alphaValue = 1 }
+            needsLayout = true
+            if now.to != from { onMove?(now.id, now.to) }
+        }
         return true
     }
 
@@ -391,7 +438,7 @@ final class SpaceTabs: NSView {
             x += frame.width + Self.gap
         }
         plate.place(spots)
-        guard let open = tabs.firstIndex(where: { $0.id == current }) else { return }
+        guard lifted == nil, let open = tabs.firstIndex(where: { $0.id == current }) else { return }
         let frame = spots[open]
         onPlaced?(animated ? frame : nil)
         // Under a new space the glass doesn't travel: it pops with the tab.
@@ -518,7 +565,9 @@ private final class TabFace: NSView {
         }
     }
 
-    private var textWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
+    private var fullWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
+    /// A long name stops here and melts away; the whole of it is in «Переименовать».
+    private var textWidth: CGFloat { min(fullWidth, 150) }
     /// Short names don't make stubs.
     private static let minWidth: CGFloat = 120
 
@@ -571,13 +620,13 @@ private final class TabFace: NSView {
         let center = CGPoint(x: badge.frame.midX, y: badge.frame.midY)
         // From twelve o'clock, clockwise.
         let circle = CGMutablePath()
-        circle.addArc(center: center, radius: 7, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
+        circle.addArc(center: center, radius: 5.5, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
         ring.forEach { $0.removeFromSuperlayer() }
         ring = [0.18, 1].map { strength in
             let shape = CAShapeLayer()
             shape.path = circle
             shape.fillColor = nil
-            shape.lineWidth = 2.5
+            shape.lineWidth = 1.75
             shape.lineCap = .round
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 shape.strokeColor = Palette.textPrimary.withAlphaComponent(strength).cgColor
@@ -689,7 +738,7 @@ private final class TabFace: NSView {
         let wide = textWidth + Self.fadeLength
         // A name that stops short of the button is left alone.
         let room = max(0, more.frame.minX - label.frame.minX)
-        let end = isHovered && textWidth > room + 2 ? room : wide
+        let end = isHovered && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
@@ -1183,12 +1232,16 @@ private final class TabMenuRow: NSView {
 /// otherwise take it). The open tab lets the mouse through to the glass.
 private final class TabButton: NSButton {
     var onRightClick: (() -> Void)?
-    /// Takes the press over when it turns into a drag.
-    var onDrag: ((NSEvent) -> Bool)?
+    var onPress: ((NSEvent) -> Void)?
+    var onDrag: ((NSEvent) -> Void)?
+    /// True when the press was a drag, not a click.
+    var onRelease: (() -> Bool)?
 
-    override func mouseDown(with event: NSEvent) {
-        if onDrag?(event) == true { return }
-        sendAction(action, to: target)
+    override func mouseDown(with event: NSEvent) { onPress?(event) }
+    override func mouseDragged(with event: NSEvent) { onDrag?(event) }
+    override func mouseUp(with event: NSEvent) {
+        if onRelease?() == true { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { sendAction(action, to: target) }
     }
     var isCurrent = false
     /// The soft fill under the mouse.
@@ -1231,6 +1284,20 @@ private final class TabPlate: NSView {
     private var faces: [TabFace] = []
     private var spots: [NSRect] = []
     var onRightClick: (() -> Void)?
+    var onPress: ((NSEvent) -> Void)?
+    var onDrag: ((NSEvent) -> Void)?
+    var onRelease: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) { onPress?(event) }
+    override func mouseDragged(with event: NSEvent) { onDrag?(event) }
+    override func mouseUp(with event: NSEvent) { onRelease?() }
+
+    /// The glass's own views would let a press fall through to the window,
+    /// which then moved instead of the tab.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit == nil || hit is DotsButton ? hit : self
+    }
 
     override init(frame: NSRect) {
         if #available(macOS 26.0, *) {
@@ -1300,11 +1367,10 @@ private final class TabPlate: NSView {
 final class TabScroller: NSScrollView {
     let tabs: SpaceTabs
     private let fade = CAGradientLayer()
-    private var limit: NSLayoutConstraint?
     private var wide: NSLayoutConstraint?
 
     /// The most the row may take.
-    var room: CGFloat = 600 {
+    var room: CGFloat = 80 {
         didSet { if room != oldValue { fit() } }
     }
 
@@ -1341,7 +1407,7 @@ final class TabScroller: NSScrollView {
     private func fit() {
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
-        wide?.constant = min(size.width, max(160, room))
+        wide?.constant = min(size.width, max(80, room))
         melt()
     }
 

@@ -20,6 +20,9 @@ final class BoardView: NSView {
     private var columnsContainer: ColumnsContainerView
     /// Hosted by the window's toolbar, beside the traffic lights.
     let spaceTabs = SpaceTabs()
+    var searchWidth = CGFloat(SearchGlass.folded) {
+        didSet { if searchWidth != oldValue { needsLayout = true } }
+    }
     private(set) lazy var tabScroller = TabScroller(spaceTabs)
     /// Another space is open; the host closes what belonged to the last one.
     var onSpaceSwitch: (() -> Void)?
@@ -465,7 +468,10 @@ final class BoardView: NSView {
         super.layout()
         defer { layoutTimerBar() }
         // Traffic lights, search and help keep their room.
-        tabScroller.room = bounds.width - 220
+        // The board runs under the pane: only what the pane leaves counts.
+        // Traffic lights (92), help and the gaps (84), and the search as
+        // wide as it now is.
+        tabScroller.room = safeAreaRect.width - 168 - searchWidth
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 

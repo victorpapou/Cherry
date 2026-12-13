@@ -350,12 +350,12 @@ final class MainWindowFactory {
         paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
 
         let delegate = BoardToolbarDelegate(
-            spaces: board.tabScroller,
             searchHost: board.searchGlass.host,
             help: help,
             paneToggle: paneToggle,
             paneClose: paneClose
         )
+        board.searchGlass.grown.to = { [weak board] width in board?.searchWidth = width }
         let toolbar = NSToolbar(identifier: "yatt.toolbar")
         toolbar.delegate = delegate
         toolbar.displayMode = .iconOnly
@@ -363,6 +363,18 @@ final class MainWindowFactory {
         toolbar.allowsUserCustomization = false
         if #available(macOS 15.0, *) { toolbar.allowsDisplayModeCustomization = false }
         window.toolbar = toolbar
+        // The bar never brings an item back from its «»» menu on its own, only
+        // when a width changes under its eyes.
+        // The spaces stand beside the traffic lights (owner 2026-12-12), over
+        // the bar rather than in it: the bar threw search and help into its
+        // «»» menu whenever it misjudged the row of tabs.
+        if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
+            titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
+            NSLayoutConstraint.activate([
+                board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: 92),
+                board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
+            ])
+        }
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
 
@@ -411,7 +423,6 @@ final class MainWindowFactory {
 /// (the window's content controller), as in Finder.
 @MainActor
 fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
-    private static let spacesID = NSToolbarItem.Identifier("yatt.spaces")
     private static let searchID = NSToolbarItem.Identifier("yatt.search")
     private static let paneToggleID = NSToolbarItem.Identifier("yatt.paneToggle")
     private static let paneCloseID = NSToolbarItem.Identifier("yatt.paneClose")
@@ -433,7 +444,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     private static let helpID = NSToolbarItem.Identifier("yatt.help")
 
-    init(spaces: NSView, searchHost: NSView, help: GlassButton, paneToggle: GlassButton, paneClose: GlassButton) {
+    init(searchHost: NSView, help: GlassButton, paneToggle: GlassButton, paneClose: GlassButton) {
         super.init()
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
@@ -445,13 +456,6 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         // the token on each side: 4 (host) + 4 (system) = 8 to an edge and
         // 4 + 4 = 8 across an item boundary. Vertically the 36 pt capsules
         // ride 8 pt from the strip's top and bottom on their own.
-        // The spaces stand beside the traffic lights (owner 2026-12-12).
-        let tabs = NSToolbarItem(itemIdentifier: Self.spacesID)
-        tabs.view = spaces
-        tabs.isBordered = false
-        tabs.label = "Спейсы"
-        tabs.visibilityPriority = .high
-        items[Self.spacesID] = tabs
         items[Self.searchID] = Self.plain(
             Self.searchID,
             view: Self.hosted(
@@ -498,7 +502,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
         // main area (v1's order).
-        [Self.spacesID, .flexibleSpace, Self.searchID, Self.helpID]
+        [.flexibleSpace, Self.searchID, Self.helpID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -532,6 +536,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         let item = NSToolbarItem(itemIdentifier: id)
         item.view = view
         item.isBordered = false
+        item.visibilityPriority = .high
         return item
     }
 
