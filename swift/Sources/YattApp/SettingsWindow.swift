@@ -63,7 +63,7 @@ final class TreeTile: NSButton {
 
     static let size = NSSize(width: 90, height: 96)
     /// How much the board's own sizes, taken 11 pt to the box, shrink here.
-    /// The lines stay 1 pt whatever this is (owner 2026-12-13).
+    /// The lines are 1.5 pt whatever this is (owner 2026-12-13).
     private static let shrink: CGFloat = 0.8
     /// The plate's corner (owner 2026-12-13).
     static let radius: CGFloat = 12
@@ -131,7 +131,7 @@ final class TreeTile: NSButton {
         defer { context.restoreGState() }
         let inset: CGFloat = 11
         // More room on the left than on top (owner 2026-12-13).
-        let lead: CGFloat = 17
+        let lead: CGFloat = 23
         context.translateBy(x: picture.minX, y: picture.minY)
         context.scaleBy(x: Self.shrink, y: Self.shrink)
         context.translateBy(x: lead, y: inset)
@@ -144,7 +144,7 @@ final class TreeTile: NSButton {
         defer {
             context.setStrokeColor(Self.lineInk.cgColor)
             // One point on screen, whatever the shrink.
-            context.setLineWidth(1 / Self.shrink / k)
+            context.setLineWidth(1.5 / Self.shrink / k)
             context.setLineCap(.round)
             context.addPath(lines)
             if style == .dots {
@@ -161,12 +161,12 @@ final class TreeTile: NSButton {
                 NSColor.controlAccentColor.setFill()
                 TaskImages.continuous(frame, Layout.checkboxRadius).fill()
                 // The tick is the lines' own weight.
-                CheckboxView.drawTick(in: frame, flipped: true, width: 1 / Self.shrink / k)
+                CheckboxView.drawTick(in: frame, flipped: true, width: 1.5 / Self.shrink / k)
             } else {
                 // One ink for the boxes and the tree.
                 Self.lineInk.setStroke()
-                let border = TaskImages.continuous(frame.insetBy(dx: 0.5 / Self.shrink / k, dy: 0.5 / Self.shrink / k), Layout.checkboxRadius - 0.5 / Self.shrink / k)
-                border.lineWidth = 1 / Self.shrink / k
+                let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / Self.shrink / k, dy: 0.75 / Self.shrink / k), Layout.checkboxRadius - 0.75 / Self.shrink / k)
+                border.lineWidth = 1.5 / Self.shrink / k
                 border.stroke()
             }
             let start = frame.maxX + 6 / k
