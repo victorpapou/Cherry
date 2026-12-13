@@ -95,7 +95,7 @@ final class TreeTile: NSButton {
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
         TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
         if chosen {
-            NSColor.controlAccentColor.setStroke()
+            Palette.accent.setStroke()
             let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), Self.radius + 3)
             ring.lineWidth = 2
             ring.stroke()
@@ -158,7 +158,7 @@ final class TreeTile: NSButton {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
             // The chosen picture shows its subtasks done.
             if chosen, depth > 0, row < 3 {
-                NSColor.controlAccentColor.setFill()
+                Palette.accent.setFill()
                 TaskImages.continuous(frame, Layout.checkboxRadius).fill()
                 // The tick is the lines' own weight.
                 CheckboxView.drawTick(in: frame, flipped: true, width: 1.5 / Self.shrink / k)
@@ -254,6 +254,8 @@ final class TileStrip: NSScrollView {
 }
 
 private struct TreePictures: NSViewRepresentable {
+    /// Only here so the tiles repaint when it changes.
+    let accent: AccentChoice
     let choose: () -> Void
 
     @MainActor
@@ -293,7 +295,10 @@ private struct TreePictures: NSViewRepresentable {
         return strip
     }
 
-    func updateNSView(_ view: TileStrip, context: Context) { context.coordinator.mark() }
+    func updateNSView(_ view: TileStrip, context: Context) {
+        context.coordinator.mark()
+        context.coordinator.tiles.forEach { $0.needsDisplay = true }
+    }
 }
 
 /// What the pages show and change.
@@ -310,6 +315,7 @@ final class SettingsModel: ObservableObject {
     @Published var autoMoveDone = true
     @Published var sound = PomodoroNotifications.playsSound
     @Published var theme = AppTheme.current
+    @Published var accent = AccentChoice.current
     @Published var page = Page.general
     var columns: [(id: String, title: String)] = []
     var onTimer: () -> Void = {}
@@ -323,7 +329,7 @@ final class SettingsModel: ObservableObject {
             switch self {
             case .general: "Общие"
             case .pomodoro: "Помидор"
-            case .look: "Вид"
+            case .look: "Доска"
             }
         }
 
@@ -500,6 +506,7 @@ private struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Radian.ground)
+        .tint(Color(nsColor: model.accent.color))
         .ignoresSafeArea()
     }
 
@@ -577,15 +584,6 @@ private struct SettingsView: View {
 
     private var general: some View {
         Group {
-            Titled("Оформление") {
-                Card {
-                    menu("Тема", Binding(get: { model.theme }, set: {
-                                model.theme = $0
-                                UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
-                                $0.apply()
-                            }), AppTheme.allCases) { $0.title }
-                }
-            }
             Titled("Задачи") {
                 Card {
                     toggle("Отмеченная задача уезжает в «Готово»", Binding(
@@ -634,20 +632,60 @@ private struct SettingsView: View {
         }
     }
 
-    private var look: some View {
-        Card {
-            Row("Линии подзадач") { EmptyView() }
-            TreePictures {
-                // The boards on screen take it at once.
-                func redraw(_ view: NSView) {
-                    view.needsDisplay = true
-                    view.subviews.forEach(redraw)
-                }
-                NSApp.windows.compactMap(\.contentView).forEach(redraw)
+    @ViewBuilder private var look: some View {
+        Titled("Оформление") {
+            Card {
+                menu("Тема", Binding(get: { model.theme }, set: {
+                    model.theme = $0
+                    UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
+                    $0.apply()
+                }), AppTheme.allCases) { $0.title }
+                Row("Акцент") { swatches }
             }
-            .frame(height: TreeTile.size.height)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
+        }
+        Titled("Разделители") {
+            Card {
+                TreePictures(accent: model.accent) {
+                    // The boards on screen take it at once.
+                    func redraw(_ view: NSView) {
+                        view.needsDisplay = true
+                        view.subviews.forEach(redraw)
+                    }
+                    NSApp.windows.compactMap(\.contentView).forEach(redraw)
+                }
+                .frame(height: TreeTile.size.height)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private var swatches: some View {
+        HStack(spacing: 7) {
+            ForEach(AccentChoice.allCases, id: \.self) { choice in
+                Button {
+                    model.accent = choice
+                    UserDefaults.standard.set(choice.rawValue, forKey: AccentChoice.key)
+                    // Everything painted in it already redraws on this.
+                    NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
+                } label: {
+                    Circle()
+                        .fill(choice == .system
+                            ? AnyShapeStyle(AngularGradient(
+                                colors: [.blue, .purple, .pink, .red, .orange, .yellow, .green, .blue],
+                                center: .center))
+                            : AnyShapeStyle(Color(nsColor: choice.color)))
+                        .frame(width: 14, height: 14)
+                        .padding(3)
+                        .overlay(Circle().strokeBorder(
+                            Color.primary.opacity(model.accent == choice ? 0.55 : 0), lineWidth: 1.5))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(choice.title)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(model.accent == choice ? .isSelected : [])
+            }
         }
     }
 }

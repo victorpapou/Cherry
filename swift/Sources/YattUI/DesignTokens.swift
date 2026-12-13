@@ -55,7 +55,9 @@ public enum Palette {
             alpha: 1
         )
     }
-    public static let checkboxOn = NSColor.controlAccentColor
+    /// The one accent of the app: the system's, or the one picked in settings.
+    public static var accent: NSColor { AccentChoice.current.color }
+    public static var checkboxOn: NSColor { accent }
     /// Checkmark on a filled checkbox — as in the system checkbox (white).
     public static let checkmark = NSColor.alternateSelectedControlTextColor
     /// Interior of an unchecked checkbox. Owner-approved exception to the
@@ -350,4 +352,41 @@ public func designLineSpacing(size: CGFloat, lineHeight: CGFloat) -> CGFloat {
     let font = NSFont.systemFont(ofSize: size)
     let natural = font.ascender - font.descender + font.leading
     return max(0, lineHeight - natural)
+}
+
+public enum AccentChoice: String, CaseIterable, Sendable {
+    case system, blue, purple, pink, red, orange, yellow, green, graphite
+
+    public static let key = "yatt.accent"
+    public static var current: AccentChoice {
+        UserDefaults.standard.string(forKey: key).flatMap(AccentChoice.init) ?? .system
+    }
+
+    public var color: NSColor {
+        switch self {
+        case .system: .controlAccentColor
+        case .blue: .systemBlue
+        case .purple: .systemPurple
+        case .pink: .systemPink
+        case .red: .systemRed
+        case .orange: .systemOrange
+        case .yellow: .systemYellow
+        case .green: .systemGreen
+        case .graphite: .systemGray
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .system: "Как в системе"
+        case .blue: "Синий"
+        case .purple: "Фиолетовый"
+        case .pink: "Розовый"
+        case .red: "Красный"
+        case .orange: "Оранжевый"
+        case .yellow: "Жёлтый"
+        case .green: "Зелёный"
+        case .graphite: "Графит"
+        }
+    }
 }

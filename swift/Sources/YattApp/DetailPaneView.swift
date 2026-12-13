@@ -926,7 +926,7 @@ private final class PictureOverlay: NSView {
         guard let owner, let context = NSGraphicsContext.current?.cgContext else { return }
         defer {
             if lineAlpha > 0 {
-                NSColor.controlAccentColor.withAlphaComponent(lineAlpha).setFill()
+                Palette.accent.withAlphaComponent(lineAlpha).setFill()
                 NSBezierPath(
                     roundedRect: NSRect(x: 0, y: max(0, min(lineY - 1, bounds.height - 2)), width: bounds.width, height: 2),
                     xRadius: 1, yRadius: 1
@@ -957,7 +957,7 @@ private final class PictureOverlay: NSView {
             if selected {
                 let ring = TaskImages.continuous(rect.insetBy(dx: 1.5, dy: 1.5), Layout.imageRadius - 1.5)
                 ring.lineWidth = 3
-                NSColor.controlAccentColor.setStroke()
+                Palette.accent.setStroke()
                 ring.stroke()
             }
             context.restoreGState()

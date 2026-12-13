@@ -169,7 +169,7 @@ final class SpaceTabs: NSView {
             tab.button.layer?.cornerCurve = .continuous
             tab.button.layer?.borderWidth = tab.id == id ? 2 : 0
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                tab.button.layer?.borderColor = NSColor.controlAccentColor.cgColor
+                tab.button.layer?.borderColor = Palette.accent.cgColor
             }
         }
     }

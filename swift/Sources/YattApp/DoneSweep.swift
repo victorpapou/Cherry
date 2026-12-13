@@ -33,14 +33,14 @@ final class DoneSweepButton: NSView {
     private var label: NSAttributedString {
         NSAttributedString(string: "✓ \(count)", attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.controlAccentColor,
+            .foregroundColor: Palette.accent,
         ])
     }
 
     var size: NSSize { NSSize(width: ceil(label.size().width) + 2 * Self.pad, height: Self.height) }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(hovered ? 0.22 : 0.12).setFill()
+        Palette.accent.withAlphaComponent(hovered ? 0.22 : 0.12).setFill()
         TaskImages.continuous(bounds, bounds.height / 2).fill()
         let text = label
         text.draw(at: NSPoint(x: Self.pad, y: (bounds.height - text.size().height) / 2))

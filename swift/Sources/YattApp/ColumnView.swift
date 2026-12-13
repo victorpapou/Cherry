@@ -2748,7 +2748,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private var plateFill: NSColor {
         window?.isKeyWindow == true && window?.firstResponder === self
-            ? .controlAccentColor.withAlphaComponent(0.22)
+            ? Palette.accent.withAlphaComponent(0.22)
             : .labelColor.withAlphaComponent(0.07)
     }
 

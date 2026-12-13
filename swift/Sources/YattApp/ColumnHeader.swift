@@ -79,7 +79,7 @@ final class IconGrid: NSView {
             control.onClick = { [weak self] in self?.pick(name) }
             let icon = NSImageView(frame: control.bounds)
             icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
-            icon.contentTintColor = name == current ? .controlAccentColor : Palette.textPrimary
+            icon.contentTintColor = name == current ? Palette.accent : Palette.textPrimary
             control.addSubview(icon)
             addSubview(control)
         }
