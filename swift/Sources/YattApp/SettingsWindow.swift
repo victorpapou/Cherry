@@ -375,7 +375,7 @@ private enum Radian {
 
     static let ground = dynamic(0.902, 0.13)
     static let card = dynamic(0.965, 0.175)
-    static let tab = NSSize(width: 80, height: 54)
+    static let tab = NSSize(width: 80, height: 52)
 }
 
 private struct Card<Content: View>: View {
@@ -477,7 +477,7 @@ private struct SettingsView: View {
                 let at = CGFloat(SettingsModel.Page.allCases.firstIndex(of: model.page) ?? 0)
                 Color.clear
                     .frame(width: Radian.tab.width, height: Radian.tab.height)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .offset(x: at * (Radian.tab.width + 4))
                     .animation(.interpolatingSpring(stiffness: 710, damping: 42), value: model.page)
             }
@@ -510,12 +510,12 @@ private struct SettingsView: View {
                     .foregroundStyle(chosen ? .primary : .secondary)
             }
             // More air over the icon than under the name.
-            .padding(.top, 5)
+            .padding(.top, 3)
             .frame(width: Radian.tab.width, height: Radian.tab.height)
             // The one under the pointer is grey.
             .background(
                 Color.primary.opacity(!chosen && hovered == page ? 0.07 : 0),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
             .contentShape(Rectangle())
         }
