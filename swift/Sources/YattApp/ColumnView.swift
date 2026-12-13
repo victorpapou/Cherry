@@ -1028,6 +1028,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         syncTypingAttributes()
 
         needsDisplay = true
+        // Rows moved under the caret: put its indicator where the text now
+        // lies, once it has been laid out (owner 2026-12-13: a caret was left
+        // standing between two rows).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window?.firstResponder === self else { return }
+            self.updateInsertionPointStateAndRestartTimer(true)
+        }
     }
 
     /// Apply a snapshot with point edits (`ColumnTextDiff`): each edit
