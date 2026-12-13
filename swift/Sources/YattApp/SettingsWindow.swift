@@ -15,7 +15,7 @@ enum TreeStyle: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .corner: "Уголок на последней"
+        case .corner: "Уголок в конце"
         case .lines: "Только полосы"
         case .dots: "Точки"
         case .elbows: "Только уголки"
@@ -61,7 +61,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 144, height: 112)
+    static let size = NSSize(width: 110, height: 122)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -77,26 +77,26 @@ final class TreeTile: NSButton {
     override var isFlipped: Bool { true }
 
     override func drawFocusRingMask() {
-        TaskImages.continuous(picture, 16).fill()
+        TaskImages.continuous(picture, 20).fill()
     }
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 86) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 96) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
-        TaskImages.continuous(picture, 16).fill()
+        TaskImages.continuous(picture, 20).fill()
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 15.5).stroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), 19.5).stroke()
         if chosen {
             NSColor.controlAccentColor.setStroke()
-            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 19)
+            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), 23)
             ring.lineWidth = 2
             ring.stroke()
         }
         NSGraphicsContext.saveGraphicsState()
-        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 15).addClip()
+        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 19).addClip()
         drawList()
         // The list goes on below: it fades into the plate.
         let fade = NSRect(x: picture.minX, y: picture.maxY - 20, width: picture.width, height: 20)
@@ -130,8 +130,8 @@ final class TreeTile: NSButton {
         context.saveGState()
         defer { context.restoreGState() }
         // The first box sits in the plate's corner, concentric with it: the
-        // plate's 16 less the box's own corner.
-        let inset = (16 - Layout.checkboxRadius * k).rounded()
+        // plate's 20 less the box's own corner.
+        let inset = (20 - Layout.checkboxRadius * k).rounded()
         context.translateBy(x: picture.minX + inset, y: picture.minY + inset)
         // Every word ends on one line, as far in from the right.
         let right = (picture.width - 2 * inset) / k
