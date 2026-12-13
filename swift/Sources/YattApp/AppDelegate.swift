@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var scene: MainWindowFactory.Scene?
     private(set) var core: Core?
     private(set) var store: BoardStore?
+    private var settingsSync: SettingsSync?
     private let listener = CoreListenerBridge()
     private var flushTimer: Timer?
 
@@ -73,6 +74,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene.show()
 
         setUpTimer(core: core, store: store, scene: scene)
+
+        let sync = SettingsSync(
+            store: store, url: SettingsSync.fileURL(fallback: URL(fileURLWithPath: dataDir))
+        )
+        sync.start()
+        settingsSync = sync
     }
 
     func applicationWillTerminate(_ notification: Notification) {
