@@ -669,7 +669,10 @@ private final class BadgeView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // On white the plate is the same dark-lit face set in a white bezel
+        // with a grey hairline round it, as Rex's (owner 2026-12-13).
+        let paper = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
+        let dark = true
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
             CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
@@ -683,10 +686,16 @@ private final class BadgeView: NSView {
         let bottom = isFlipped ? bounds.maxY : bounds.minY
         // 1. The ring: Rex's 14 on its 22 sidebar.
         context.addPath(round(0))
-        context.setFillColor(CGColor(gray: 0, alpha: dark ? 0.24 : 0.1))
+        context.setFillColor(CGColor(gray: 0, alpha: paper ? 0.18 : 0.24))
         context.fillPath()
+        if paper {
+            context.addPath(round(0.5))
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fillPath()
+        }
+        let lip: CGFloat = paper ? 1.5 : 0.5
         context.saveGState()
-        context.addPath(round(0.5))
+        context.addPath(round(lip))
         context.clip()
         // 2. The face: 44, 46, 50.
         let shade = tint?.blended(withFraction: dark ? 0.3 : 0.05, of: .black)
@@ -706,7 +715,7 @@ private final class BadgeView: NSView {
                                    endRadius: bounds.height / 2, options: [])
         context.restoreGState()
         // 4. The rim: white 27 % along the top, 11 % at the sides, 8 % below.
-        let rim = round(1.25).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
+        let rim = round(lip + 0.75).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
         context.addPath(rim)
         context.clip()
         // On a colour a plain white film is lost: it is laid over (overlay),
@@ -929,7 +938,7 @@ private final class Swatch: NSView {
 private final class TabMenuRow: NSView {
     /// Where the icon's 22 slot (16 and 3 around) starts in the row.
     static let lead: CGFloat = 6
-    private let fill = HoverFill(alpha: 0.1)
+    private let fill = HoverFill(alpha: 0.055)
     private let action: () -> Void
 
     init(_ row: TabMenu.Row, action: @escaping () -> Void) {

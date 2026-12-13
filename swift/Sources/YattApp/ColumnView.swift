@@ -816,7 +816,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if !isTitleRow(index), list[index].hasNote,
            let style = attributes[.paragraphStyle] as? NSMutableParagraphStyle
         {
-            style.tailIndent = -(Self.badgeSize + 6)
+            style.tailIndent = -(Self.badgeSize.width + 6)
         }
         if isTitleRow(index), let style = attributes[.paragraphStyle] as? NSMutableParagraphStyle {
             style.firstLineHeadIndent = 0
@@ -1992,7 +1992,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         path.stroke()
     }
 
-    private static let badgeSize: CGFloat = 18
+    private static let badgeSize = NSSize(width: 21, height: 17)
 
     /// The badge of a task that has a note: a small page right after the last
     /// word of its title.
@@ -2010,26 +2010,25 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return nil }
         let x = textContainerOrigin.x + fragment.layoutFragmentFrame.minX + line.typographicBounds.maxX + 6
         let y = textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.midY
-        return NSRect(x: min(x, bounds.width - Self.badgeSize - 4), y: y - Self.badgeSize / 2,
-                      width: Self.badgeSize, height: Self.badgeSize)
+        return NSRect(x: min(x, bounds.width - Self.badgeSize.width - 4), y: y - Self.badgeSize.height / 2,
+                      width: Self.badgeSize.width, height: Self.badgeSize.height)
     }
 
+    /// The space swatch's shape, quiet, with «Аа» in it.
     private func drawNoteBadge(_ index: Int) {
         guard let rect = noteBadge(index) else { return }
-        Palette.textPrimary.withAlphaComponent(0.08).setFill()
-        NSBezierPath.smooth(rect, radius: 5).fill()
-        let look = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
-            .applying(.init(hierarchicalColor: Palette.textSecondary))
-        guard let glyph = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: "Есть заметка")?
-            .withSymbolConfiguration(look)
-        else { return }
-        glyph.draw(
-            in: NSRect(
-                x: rect.midX - glyph.size.width / 2, y: rect.midY - glyph.size.height / 2,
-                width: glyph.size.width, height: glyph.size.height
-            ),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-        )
+        Palette.textPrimary.withAlphaComponent(0.07).setFill()
+        NSBezierPath.smooth(rect, radius: 5.5).fill()
+        Palette.textPrimary.withAlphaComponent(0.1).setStroke()
+        let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.25, dy: 0.25), radius: 5.25)
+        rim.lineWidth = 0.5
+        rim.stroke()
+        let text = NSAttributedString(string: "Аа", attributes: [
+            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: Palette.textSecondary,
+        ])
+        let size = text.size()
+        text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
     }
 
     /// Draw the checkbox and the subtask tree line for one paragraph.
@@ -2220,9 +2219,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             context.fillPath()
             context.setStrokeColor(Palette.checkboxOffBorder.cgColor)
         case .checked:
+            // A light lift off the background.
+            context.saveGState()
+            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 2, color: CGColor(gray: 0, alpha: 0.22))
             context.setFillColor(Palette.checkboxOn.cgColor)
             context.addPath(path)
             context.fillPath()
+            context.restoreGState()
             // Live Sketch (2026-12-11): one fill, no separate 5 % highlight.
             context.setStrokeColor(Palette.checkboxOn.cgColor)
         case .placeholder:

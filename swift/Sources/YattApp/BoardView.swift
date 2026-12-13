@@ -46,6 +46,9 @@ final class BoardView: NSView {
     private(set) weak var pomodoroAnchorView: NSView?
     private var timerState: TimerState?
     private let timerBar = TimerBar()
+    /// Under the column headers. It stands outside the scroll view, so a
+    /// rubber-banding board does not carry its end into sight.
+    private let headerRule = HeaderRule()
     private var timerWidth: CGFloat = 0
 
     func setDurationsMenu(open: Bool) {
@@ -87,6 +90,11 @@ final class BoardView: NSView {
 
     private func layoutTimerBar() {
         let area = columnsScroll.frame
+        if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
+        headerRule.frame = NSRect(
+            x: area.minX, y: area.minY + Layout.columnHeaderHeight - Layout.divider / 2,
+            width: area.width, height: Layout.divider
+        )
         let width = timerBar.fittingWidth
         let frame = NSRect(
             x: (area.midX - width / 2).rounded(),
@@ -407,7 +415,7 @@ final class BoardView: NSView {
 }
 
 /// Flipped container inside the horizontal scroll view: lays out the four
-/// columns and draws the header underline + column dividers.
+/// columns and draws the column dividers.
 private final class ColumnsContainerView: NSView {
     private let store: BoardStore
     private var columnViews: [ColumnView] = []
@@ -570,15 +578,6 @@ private final class ColumnsContainerView: NSView {
     // these two hairlines are exactly the mock's geometry (`divider`).
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        // Header divider: 1 px `divider` under the 52 pt column headers.
-        Palette.divider.setFill()
-        NSRect(
-            x: 0,
-            y: Layout.columnHeaderHeight - Layout.divider / 2,
-            width: bounds.width,
-            height: Layout.divider
-        ).fill()
-
         // Column dividers: 0.67 px between the columns only — no rule at the
         // board's outer edges (owner feedback 2026-12-12; the mock's tokens §4
         // list the three inner x's).
@@ -594,4 +593,13 @@ private final class ColumnsContainerView: NSView {
             ).fill()
         }
     }
+}
+
+private final class HeaderRule: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.divider.setFill()
+        bounds.fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

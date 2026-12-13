@@ -32,6 +32,18 @@ final class DetailPaneView: NSView {
         ColumnId.all.lazy.compactMap { store.snapshot($0).first { $0.taskId == taskId }?.id }.first
     }
 
+    /// The page starts a little inside the titlebar's strip, so its big
+    /// checkbox stands level with the column headers.
+    override func layout() {
+        let top = max(safeAreaInsets.top - 10, 0)
+        if scrollView.contentInsets.top != top {
+            let atTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top + 0.5
+            scrollView.contentInsets.top = top
+            if atTop { scrollView.contentView.scroll(to: NSPoint(x: 0, y: -top)) }
+        }
+        super.layout()
+    }
+
     private func scrollToTop() {
         layoutSubtreeIfNeeded()
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
@@ -51,7 +63,7 @@ final class DetailPaneView: NSView {
         scrollView.drawsBackground = false
         // The page runs under the toolbar, inset by the system, so that the
         // system's soft scroll edge can blur it there.
-        scrollView.automaticallyAdjustsContentInsets = true
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -85,7 +97,7 @@ final class DetailPaneView: NSView {
             document.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             // Right under the titlebar, which the scroll view's own inset
             // already clears (owner 2026-12-13: it sat too low).
-            contentStack.topAnchor.constraint(equalTo: document.topAnchor, constant: Layout.paneContentTop),
+            contentStack.topAnchor.constraint(equalTo: document.topAnchor),
             contentStack.centerXAnchor.constraint(equalTo: document.centerXAnchor),
             contentStack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
             contentStack.widthAnchor.constraint(

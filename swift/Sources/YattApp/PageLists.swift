@@ -20,22 +20,30 @@ enum PageLists {
             self.checked = checked
             super.init(data: nil, ofType: nil)
             let size = Layout.checkboxSize
-            let drawn = NSImage(size: NSSize(width: size, height: size))
+            // Two points of room below for the ticked box's shadow.
+            let drawn = NSImage(size: NSSize(width: size, height: size + 2))
             drawn.lockFocus()
             do {
-                let rect = NSRect(x: 0, y: 0, width: size, height: size)
+                let rect = NSRect(x: 0, y: 2, width: size, height: size)
                 let path = TaskImages.continuous(rect.insetBy(dx: 0.75, dy: 0.75), Layout.checkboxRadius - 0.75)
                 path.lineWidth = Layout.checkboxBorderWidth
                 if checked {
+                    NSGraphicsContext.saveGraphicsState()
+                    let shadow = NSShadow()
+                    shadow.shadowOffset = NSSize(width: 0, height: -1)
+                    shadow.shadowBlurRadius = 2
+                    shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+                    shadow.set()
                     Palette.checkboxOn.setFill()
                     TaskImages.continuous(rect, Layout.checkboxRadius).fill()
+                    NSGraphicsContext.restoreGraphicsState()
                     let mark = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
                         .withSymbolConfiguration(NSImage.SymbolConfiguration(
                             pointSize: Typography.checkmarkSymbolSize, weight: .medium
                         ).applying(.init(paletteColors: [Palette.checkmark])))
                     if let mark {
                         mark.draw(in: NSRect(
-                            x: (size - mark.size.width) / 2, y: (size - mark.size.height) / 2,
+                            x: (size - mark.size.width) / 2, y: rect.minY + (size - mark.size.height) / 2,
                             width: mark.size.width, height: mark.size.height
                         ))
                     }
@@ -50,7 +58,7 @@ enum PageLists {
             image = drawn
             // Centred on the capitals of the line.
             let font = NSFont.systemFont(ofSize: Typography.taskSize)
-            bounds = CGRect(x: 0, y: (font.capHeight - size) / 2, width: size, height: size)
+            bounds = CGRect(x: 0, y: (font.capHeight - size) / 2 - 2, width: size, height: size + 2)
         }
 
         @available(*, unavailable)

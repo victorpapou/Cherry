@@ -104,7 +104,7 @@ final class DurationPicker {
         let row = NSView(frame: NSRect(x: 6, y: 186, width: Self.width - 12, height: 32))
         let wash = GlassMenu.ConcentricView(cornerRadius: 12)
         wash.frame = row.bounds
-        wash.fill = .systemFill
+        wash.fill = NSColor.labelColor.withAlphaComponent(0.055)
         wash.alphaValue = 0
         row.addSubview(wash)
         let label = NSTextField(labelWithString: "Настройки помидора…")
