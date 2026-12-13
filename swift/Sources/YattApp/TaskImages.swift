@@ -29,7 +29,7 @@ enum TaskImages {
             context.translateBy(x: point.x + item.rect.midX, y: point.y + item.rect.midY)
             // Sketch turns counter-clockwise for positive angles; the view is flipped.
             context.rotate(by: -item.degrees * .pi / 180 + shake(wiggle, index))
-            // Under the pointer it comes up a little, its outline heavier.
+            // Under the pointer it comes up a little, its outline darker.
             let up = lift[item.path] ?? 0
             context.scaleBy(x: 1 + 0.05 * up, y: 1 + 0.05 * up)
             drawImage(
@@ -175,15 +175,19 @@ enum TaskImages {
         }
         NSGraphicsContext.restoreGraphicsState()
         // A hair just outside the image (it keeps its whole frame) and a rim
-        // inside; both thicken under the pointer.
-        ring(rect, radius: radius, width: Layout.imageHairWidth + weight, color: Palette.imageHair)
-        let rimWidth = Layout.imageRimWidth + weight
+        // inside; under the pointer the outline darkens, no thicker.
+        ring(rect, radius: radius, width: Layout.imageHairWidth, color: Palette.imageHair)
+        if weight > 0 {
+            ring(rect, radius: radius, width: Layout.imageHairWidth, color: NSColor.black.withAlphaComponent(0.35 * weight))
+        }
         let rim = continuous(
-            rect.insetBy(dx: rimWidth / 2, dy: rimWidth / 2),
-            radius - rimWidth / 2
+            rect.insetBy(dx: Layout.imageRimWidth / 2, dy: Layout.imageRimWidth / 2),
+            radius - Layout.imageRimWidth / 2
         )
-        rim.lineWidth = rimWidth
-        Palette.imageRim.setStroke()
+        rim.lineWidth = Layout.imageRimWidth
+        // The light rim turns dark with it.
+        (Palette.imageRim.blended(withFraction: min(max(weight, 0), 1), of: NSColor.black.withAlphaComponent(0.3))
+            ?? Palette.imageRim).setStroke()
         rim.stroke()
     }
 
