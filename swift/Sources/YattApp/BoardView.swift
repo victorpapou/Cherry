@@ -423,7 +423,8 @@ private final class ColumnsContainerView: NSView {
     let columns: [ColumnInfo]
     private let columnMenu: ColumnMenu
     var tabs: SpaceTabs?
-    private let addColumn = NSButton()
+    private let addColumn = HeaderControl("Новая колонка")
+    private let addColumnGlyph = NSImageView()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
 
@@ -474,12 +475,13 @@ private final class ColumnsContainerView: NSView {
             }
             view.onIcon = { [weak self] anchor in self?.columnMenu.pickIcon(column, at: anchor) }
         }
-        addColumn.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новая колонка")
-        addColumn.isBordered = false
-        addColumn.contentTintColor = Palette.textSecondary
+        addColumnGlyph.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        addColumnGlyph.contentTintColor = Palette.textSecondary
+        addColumnGlyph.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
+        addColumn.addSubview(addColumnGlyph)
+        addColumn.fills = true
         addColumn.toolTip = "Новая колонка"
-        addColumn.target = self
-        addColumn.action = #selector(askColumn)
+        addColumn.onClick = { [weak self] in self?.askColumn() }
         // Shows only under the mouse, at the last column's header.
         addColumn.alphaValue = 0
         addSubview(addColumn)
@@ -509,7 +511,7 @@ private final class ColumnsContainerView: NSView {
         columnViews.last?.plusShown = false
     }
 
-    @objc private func askColumn() {
+    private func askColumn() {
         if let window { columnMenu.add(in: window) }
     }
 

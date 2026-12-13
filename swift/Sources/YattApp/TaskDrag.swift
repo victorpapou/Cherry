@@ -48,6 +48,8 @@ final class TaskDrag {
     private var card = NSView()
     /// Stands over the checkbox; fades in on the lift and out on the landing.
     private var handle = NSView()
+    /// The lifted checkbox, giving its place to the handle and taking it back.
+    private var box = NSImageView()
     /// The card's fill, rim and shadows, fading the same way.
     private var chrome = NSView()
     private var height: CGFloat = 0
@@ -110,6 +112,20 @@ final class TaskDrag {
             let top = editor.blocksTop
             var views: [(ColumnTextView.Block, NSImageView)] = []
             for block in editor.blocks() {
+                let isLifted = laneColumn == column && block.taskId == taskId
+                if isLifted, let frame = editor.checkboxFrame(of: block.rowId)?.insetBy(dx: -2, dy: -2),
+                   let rep = editor.bitmapImageRepForCachingDisplay(in: frame)
+                {
+                    editor.cacheDisplay(in: frame, to: rep)
+                    let picture = NSImage(size: frame.size)
+                    picture.addRepresentation(rep)
+                    box = NSImageView(frame: frame.offsetBy(dx: -block.frame.minX, dy: -block.frame.minY))
+                    box.image = picture
+                    box.imageScaling = .scaleNone
+                    editor.liftedRow = block.rowId
+                    editor.display()
+                }
+                defer { editor.liftedRow = nil }
                 guard let rep = editor.bitmapImageRepForCachingDisplay(in: block.frame) else { continue }
                 editor.cacheDisplay(in: block.frame, to: rep)
                 let image = NSImage(size: block.frame.size)
@@ -167,6 +183,7 @@ final class TaskDrag {
         root.addSubview(card)
         Glide.alpha(chrome, to: 1, law: Motion.faster.eased)
         Glide.alpha(handle, to: 1, law: Motion.faster.eased)
+        Glide.alpha(box, to: 0, law: Motion.faster.eased)
         return true
     }
 
@@ -223,8 +240,9 @@ final class TaskDrag {
             width: Layout.checkboxSize, height: Layout.checkboxSize
         ))
         handle.wantsLayer = true
-        handle.layer?.backgroundColor = skin.backgroundColor
         handle.alphaValue = 0
+        box.frame = box.frame.offsetBy(dx: -inset.width, dy: -inset.height)
+        face.addSubview(box)
         face.addSubview(handle)
         card.addSubview(chrome)
         card.addSubview(face)

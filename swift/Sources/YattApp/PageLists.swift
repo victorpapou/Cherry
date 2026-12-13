@@ -39,7 +39,7 @@ enum PageLists {
                         let shadow = NSShadow()
                         shadow.shadowOffset = NSSize(width: 0, height: -1)
                         shadow.shadowBlurRadius = 1
-                        shadow.shadowColor = NSColor.black.withAlphaComponent(0.4)
+                        shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
                         shadow.set()
                         mark.draw(in: NSRect(
                             x: (size - mark.size.width) / 2, y: rect.minY + (size - mark.size.height) / 2,
@@ -57,7 +57,8 @@ enum PageLists {
             image = drawn
             // Centred on the capitals of the line.
             let font = NSFont.systemFont(ofSize: Typography.taskSize)
-            bounds = CGRect(x: 0, y: (font.capHeight - size) / 2, width: size, height: size)
+            // The text rides 1 pt above the box's middle, as in the columns.
+            bounds = CGRect(x: 0, y: (font.capHeight - size) / 2 - 1, width: size, height: size)
         }
 
         @available(*, unavailable)

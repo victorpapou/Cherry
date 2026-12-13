@@ -111,6 +111,7 @@ final class ColumnView: NSView {
         pencil.alphaValue = 0
         header.addSubview(pencil)
         iconControl.fills = true
+        titleControl.fills = true
         iconControl.onClick = { [weak self] in
             guard let self else { return }
             onIcon?(iconControl)
@@ -158,7 +159,7 @@ final class ColumnView: NSView {
         pencil.frame = NSRect(x: pencilX, y: (Layout.columnHeaderHeight - 16) / 2, width: 14, height: 16)
         titleControl.frame = NSRect(
             x: Self.titleLeft - 4, y: (Layout.columnHeaderHeight - 24) / 2,
-            width: shown + 4 + 20, height: 24
+            width: shown + 4 + (pencilShown ? 22 : 8), height: 24
         )
         let wide = width + length
         let end = width > room ? room : wide
@@ -477,6 +478,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         updateCommandHover(flags: event.modifierFlags)
+        pointAtCheckbox(event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        super.cursorUpdate(with: event)
+        pointAtCheckbox(event)
+    }
+
+    private func pointAtCheckbox(_ event: NSEvent) {
+        if checkboxRow(at: convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.pointingHand.set()
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -563,6 +576,25 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let rowId: String
         /// In the editor's coordinates; neighbours touch.
         var frame: NSRect
+    }
+
+    /// The row on the drag card, drawn without its checkbox.
+    var liftedRow: String?
+
+    /// Where the dragged row's checkbox is, for the card's handle.
+    func checkboxFrame(of rowId: String) -> NSRect? {
+        guard let manager = textLayoutManager, let content = manager.textContentManager,
+              let index = rows.firstIndex(where: { $0.id == rowId }),
+              index + firstRowParagraph < paragraphStarts.count,
+              let location = content.location(
+                  content.documentRange.location, offsetBy: paragraphStarts[index + firstRowParagraph]
+              ),
+              let fragment = manager.textLayoutFragment(for: location)
+        else { return nil }
+        return checkboxRect(
+            index, lineTop: textContainerOrigin.y + fragment.layoutFragmentFrame.minY,
+            originX: textContainerOrigin.x
+        )
     }
 
     /// Where the first block starts (under the Backlog's placeholder line).
@@ -1949,7 +1981,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             index, lineTop: textContainerOrigin.y + fragment.layoutFragmentFrame.minY,
             originX: textContainerOrigin.x
         )
-        return rect.contains(point) ? rows[index] : nil
+        // Wider than the box, and short of the text beside it.
+        return rect.insetBy(dx: -6, dy: -6).contains(point) ? rows[index] : nil
     }
 
     // MARK: - Decoration
@@ -2060,7 +2093,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 width: Layout.checkboxSize, height: Layout.checkboxSize
             )
             : checkboxRect(rowIndex, lineTop: origin.y, originX: origin.x)
-        if rowIndex >= 0, isTitleRow(rowIndex) {
+        if rowIndex >= 0, rows[rowIndex].id == liftedRow {
+            // Its handle stands here while it is dragged.
+        } else if rowIndex >= 0, isTitleRow(rowIndex) {
             // The same checkbox, enlarged as a whole.
             let scale = rect.width / Layout.checkboxSize
             context.saveGState()
@@ -2234,7 +2269,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if state == .checked {
             // A tight dark shadow lifts the mark off the blue.
             context.saveGState()
-            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 1, color: CGColor(gray: 0, alpha: 0.4))
+            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 1, color: CGColor(gray: 0, alpha: 0.28))
             drawCheckmark(in: rect, context: context)
             context.restoreGState()
         }

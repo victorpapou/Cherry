@@ -189,7 +189,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     var onMoveUpPastStart: (() -> Void)?
     var onEscape: (() -> Void)?
 
-    private static let textAttributes: [NSAttributedString.Key: Any] = {
+    static let textAttributes: [NSAttributedString.Key: Any] = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = Typography.taskLineHeight
         paragraph.maximumLineHeight = Typography.taskLineHeight
@@ -612,8 +612,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     /// A click on a checkbox ticks it.
-    private func toggleBox(at point: NSPoint) -> Bool {
-        guard let textStorage, textStorage.length > 0 else { return false }
+    private func boxHit(at point: NSPoint) -> (location: Int, box: PageLists.CheckAttachment)? {
+        guard let textStorage, textStorage.length > 0 else { return nil }
         let index = characterIndexForInsertion(at: point)
         let line = (string as NSString).lineRange(for: NSRange(location: min(index, textStorage.length), length: 0))
         guard line.location < textStorage.length,
@@ -622,14 +622,33 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
               let box = textStorage.attribute(.attachment, at: line.location + marker.indent, effectiveRange: nil)
                 as? PageLists.CheckAttachment,
               let window
-        else { return false }
+        else { return nil }
         let rect = window.convertFromScreen(firstRect(
             forCharacterRange: NSRange(location: line.location + marker.indent, length: 1), actualRange: nil
         ))
-        guard convert(rect, from: nil).insetBy(dx: -3, dy: -3).contains(point) else { return false }
+        guard convert(rect, from: nil).insetBy(dx: -7, dy: -7).contains(point) else { return nil }
+        return (line.location + marker.indent, box)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        pointAtBox(event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        super.cursorUpdate(with: event)
+        pointAtBox(event)
+    }
+
+    private func pointAtBox(_ event: NSEvent) {
+        if boxHit(at: convert(event.locationInWindow, from: nil)) != nil { NSCursor.pointingHand.set() }
+    }
+
+    private func toggleBox(at point: NSPoint) -> Bool {
+        guard let textStorage, let (location, box) = boxHit(at: point) else { return false }
         let ticked = NSMutableAttributedString(attachment: PageLists.CheckAttachment(checked: !box.checked))
         ticked.addAttributes(Self.textAttributes, range: NSRange(location: 0, length: 1))
-        textStorage.replaceCharacters(in: NSRange(location: line.location + marker.indent, length: 1), with: ticked)
+        textStorage.replaceCharacters(in: NSRange(location: location, length: 1), with: ticked)
         didChangeText()
         flush()
         return true
