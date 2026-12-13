@@ -38,10 +38,17 @@ struct PillFace: View {
                     .id(model.kind)
                     .transition(AsymmetricTransition(
                         insertion: TextTransition(),
-                        removal: OpacityTransition().animation(.easeOut(duration: 0.15))
+                        removal: OpacityTransition().animation(.easeOut(duration: Motion.Time.faster))
                     ))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension Animation {
+    /// A `Motion` spring for what SwiftUI draws.
+    static func spring(_ law: Spring) -> Animation {
+        .interpolatingSpring(stiffness: law.stiffness, damping: law.damping)
     }
 }

@@ -201,7 +201,7 @@ func fadeAlpha(_ v: NSView, to: CGFloat) {
         let a = CABasicAnimation(keyPath: "opacity")
         a.fromValue = Double(v.alphaValue)
         a.toValue = Double(to)
-        a.duration = 0.2
+        a.duration = Motion.Time.fast
         layer.add(a, forKey: "fade.opacity")
     }
     v.alphaValue = to
@@ -324,11 +324,11 @@ final class DrumView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
         let clock = DisplayClock()
-        anim = Animated(clock: clock, law: Tuning.slight, x: Double(initial)) { [weak self] p in
+        anim = Animated(clock: clock, law: Motion.slow.bouncy1, x: Double(initial)) { [weak self] p in
             self?.springApplied(p)
         }
         // The chevrons fade on the same clock as the drum's motion.
-        chevAnim = Animated(clock: DisplayClock(), law: Tuning.slight, x: chevAlpha) { [weak self] a in
+        chevAnim = Animated(clock: DisplayClock(), law: Motion.slow.bouncy1, x: chevAlpha) { [weak self] a in
             self?.chevAlpha = max(0.0, min(1.0, a))
             self?.needsDisplay = true
         }

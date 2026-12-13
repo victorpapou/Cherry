@@ -196,21 +196,46 @@ final class Animated {
     }
 }
 
-/// The presets, by role (v1 `tuning.rs`; only the ones the popover uses).
-enum Tuning {
-    /// A dropdown growing out of its anchor (a touch of give, about 0.25 s)
-    /// and shrinking back into it (critical, about 0.2 s).
-    static let menu = DirectionalLaw(
-        up: Spring(mass: 1.0, stiffness: 632.0, damping: 40.2),
-        down: Spring(mass: 1.0, stiffness: 987.0, damping: 62.8),
-        split: 0.5
-    )
-    /// Slightly bouncy: a hint of give at the end — the drums' snap and glide.
-    static let slight = Spring(mass: 1.0, stiffness: 423.0, damping: 37.0)
-    /// The search field stretching out of its button (v1 `tuning.rs SEARCH`).
-    static let search = Spring(mass: 1.0, stiffness: 661.0, damping: 46.3)
-    /// Dragging and re-ordering: there in about 0.1 s (owner 2026-12-12).
-    static let drag = Spring(mass: 1.0, stiffness: 2000.0, damping: 80.0)
+/// Every motion in the app is picked from here, by feel: how fast, and how
+/// springy (owner 2026-12-13). `Motion.normal.bouncy1`; no numbers at the
+/// call site. The values are v1's `tuning.rs`, rounded onto this grid.
+enum Motion {
+    /// A spring speed: its stiffness. The damping follows from the bounce.
+    struct Speed {
+        let stiffness: Double
+
+        private func spring(_ damping: Double) -> Spring {
+            Spring(mass: 1, stiffness: stiffness, damping: 2 * damping * stiffness.squareRoot())
+        }
+        /// No bounce at all.
+        var eased: Spring { spring(1) }
+        /// A hint of give at the end.
+        var bouncy1: Spring { spring(0.9) }
+        /// A visible overshoot.
+        var bouncy2: Spring { spring(0.8) }
+        /// A playful jump.
+        var bouncy3: Spring { spring(0.55) }
+    }
+
+    /// About 0.1 s: hovers, dragging, re-ordering.
+    static let faster = Speed(stiffness: 2000)
+    /// About 0.2 s: fades, closing.
+    static let fast = Speed(stiffness: 900)
+    /// About 0.25 s: the default.
+    static let normal = Speed(stiffness: 710)
+    /// About 0.3 s: things that come, go or travel.
+    static let slow = Speed(stiffness: 420)
+    /// About 0.45 s: for show.
+    static let slower = Speed(stiffness: 225)
+
+    /// The same five steps in seconds, for what a spring cannot drive.
+    enum Time {
+        static let faster = 0.1
+        static let fast = 0.2
+        static let normal = 0.25
+        static let slow = 0.4
+        static let slower = 0.55
+    }
 }
 
 /// A spring for values in points: it stops once no one could see it move.
@@ -271,7 +296,7 @@ enum Glide {
 
     /// Fades a view; appearing and vanishing give no bounce.
     static func alpha(
-        _ view: NSView, to target: CGFloat, law: Spring = Tuning.search, done: (() -> Void)? = nil
+        _ view: NSView, to target: CGFloat, law: Spring = Motion.normal.eased, done: (() -> Void)? = nil
     ) {
         value(view, "alpha", from: view.alphaValue, to: target, law: law, apply: {
             view.alphaValue = min(max($0, 0), 1)
@@ -279,7 +304,7 @@ enum Glide {
     }
 
     static func origin(
-        _ view: NSView, to point: NSPoint, spring: Spring = Tuning.drag, done: (() -> Void)? = nil
+        _ view: NSView, to point: NSPoint, spring: Spring = Motion.faster.bouncy1, done: (() -> Void)? = nil
     ) {
         let law = PointSpring(spring: spring)
         var left = 2

@@ -165,8 +165,8 @@ final class TaskDrag {
             lane.editor.addSubview(lane.stage)
         }
         root.addSubview(card)
-        Glide.alpha(chrome, to: 1, law: Tuning.drag)
-        Glide.alpha(handle, to: 1, law: Tuning.drag)
+        Glide.alpha(chrome, to: 1, law: Motion.faster.eased)
+        Glide.alpha(handle, to: 1, law: Motion.faster.eased)
         return true
     }
 
@@ -249,9 +249,9 @@ final class TaskDrag {
                 preview.setFrameSize(frame.size)
                 Glide.origin(preview, to: frame.origin)
             }
-            Glide.alpha(preview, to: 1, law: Tuning.drag)
+            Glide.alpha(preview, to: 1, law: Motion.faster.eased)
         } else {
-            Glide.alpha(preview, to: 0, law: Tuning.drag)
+            Glide.alpha(preview, to: 0, law: Motion.faster.eased)
         }
         for (index, item) in lanes[lane].blocks.enumerated() {
             if let target, target.lane == lane, target.index == index { y += height }
@@ -339,9 +339,9 @@ final class TaskDrag {
                 ids: [rowId], to: lane.column,
                 before: place.index < lane.blocks.count ? lane.blocks[place.index].block.rowId : nil
             )
-        Glide.alpha(chrome, to: 0, law: Tuning.drag)
-        Glide.alpha(handle, to: 0, law: Tuning.drag)
-        Glide.alpha(lane.preview, to: 0, law: Tuning.drag)
+        Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
+        Glide.alpha(handle, to: 0, law: Motion.faster.eased)
+        Glide.alpha(lane.preview, to: 0, law: Motion.faster.eased)
         Glide.origin(card, to: landing.origin) {
             if let move {
                 do {
@@ -358,10 +358,10 @@ final class TaskDrag {
 
     /// The card goes into the tab, then the task is moved.
     private func drop(into column: ColumnId, at frame: NSRect, root: NSView) {
-        Glide.alpha(card, to: 0, law: Tuning.search)
+        Glide.alpha(card, to: 0, law: Motion.normal.bouncy1)
         Glide.origin(card, to: NSPoint(
             x: frame.midX - card.frame.width / 2, y: frame.midY - card.frame.height / 2
-        ), spring: Tuning.slight) {
+        ), spring: Motion.slow.bouncy1) {
             do {
                 try self.store.dispatch([.move(ids: [self.rowId], to: column, after: nil)])
             } catch {
@@ -388,7 +388,7 @@ final class TaskSlide {
 
     /// Runs `change` (which must leave the columns redrawn) and animates it.
     func run(
-        taskId: String, editors: [ColumnTextView], spring: Spring = Tuning.drag, change: () -> Void
+        taskId: String, editors: [ColumnTextView], spring: Spring = Motion.faster.bouncy1, change: () -> Void
     ) {
         finish()
         guard let root = editors.first?.window?.contentView else { return change() }

@@ -143,7 +143,7 @@ final class GlassMenu {
     private func motionValue() -> Animated {
         if let motion { return motion }
         holder.wantsLayer = true
-        let animated = Animated(clock: clock, law: Tuning.menu, x: 0) { [weak self] p in
+        let animated = Animated(clock: clock, law: DirectionalLaw(up: Motion.normal.bouncy2, down: Motion.fast.eased, split: 0.5), x: 0) { [weak self] p in
             guard let self, let layer = self.holder.layer else { return }
             let s = Self.closedScale + (1.0 - Self.closedScale) * p
             CATransaction.begin()

@@ -1,14 +1,13 @@
 import AppKit
 import QuartzCore
 
-/// The motion of the timer island's buttons, on v1's header presets
-/// (`tuning.rs`): a button comes and goes by scale, blur and alpha
-/// (`HEADER_BUTTON`, a touch of give), and one that stays slides to its new
-/// place (`HEADER_SWAP`, critical).
+/// The motion of the timer island's buttons, as v1's header: a button comes
+/// and goes by scale, blur and alpha, with a touch of give, and one that stays
+/// slides to its new place without bounce.
 @MainActor
 enum PillMotion {
-    static let button = Spring(mass: 1, stiffness: 420, damping: 35)
-    static let swap = Spring(mass: 1, stiffness: 718, damping: 53.7)
+    static let button = Motion.slow.bouncy1
+    static let swap = Motion.normal.eased
 
     private static func spring(_ key: String, _ law: Spring, from: Any, to: Any) -> CASpringAnimation {
         let animation = CASpringAnimation(keyPath: key)

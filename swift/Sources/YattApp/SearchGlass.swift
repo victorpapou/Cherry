@@ -89,7 +89,7 @@ final class SearchGlass: NSObject {
         // into it. Open, the magnifier is the field's small one (13 pt against
         // the button's 16): it shrinks with the same spring.
         let clock = DisplayClock()
-        let spring = Tuning.search
+        let spring = Motion.normal.bouncy1
         let magLayer = mag.layer
         let magBounds = mag.bounds.size
         let motion = Animated(clock: clock, law: spring, x: 0) { [weak glass, weak field] p in

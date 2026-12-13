@@ -73,9 +73,9 @@ struct TextTransition: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
         // 0,4 с: статус должен дописаться до подмены содержимого волной (присед кнопки — 0,45 с),
         // иначе в кадре волны застревал полупереход.
-        let duration = 0.4
+        let duration = Motion.Time.slow
         let elapsedTime = phase.isIdentity ? duration : 0
-        let renderer = AppearanceEffectRenderer(elapsedTime: elapsedTime, elementDuration: 0.25, totalDuration: duration)
+        let renderer = AppearanceEffectRenderer(elapsedTime: elapsedTime, elementDuration: Motion.Time.normal, totalDuration: duration)
 
         content.transaction { transaction in
             // Время анимации идёт линейно, а пружины по буквам считает рендерер.

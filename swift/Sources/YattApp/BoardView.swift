@@ -93,7 +93,7 @@ final class BoardView: NSView {
         let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
         timerWidth = width
         if changed, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            Glide.span(timerBar, x: frame.minX, width: width, spring: Tuning.slight)
+            Glide.span(timerBar, x: frame.minX, width: width, spring: Motion.slow.bouncy1)
         } else if !Glide.isMoving(timerBar) {
             timerBar.frame = frame
         }
@@ -438,7 +438,7 @@ private final class ColumnsContainerView: NSView {
                 guard let self else { return change() }
                 self.slide.run(
                     taskId: taskId, editors: self.columnViews.map(\.editor),
-                    spring: Tuning.slight, change: change
+                    spring: Motion.slow.bouncy1, change: change
                 )
             }
             view.editor.onDragTask = { [weak self] taskId, event in
@@ -483,7 +483,7 @@ private final class ColumnsContainerView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        Glide.alpha(addColumn, to: 1, law: Tuning.drag)
+        Glide.alpha(addColumn, to: 1, law: Motion.faster.eased)
         columnViews.last?.plusShown = true
     }
 

@@ -165,3 +165,7 @@ Swift/AppKit — фасад приложения. Интерфейс собир�
 ## Обязательное правило: скругления
 
 Любой скруглённый элемент — continuous (owner 2026-12-13). В коде: `NSBezierPath.smooth` (Smooth.swift) или `cornerCurve = .continuous` у слоя. Круговые дуги (`NSBezierPath(roundedRect:xRadius:yRadius:)`, `appendArc`) для скруглений не использовать. В дизайне: стиль углов Smooth (continuous).
+
+## Анимации (обязательно)
+
+Только из `Motion` (Motion.swift), без чисел в месте вызова. Пружина: скорость (`faster`, `fast`, `normal`, `slow`, `slower`) и характер (`eased`, `bouncy1`, `bouncy2`, `bouncy3`), например `Motion.normal.bouncy1`. Длительности для того, что пружиной не сделать: `Motion.Time.*`. Прозрачность и ховеры всегда `eased`.

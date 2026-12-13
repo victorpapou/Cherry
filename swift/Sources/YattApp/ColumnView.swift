@@ -120,7 +120,7 @@ final class ColumnView: NSView {
             guard let self else { return }
             pencilShown = over
             if over {
-                Glide.alpha(pencil, to: 1, law: Tuning.drag)
+                Glide.alpha(pencil, to: 1, law: Motion.faster.eased)
             } else {
                 Glide.alpha(pencil, to: 0)
             }
@@ -165,7 +165,7 @@ final class ColumnView: NSView {
         let fresh = titleField.layer?.mask !== titleFade
         CATransaction.begin()
         CATransaction.setDisableActions(fresh || window == nil)
-        CATransaction.setAnimationDuration(0.2)
+        CATransaction.setAnimationDuration(Motion.Time.fast)
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         titleFade.startPoint = CGPoint(x: 0, y: 0.5)
         titleFade.endPoint = CGPoint(x: 1, y: 0.5)
@@ -536,7 +536,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         highlight.frame = area
         Glide.alpha(highlight, to: 1)
         Glide.value(
-            highlight, "press", from: highlight.pressure, to: hover.pressed ? 1 : 0, law: Tuning.search
+            highlight, "press", from: highlight.pressure, to: hover.pressed ? 1 : 0, law: Motion.normal.bouncy1
         ) { highlight.pressure = $0 }
     }
 

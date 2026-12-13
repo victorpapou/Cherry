@@ -50,7 +50,7 @@ final class MotionAndDrumTests: XCTestCase {
 
     func test_directional_law_picks_the_spring_by_target() {
         // Opening (target 1) rides the up spring; shutting (target 0) the down.
-        let menu = Tuning.menu
+        let menu = DirectionalLaw(up: Motion.normal.bouncy2, down: Motion.fast.eased, split: 0.5)
         var a = MotionState()
         menu.step(&a, target: 1.0, dt: 1.0 / 120.0)
         var b = MotionState()
@@ -76,7 +76,7 @@ final class MotionAndDrumTests: XCTestCase {
         let clock = DisplayClock()
         var seen: [Double] = []
         var doneCount = 0
-        let animated = Animated(clock: clock, law: Tuning.slight, x: 0) { seen.append($0) }
+        let animated = Animated(clock: clock, law: Motion.slow.bouncy1, x: 0) { seen.append($0) }
         animated.to(1.0) { doneCount += 1 }
         // Spin the main runloop until the motion lands (the 120 Hz clock is
         // a runloop timer).

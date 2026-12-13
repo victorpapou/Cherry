@@ -174,7 +174,7 @@ private final class CapsuleButton: NSView {
         kind: String = "", dim: Bool = false
     ) {
         let calm = window == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        withAnimation(calm ? nil : .smooth(duration: 0.35)) {
+        withAnimation(calm ? nil : .spring(Motion.normal.eased)) {
             model.size = size
             model.symbol = symbol
             model.title = title ?? ""
@@ -189,7 +189,7 @@ private final class CapsuleButton: NSView {
 
     /// Turns the glyph round, or back.
     func turn(_ over: Bool) {
-        withAnimation(.easeInOut(duration: 0.25)) { model.angle = over ? 180 : 0 }
+        withAnimation(.spring(Motion.normal.eased)) { model.angle = over ? 180 : 0 }
     }
 
     private var iconWidth: CGFloat {
@@ -216,7 +216,7 @@ private final class CapsuleButton: NSView {
 
     fileprivate func paint() {
         let shared: CGFloat = partner?.hovered == true ? 0.06 : 0
-        Glide.alpha(fill, to: pressed ? 0.18 : hovered ? 0.12 : shared, law: Tuning.drag)
+        Glide.alpha(fill, to: pressed ? 0.18 : hovered ? 0.12 : shared, law: Motion.faster.eased)
     }
 
     // The tile is one target: its picture and text are not.
@@ -355,7 +355,7 @@ private final class Capsule: NSView {
         for (rule, pair) in zip(rules, ruledPairs) {
             // No rule beside a fill, however the fill got there.
             let near = pair.0.isHovered || pair.1.isHovered
-            Glide.alpha(rule, to: near ? 0 : 1, law: Tuning.drag)
+            Glide.alpha(rule, to: near ? 0 : 1, law: Motion.faster.eased)
         }
     }
 
@@ -413,7 +413,7 @@ private final class Capsule: NSView {
             rules.append(rule)
         }
         for (index, rule) in rules.enumerated() where index >= wanted {
-            Glide.alpha(rule, to: 0, law: Tuning.drag)
+            Glide.alpha(rule, to: 0, law: Motion.faster.eased)
         }
         var drawn = 0
         // Centred, so that a changing width opens both ways.

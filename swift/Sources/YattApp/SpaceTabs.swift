@@ -243,7 +243,7 @@ final class SpaceTabs: NSView {
             guard let self else { return }
             // As the column's «+» does: quick to come, softer to go.
             if inside {
-                Glide.alpha(addButton, to: 1, law: Tuning.drag)
+                Glide.alpha(addButton, to: 1, law: Motion.faster.eased)
             } else {
                 Glide.alpha(addButton, to: 0)
             }
@@ -294,7 +294,7 @@ final class SpaceTabs: NSView {
         let frame = spots[open]
         // Under a new space the glass doesn't travel: it pops with the tab.
         if animated, window != nil, current != born {
-            Glide.span(plate, x: frame.minX, width: frame.width, spring: Tuning.slight)
+            Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.slow.bouncy1)
         } else if current == born || !Glide.isMoving(plate) {
             plate.frame = frame
         }
@@ -321,14 +321,15 @@ final class SpaceTabs: NSView {
             let spring = CASpringAnimation(keyPath: "transform")
             spring.fromValue = NSValue(caTransform3D: small)
             spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            spring.mass = 1
-            spring.stiffness = 420
-            spring.damping = 22
+            let law = Motion.slow.bouncy3
+            spring.mass = law.mass
+            spring.stiffness = law.stiffness
+            spring.damping = law.damping
             spring.duration = spring.settlingDuration
             layer.add(spring, forKey: "born")
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0
-            fade.duration = 0.18
+            fade.duration = Motion.Time.fast
             layer.add(fade, forKey: "bornFade")
         }
     }
@@ -392,7 +393,7 @@ private final class TabFace: NSView {
     var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
-            Glide.alpha(more, to: isHovered && !isDoomed ? 1 : 0, law: Tuning.drag)
+            Glide.alpha(more, to: isHovered && !isDoomed ? 1 : 0, law: Motion.faster.eased)
             tint()
             needsLayout = true
         }
@@ -443,7 +444,7 @@ private final class TabFace: NSView {
         wantsLayer = true
         let done = 1 - left / total
         more.alphaValue = 0
-        Glide.alpha(badge, to: 0, law: Tuning.drag)
+        Glide.alpha(badge, to: 0, law: Motion.faster.eased)
         let center = CGPoint(x: badge.frame.midX, y: badge.frame.midY)
         // From twelve o'clock, clockwise.
         let circle = CGMutablePath()
@@ -490,9 +491,9 @@ private final class TabFace: NSView {
         isDoomed = false
         ring.forEach { $0.removeFromSuperlayer() }
         ring = []
-        Glide.alpha(badge, to: 1, law: Tuning.drag)
+        Glide.alpha(badge, to: 1, law: Motion.faster.eased)
         badge.toss()
-        if isHovered { Glide.alpha(more, to: 1, law: Tuning.drag) }
+        if isHovered { Glide.alpha(more, to: 1, law: Motion.faster.eased) }
         // The name is written back from where the wipe had got to.
         if let wipe = label.layer?.mask as? CAGradientLayer {
             let from = wipe.presentation()?.position.x ?? wipe.position.x
@@ -505,7 +506,7 @@ private final class TabFace: NSView {
             wipe.position = .zero
             let back = CABasicAnimation(keyPath: "position.x")
             back.fromValue = from
-            back.duration = 0.25
+            back.duration = Motion.Time.normal
             back.timingFunction = CAMediaTimingFunction(name: .easeOut)
             wipe.add(back, forKey: "back")
             CATransaction.commit()
@@ -534,7 +535,7 @@ private final class TabFace: NSView {
     /// Slides in from the right edge to end just short of the button's
     /// middle; longer than Rex's 22 pt (owner 2026-12-13).
     private static let fadeLength: CGFloat = 32
-    private static let glide: CFTimeInterval = 0.2
+    private static let glide: CFTimeInterval = Motion.Time.fast
 
     override func layout() {
         super.layout()
@@ -612,7 +613,7 @@ private final class BadgeView: NSView {
             var shape = CATransform3DMakeTranslation(dx, dy, 0)
             shape = CATransform3DScale(shape, scale, scale, 1)
             frames.append(NSValue(caTransform3D: CATransform3DTranslate(shape, -dx, -dy, 0)))
-            Tuning.slight.step(&state, target: 0, dt: 1.0 / 60.0)
+            Motion.slow.bouncy1.step(&state, target: 0, dt: 1.0 / 60.0)
         }
         frames.append(NSValue(caTransform3D: CATransform3DIdentity))
         let swell = CAKeyframeAnimation(keyPath: "transform")
@@ -638,7 +639,7 @@ private final class BadgeView: NSView {
         let cross = CABasicAnimation(keyPath: "position.x")
         cross.fromValue = -clip.bounds.width / 2
         cross.toValue = clip.bounds.width * 1.5
-        cross.duration = 0.55
+        cross.duration = Motion.Time.slower
         cross.beginTime = CACurrentMediaTime() + 0.05
         cross.fillMode = .backwards
         cross.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -784,14 +785,8 @@ private final class HoverFill: NSView {
             alphaValue = show ? 1 : 0
             return
         }
-        NSAnimationContext.runAnimationGroup { context in
-            // 100 ms both ways (owner 2026-12-13: «сделай 100 и появление и
-            // исчезновение» — 0.18/0.3 читались слишком долгими; де-факто
-            // стандарт остальных ховеров — drag-пружина, ~0.1 с).
-            context.duration = 0.1
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            animator().alphaValue = show ? 1 : 0
-        }
+        // As quick both ways as every other hover (owner 2026-12-13).
+        Glide.alpha(self, to: show ? 1 : 0, law: Motion.faster.eased)
     }
 
     override func draw(_ dirtyRect: NSRect) {
