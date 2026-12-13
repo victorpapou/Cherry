@@ -690,7 +690,7 @@ private final class BadgeView: NSView {
         // On white the ring is solid and crisp, a darker shade of the face; a
         // film of black read as a shadow (owner 2026-12-13).
         let edgeInk = paper
-            ? tint?.blended(withFraction: 0.5, of: .black)?.cgColor ?? rgb(112, 112, 117)
+            ? tint?.blended(withFraction: 0.4, of: .black)?.cgColor ?? rgb(140, 140, 145)
             : CGColor(gray: 0, alpha: 0.24)
         context.setFillColor(edgeInk)
         context.fillPath()
@@ -723,17 +723,8 @@ private final class BadgeView: NSView {
         let rim = round(lip + 0.75).copy(strokingWithWidth: 0.5, lineCap: .butt, lineJoin: .round, miterLimit: 1)
         context.addPath(rim)
         context.clip()
-        // On a colour a plain white film is lost: it is laid over (overlay),
-        // so it stays the colour's own.
-        var strengths: [CGFloat] = dark ? [0.27, 0.11, 0.08] : [0.04, 0.08, 0.12]
-        if tint != nil, dark {
-            context.setBlendMode(.overlay)
-            strengths = [0.55, 0.35, 0.25]
-        }
-        // Light grey swallows a faint white rim: its own is stronger.
-        if tint == nil, paper {
-            strengths = [0.7, 0.45, 0.4]
-        }
+        // One rim for every colour, the grey too (owner 2026-12-13).
+        let strengths: [CGFloat] = [0.5, 0.32, 0.28]
         let ink = { (alpha: CGFloat) in CGColor(gray: dark ? 1 : 0, alpha: alpha) }
         let edge = CGGradient(colorsSpace: space,
                               colors: strengths.map(ink) as CFArray,
