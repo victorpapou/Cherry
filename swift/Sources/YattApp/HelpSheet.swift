@@ -69,9 +69,25 @@ private final class Scrim: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { passes ? nil : super.hitTest(point) }
     override func mouseDown(with event: NSEvent) { onClick?() }
+    // The panel is key, not this window: without this the first click only
+    // woke the window, and closing took two.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func rightMouseDown(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
+/// The clear room around the plate, where the shadow is: a click there is a
+/// click outside.
+private final class Room: NSView {
+    var plate: NSView?
+    var onClickOutside: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        // Clicks nothing on the plate took climb up here too.
+        guard let plate, !plate.frame.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onClickOutside?()
+    }
 }
 
 /// The help sheet (owner request 2026-12-12): a native sheet over the main
@@ -412,7 +428,9 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             height: Metrics.scrollHeight
         )
 
-        let holder = NSView(frame: root.frame.insetBy(dx: -Metrics.room, dy: -Metrics.room))
+        let holder = Room(frame: root.frame.insetBy(dx: -Metrics.room, dy: -Metrics.room))
+        holder.plate = root
+        holder.onClickOutside = { [weak self] in self?.close() }
         holder.frame.origin = .zero
         root.setFrameOrigin(NSPoint(x: Metrics.room, y: Metrics.room))
         holder.wantsLayer = true
