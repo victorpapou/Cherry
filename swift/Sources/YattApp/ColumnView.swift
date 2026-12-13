@@ -410,7 +410,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         slide(root.taskId) {
             do {
-                try store.dispatch([.place(ids: [root.id], to: target, before: before)])
+                try store.dispatch([.place(id: root.id, to: target, parent: nil, before: before)])
             } catch {
                 NSSound.beep()
                 store.reloadAll()
@@ -610,7 +610,34 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             + (showsPlaceholder ? Typography.taskLineHeight + Layout.rowSpacing : 0)
     }
 
-    func blocks() -> [Block] {
+    /// TextKit draws only the text in view; pictures of the whole column
+    /// need all of it.
+    var rendersAll = false {
+        didSet {
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
+            needsDisplay = true
+        }
+    }
+
+    override func viewportBounds(for controller: NSTextViewportLayoutController) -> CGRect {
+        rendersAll ? bounds : super.viewportBounds(for: controller)
+    }
+
+    /// Every row on its own, subtasks too, for dragging. `lastDepth` is the
+    /// row's own depth. Edges sit on half points, so neighbours leave no
+    /// hairline between their pictures.
+    func rowBlocks() -> [Block] {
+        blocks(grouped: false).map { block in
+            var block = block
+            let top = (block.frame.minY * 2).rounded() / 2
+            let bottom = (block.frame.maxY * 2).rounded() / 2
+            block.frame.origin.y = top
+            block.frame.size.height = bottom - top
+            return block
+        }
+    }
+
+    func blocks(grouped: Bool = true) -> [Block] {
         guard let manager = textLayoutManager, let content = manager.textContentManager else { return [] }
         manager.ensureLayout(for: manager.documentRange)
         var result: [Block] = []
@@ -625,7 +652,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let textHeight = fragment.textHeight
             let top = textContainerOrigin.y + fragment.layoutFragmentFrame.minY - Layout.rowSpacing / 2
             let bottom = top + textHeight + TaskImages.blockHeight(row.images) + Layout.rowSpacing
-            if row.depth == 0 || result.isEmpty {
+            if !grouped || row.depth == 0 || result.isEmpty {
                 result.append(Block(
                     taskId: row.taskId, rowId: row.id,
                     frame: NSRect(x: 0, y: top, width: bounds.width, height: bottom - top)
@@ -636,11 +663,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             result[result.count - 1].lastDepth = Int(row.depth)
         }
         return result
-    }
-
-    /// The task owning the row at `index`.
-    private func rootTaskId(at index: Int) -> String {
-        rows[...index].last { $0.depth == 0 }?.taskId ?? rows[index].taskId
     }
 
     /// Waits to see whether the press at `event` becomes a drag; consumes
@@ -672,6 +694,36 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let left = textContainerOrigin.x + textLead + CGFloat(rows[index].depth) * Layout.nestingStep
         let area = NSRect(x: left, y: top, width: 160, height: TaskImages.blockHeight(rows[index].images))
         return area.contains(point) ? index : nil
+    }
+
+    /// The shown pictures of the row at `index`, front first, in view
+    /// coordinates.
+    private func pictureFrames(row index: Int) -> [(path: String, rect: CGRect)] {
+        let paragraph = index + firstRowParagraph
+        guard rows.indices.contains(index), !rows[index].images.isEmpty, paragraph < paragraphStarts.count,
+              let manager = textLayoutManager, let content = manager.textContentManager,
+              let location = content.location(content.documentRange.location, offsetBy: paragraphStarts[paragraph]),
+              let fragment = manager.textLayoutFragment(for: location)
+        else { return [] }
+        return TaskImages.frames(rows[index].images, at: CGPoint(
+            x: textContainerOrigin.x + textLead + CGFloat(visualDepth(index)) * Layout.nestingStep,
+            y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + Layout.imageGap
+        ))
+    }
+
+    func pictureSet(at point: NSPoint) -> (paths: [String], index: Int)? {
+        guard let row = pictureRow(at: point),
+              let hit = pictureFrames(row: row).first(where: { $0.rect.contains(point) }),
+              let index = rows[row].images.firstIndex(of: hit.path)
+        else { return nil }
+        return (rows[row].images, index)
+    }
+
+    func pictureRect(for path: String) -> NSRect? {
+        guard let row = rows.firstIndex(where: { $0.images.contains(path) }) else { return nil }
+        let frames = pictureFrames(row: row)
+        // A fourth picture and on lie under the stack: zoom into its front.
+        return (frames.first { $0.path == path } ?? frames.first)?.rect
     }
 
     /// Tap on a task row — opens the inspector.
@@ -1528,7 +1580,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             : roots[place - 1].id
         slide(roots[place].taskId) {
             do {
-                try store.dispatch([.place(ids: [roots[place].id], to: column, before: before)])
+                try store.dispatch([.place(id: roots[place].id, to: column, parent: nil, before: before)])
             } catch {
                 NSSound.beep()
                 store.reloadAll()
@@ -1930,18 +1982,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = PicturePreview.shared
+        PicturePreview.shared.attach(panel)
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
+        PicturePreview.shared.detach(panel)
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let row = checkboxRow(at: point) {
             if !isPage, let index = rows.firstIndex(where: { $0.id == row.id }), startsDrag(event) {
-                onDragTask?(rootTaskId(at: index), event)
+                onDragTask?(rows[index].taskId, event)
                 return
             }
             flushPendingRename()
@@ -1974,10 +2026,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // A picture drags its task; a plain click looks at it.
         if let index = pictureRow(at: point) {
             if startsDrag(event) {
-                if !isPage { onDragTask?(rootTaskId(at: index), event) }
+                if !isPage { onDragTask?(rows[index].taskId, event) }
             } else {
                 window?.makeFirstResponder(self)
-                PicturePreview.shared.show(paths: rows[index].images)
+                let hit = pictureSet(at: point)
+                PicturePreview.shared.show(paths: rows[index].images, at: hit?.index ?? 0, from: self)
             }
             return
         }
@@ -2175,7 +2228,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 originX: origin.x
             )
         }
-        if depth > 0 {
+        // A lifted row leaves its connector behind.
+        if depth > 0, rowIndex < 0 || rows[rowIndex].id != liftedRow {
             drawTreeLine(depth: depth, row: rowIndex, origin: origin, in: context)
         }
         if hinted {
@@ -2736,6 +2790,10 @@ private final class RowHighlight: NSView {
         NSColor.labelColor.withAlphaComponent(0.05 + 0.04 * pressure).setFill()
         TaskImages.continuous(bounds, Layout.cardRadius).fill()
     }
+}
+
+extension ColumnTextView: PictureHost {
+    var selectedPictures: (paths: [String], index: Int)? { nil }
 }
 
 extension NSTextLayoutFragment {

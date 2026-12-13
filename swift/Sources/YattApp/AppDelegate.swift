@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Light and dark themes follow the system (owner decision 2026-12-11,
         // part 3); every color is a semantic system color, no forced look.
         installMainMenu()
+        PicturePreview.shared.install()
 
         let support = FileManager.default.urls(
             for: .applicationSupportDirectory,

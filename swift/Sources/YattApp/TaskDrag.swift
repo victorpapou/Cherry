@@ -32,8 +32,10 @@ final class TaskDrag {
         let column: ColumnId
         let editor: ColumnTextView
         let stage: DragStage
-        /// Without the dragged block.
+        /// The rows, without the dragged one and its subtasks.
         var blocks: [(block: ColumnTextView.Block, view: NSImageView)]
+        /// What stands under the last row (the placeholder), moving with it.
+        var tail: NSImageView?
         /// Where the task would land (Sketch «Drop preview» 6B3EB133).
         let preview: DragStage
     }
@@ -59,6 +61,8 @@ final class TaskDrag {
     /// Levels under the task above the gap, chosen by pulling sideways (as
     /// layers nest in Figma).
     private var depth = 0
+    /// The level the task was lifted from.
+    private var home = 0
     private var origin: (lane: Int, index: Int) = (0, 0)
     private var rowId = ""
     /// The space tabs: a task dropped on one moves to that space.
@@ -111,46 +115,60 @@ final class TaskDrag {
 
     private func lift(taskId: String, from column: ColumnId, event: NSEvent, root: NSView) -> Bool {
         var lifted: (image: NSImage, frame: NSRect, editor: ColumnTextView)?
+        var checkbox = NSRect.zero
+        func picture(_ frame: NSRect, of editor: ColumnTextView) -> NSImage? {
+            guard frame.width > 0, frame.height > 0,
+                  let rep = editor.bitmapImageRepForCachingDisplay(in: frame)
+            else { return nil }
+            editor.cacheDisplay(in: frame, to: rep)
+            let image = NSImage(size: frame.size)
+            image.addRepresentation(rep)
+            return image
+        }
         for (laneColumn, editor) in editors {
+            editor.rendersAll = true
+            defer { editor.rendersAll = false }
             let top = editor.blocksTop
-            var views: [(ColumnTextView.Block, NSImageView)] = []
-            for block in editor.blocks() {
-                let isLifted = laneColumn == column && block.taskId == taskId
-                if isLifted, let frame = editor.checkboxFrame(of: block.rowId)?.insetBy(dx: -2, dy: -2),
-                   let rep = editor.bitmapImageRepForCachingDisplay(in: frame)
-                {
-                    editor.cacheDisplay(in: frame, to: rep)
-                    let picture = NSImage(size: frame.size)
-                    picture.addRepresentation(rep)
-                    box = NSImageView(frame: frame.offsetBy(dx: -block.frame.minX, dy: -block.frame.minY))
-                    box.image = picture
+            var rows = editor.rowBlocks()
+            let bottom = rows.last?.frame.maxY ?? top
+            // The dragged row goes with everything nested under it.
+            if laneColumn == column, let start = rows.firstIndex(where: { $0.taskId == taskId }) {
+                var end = start + 1
+                while end < rows.count, rows[end].lastDepth > rows[start].lastDepth { end += 1 }
+                let frame = rows[start..<end].reduce(rows[start].frame) { $0.union($1.frame) }
+                home = rows[start].lastDepth
+                depth = home
+                rowId = rows[start].rowId
+                height = frame.height
+                origin = (lanes.count, start)
+                if let mark = editor.checkboxFrame(of: rowId) {
+                    checkbox = mark.offsetBy(dx: -frame.minX, dy: -frame.minY)
+                    let around = mark.insetBy(dx: -2, dy: -2)
+                    box = NSImageView(frame: around.offsetBy(dx: -frame.minX, dy: -frame.minY))
+                    box.image = picture(around, of: editor)
                     box.imageScaling = .scaleNone
-                    editor.liftedRow = block.rowId
-                    editor.display()
                 }
-                // Drawn again with its box, or the editor kept showing the
-                // hole after a drop back in place.
-                defer {
-                    if editor.liftedRow != nil {
-                        editor.liftedRow = nil
-                        editor.needsDisplay = true
-                    }
-                }
-                guard let rep = editor.bitmapImageRepForCachingDisplay(in: block.frame) else { continue }
-                editor.cacheDisplay(in: block.frame, to: rep)
-                let image = NSImage(size: block.frame.size)
-                image.addRepresentation(rep)
-                if laneColumn == column, block.taskId == taskId {
-                    lifted = (image, block.frame, editor)
-                    height = block.frame.height
-                    rowId = block.rowId
-                    origin = (lanes.count, views.count)
-                    continue
-                }
+                editor.liftedRow = rowId
+                editor.display()
+                if let image = picture(frame, of: editor) { lifted = (image, frame, editor) }
+                editor.liftedRow = nil
+                editor.needsDisplay = true
+                rows.removeSubrange(start..<end)
+            }
+            var views: [(ColumnTextView.Block, NSImageView)] = []
+            for block in rows {
+                guard let image = picture(block.frame, of: editor) else { continue }
                 let view = NSImageView(frame: block.frame.offsetBy(dx: -1, dy: -top))
                 view.image = image
                 view.imageScaling = .scaleNone
                 views.append((block, view))
+            }
+            var tail: NSImageView?
+            let rest = NSRect(x: 0, y: bottom, width: editor.bounds.width, height: editor.bounds.height - bottom)
+            if let image = picture(rest, of: editor) {
+                tail = NSImageView(frame: rest.offsetBy(dx: -1, dy: -top))
+                tail?.image = image
+                tail?.imageScaling = .scaleNone
             }
             let stage = DragStage()
             stage.wantsLayer = true
@@ -164,7 +182,9 @@ final class TaskDrag {
                 preview.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.03).cgColor
             }
             stage.addSubview(preview)
-            lanes.append(Lane(column: laneColumn, editor: editor, stage: stage, blocks: views, preview: preview))
+            lanes.append(Lane(
+                column: laneColumn, editor: editor, stage: stage, blocks: views, tail: tail, preview: preview
+            ))
         }
         guard let lifted else { return false }
 
@@ -175,7 +195,7 @@ final class TaskDrag {
             x: mouse.x - inRoot.minX,
             y: root.isFlipped ? mouse.y - inRoot.minY : inRoot.maxY - mouse.y
         )
-        makeCard(lifted.image, frame: inRoot, in: lifted.editor, root: root)
+        makeCard(lifted.image, frame: inRoot, checkbox: checkbox, in: lifted.editor, root: root)
 
         // The stages start where the columns are now: its place still open.
         target = origin
@@ -186,20 +206,20 @@ final class TaskDrag {
                 x: 1, y: top, width: lane.editor.bounds.width - 2,
                 height: max(lane.editor.bounds.height - top, total + 40)
             )
+            lane.tail.map { lane.stage.addSubview($0) }
             arrange(index, animated: false)
             lane.blocks.forEach { lane.stage.addSubview($0.view) }
             lane.editor.addSubview(lane.stage)
         }
         root.addSubview(card)
         Glide.alpha(chrome, to: 1, law: Motion.faster.eased)
-        Glide.alpha(handle, to: 1, law: Motion.faster.eased)
-        Glide.alpha(box, to: 0, law: Motion.faster.eased)
+        swap(to: 1)
         return true
     }
 
     /// Sketch «Item that being dragged»: radius 12, the window's fill, a 1 pt
     /// rim inside at 10%, three soft shadows, a handle for the checkbox.
-    private func makeCard(_ image: NSImage, frame: NSRect, in editor: ColumnTextView, root: NSView) {
+    private func makeCard(_ image: NSImage, frame: NSRect, checkbox: NSRect, in editor: ColumnTextView, root: NSView) {
         let inset = Self.inset
         card = DragStage(frame: frame.insetBy(dx: inset.width, dy: inset.height))
         card.wantsLayer = true
@@ -244,18 +264,33 @@ final class TaskDrag {
         face.addSubview(picture)
 
         // Over the task's own checkbox.
-        handle = DragHandle(frame: NSRect(
-            x: Layout.listInnerPadX + Layout.rowTextGap,
-            y: Layout.rowSpacing / 2 + (Typography.taskLineHeight - Layout.checkboxSize) / 2 - inset.height,
-            width: Layout.checkboxSize, height: Layout.checkboxSize
-        ))
+        handle = DragHandle(frame: checkbox.offsetBy(dx: -inset.width, dy: -inset.height))
         handle.wantsLayer = true
         handle.alphaValue = 0
+        box.wantsLayer = true
         box.frame = box.frame.offsetBy(dx: -inset.width, dy: -inset.height)
         face.addSubview(box)
         face.addSubview(handle)
         card.addSubview(chrome)
         card.addSubview(face)
+    }
+
+    /// The checkbox turns into the handle (1) and back (0): one shrinks away
+    /// as the other grows out of the same spot.
+    private func swap(to target: CGFloat) {
+        let (box, handle) = (box, handle)
+        Glide.value(handle, "swap", from: 1 - target, to: target, law: Motion.fast.eased) { t in
+            for (view, shown) in [(box as NSView, 1 - t), (handle, t)] {
+                view.alphaValue = min(max(shown, 0), 1)
+                guard let layer = view.layer else { continue }
+                let scale = 0.6 + 0.4 * min(max(shown, 0), 1)
+                let dx = view.bounds.width * (0.5 - layer.anchorPoint.x)
+                let dy = view.bounds.height * (0.5 - layer.anchorPoint.y)
+                var shape = CATransform3DMakeTranslation(dx, dy, 0)
+                shape = CATransform3DScale(shape, scale, scale, 1)
+                layer.transform = CATransform3DTranslate(shape, -dx, -dy, 0)
+            }
+        }
     }
 
     // MARK: - Move
@@ -271,12 +306,16 @@ final class TaskDrag {
                 width: lanes[lane].stage.frame.width + 2 - 2 * Self.inset.width - indent,
                 height: height - 2 * Self.inset.height
             )
-            // It appears where it is; after that it slides.
+            // It appears where it is; after that it slides, edges together.
             if !animated || preview.alphaValue == 0 {
                 preview.frame = frame
             } else {
-                preview.setFrameSize(frame.size)
-                Glide.origin(preview, to: frame.origin)
+                preview.setFrameSize(NSSize(width: preview.frame.width, height: frame.height))
+                Glide.span(preview, x: frame.minX, width: frame.width, spring: Motion.faster.eased)
+                Glide.value(
+                    preview, "y", from: preview.frame.minY, to: frame.minY,
+                    law: PointSpring(spring: Motion.faster.bouncy1)
+                ) { preview.setFrameOrigin(NSPoint(x: preview.frame.minX, y: $0)) }
             }
             Glide.alpha(preview, to: 1, law: Motion.faster.eased)
         } else {
@@ -292,6 +331,15 @@ final class TaskDrag {
             }
             y += item.block.frame.height
         }
+        if let tail = lanes[lane].tail {
+            if let target, target.lane == lane, target.index == lanes[lane].blocks.count { y += height }
+            let point = NSPoint(x: -1, y: y)
+            if animated {
+                Glide.origin(tail, to: point)
+            } else {
+                tail.setFrameOrigin(point)
+            }
+        }
     }
 
     private func follow(_ mouse: NSPoint, root: NSView) {
@@ -302,7 +350,7 @@ final class TaskDrag {
         ))
 
         var next: (lane: Int, index: Int)?
-        var deep = 0
+        var deep = home
         tab = tabs?.tab(at: mouse)
         tabs?.highlight(tab?.id)
         for (index, lane) in lanes.enumerated() {
@@ -311,7 +359,7 @@ final class TaskDrag {
             guard tab == nil, x >= 0, x < scroll.bounds.width else { continue }
             // The card's first line decides, against the closed-up column, so
             // the answer does not move when the gap does.
-            let y = lane.stage.convert(mouse, from: nil).y - grab.y + min(height, 40) / 2
+            let y = lane.stage.convert(mouse, from: nil).y - grab.y + min(height, 32) / 2
             var top: CGFloat = 0
             var slot = 0
             for item in lane.blocks {
@@ -320,10 +368,13 @@ final class TaskDrag {
                 slot += 1
             }
             next = (index, slot)
-            // A level starts halfway to its indent.
+            // Levels are pulled from where it was lifted; a level starts
+            // halfway to its indent. Not shallower than the row below, or
+            // that one would become its subtask.
             let pulled = lane.stage.convert(mouse, from: nil).x + 1 - grab.x
+            let least = slot < lane.blocks.count ? lane.blocks[slot].block.lastDepth : 0
             let most = slot > 0 ? lane.blocks[slot - 1].block.lastDepth + 1 : 0
-            deep = min(max(Int(floor(pulled / Layout.nestingStep + 0.5)), 0), most)
+            deep = min(max(home + Int(floor(pulled / Layout.nestingStep + 0.5)), least), most)
         }
         guard next?.lane != target?.lane || next?.index != target?.index || deep != depth else { return }
         depth = deep
@@ -357,7 +408,7 @@ final class TaskDrag {
         }
         let place = target ?? origin
         if target == nil {
-            depth = 0
+            depth = home
             target = origin
             arrange(origin.lane, animated: true)
         }
@@ -365,19 +416,23 @@ final class TaskDrag {
         let top = lane.blocks.prefix(place.index).reduce(0) { $0 + $1.block.frame.height }
         let landing = lane.stage.convert(
             NSRect(
-                x: Self.inset.width - 1 + CGFloat(depth) * Layout.nestingStep, y: top + Self.inset.height,
+                x: Self.inset.width - 1 + CGFloat(depth - home) * Layout.nestingStep, y: top + Self.inset.height,
                 width: card.frame.width, height: card.frame.height
             ), to: root
         )
-        let move = place == origin && depth == 0
+        // The parent is the nearest row above one level up; it goes before
+        // the next row of its own level, if that one comes first.
+        let rows = lane.blocks.map(\.block)
+        let parent = depth == 0 ? nil : rows[..<place.index].last { $0.lastDepth == depth - 1 }?.rowId
+        let after = rows[place.index...].first { $0.lastDepth <= depth }
+        let move = place == origin && depth == home
             ? nil
             : Command.place(
-                ids: [rowId], to: lane.column,
-                before: place.index < lane.blocks.count ? lane.blocks[place.index].block.rowId : nil,
-                depth: UInt32(depth)
+                id: rowId, to: lane.column, parent: parent,
+                before: after?.lastDepth == depth ? after?.rowId : nil
             )
         Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
-        Glide.alpha(handle, to: 0, law: Motion.faster.eased)
+        swap(to: 0)
         Glide.alpha(lane.preview, to: 0, law: Motion.faster.eased)
         Glide.origin(card, to: landing.origin) {
             if let move {
@@ -400,7 +455,7 @@ final class TaskDrag {
             x: frame.midX - card.frame.width / 2, y: frame.midY - card.frame.height / 2
         ), spring: Motion.slow.bouncy1) {
             do {
-                try self.store.dispatch([.move(ids: [self.rowId], to: column, after: nil)])
+                try self.store.dispatch([.place(id: self.rowId, to: column, parent: nil, before: nil)])
             } catch {
                 NSSound.beep()
                 self.store.reloadAll()
@@ -409,10 +464,18 @@ final class TaskDrag {
         }
     }
 
+    /// The pictures melt into the columns drawn anew under them, so nothing
+    /// that differs by a pixel pops.
     private func tearDown() {
-        card.removeFromSuperview()
-        lanes.forEach { $0.stage.removeFromSuperview() }
+        let views = [card] + lanes.map(\.stage)
+        lanes.forEach {
+            $0.editor.layoutSubtreeIfNeeded()
+            $0.editor.display()
+        }
         lanes = []
+        for view in views {
+            Glide.alpha(view, to: 0, law: Motion.faster.eased) { view.removeFromSuperview() }
+        }
     }
 }
 
@@ -429,6 +492,8 @@ final class TaskSlide {
     ) {
         finish()
         guard let root = editors.first?.window?.contentView else { return change() }
+        editors.forEach { $0.rendersAll = true }
+        defer { editors.forEach { $0.rendersAll = false } }
         var old: [[String: (frame: NSRect, image: NSImage)]] = []
         var lifted: (image: NSImage, frame: NSRect)?
         for editor in editors {

@@ -691,11 +691,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = PicturePreview.shared
+        PicturePreview.shared.attach(panel)
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
+        PicturePreview.shared.detach(panel)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -713,7 +713,10 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
                 if dragged {
                     movePicture(at: hit.location, to: dropIndex(at: convert(next.locationInWindow, from: nil)))
                 } else {
-                    PicturePreview.shared.show(paths: [hit.picture.path])
+                    let paths = pictureFrames().map(\.1.path)
+                    PicturePreview.shared.show(
+                        paths: paths, at: paths.firstIndex(of: hit.picture.path) ?? 0, from: self
+                    )
                 }
                 break
             }
@@ -959,6 +962,27 @@ private final class PictureOverlay: NSView {
             }
             context.restoreGState()
         }
+    }
+}
+
+extension PageBodyTextView: PictureHost {
+    func pictureSet(at point: NSPoint) -> (paths: [String], index: Int)? {
+        let frames = pictureFrames()
+        guard let index = frames.firstIndex(where: { $0.2.contains(point) }) else { return nil }
+        return (frames.map(\.1.path), index)
+    }
+
+    var selectedPictures: (paths: [String], index: Int)? {
+        let selection = selectedRange()
+        let frames = pictureFrames()
+        guard selection.length == 1,
+              let index = frames.firstIndex(where: { $0.0 == selection.location })
+        else { return nil }
+        return (frames.map(\.1.path), index)
+    }
+
+    func pictureRect(for path: String) -> NSRect? {
+        pictureFrames().first { $0.1.path == path }?.2
     }
 }
 

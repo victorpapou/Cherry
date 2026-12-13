@@ -190,11 +190,10 @@ pub enum Command {
         after: Option<String>,
     },
     Place {
-        ids: Vec<String>,
+        id: String,
         to: ColumnId,
+        parent: Option<String>,
         before: Option<String>,
-        #[uniffi(default = 0)]
-        depth: u32,
     },
     SetAutoMoveDone {
         enabled: bool,
@@ -618,11 +617,11 @@ fn to_core_command(cmd: Command) -> CoreCommand {
             to: to_core_column(to),
             after,
         },
-        Command::Place { ids, to, before, depth } => CoreCommand::Place {
-            ids,
+        Command::Place { id, to, parent, before } => CoreCommand::Place {
+            id,
             to: to_core_column(to),
+            parent,
             before,
-            depth,
         },
         Command::SetAutoMoveDone { enabled } => CoreCommand::SetAutoMoveDone { enabled },
         Command::SetWorkingColumn { column } => CoreCommand::SetWorkingColumn {

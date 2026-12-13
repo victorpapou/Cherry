@@ -110,6 +110,11 @@ enum TaskImages {
         }
     }
 
+    /// Where each shown picture is, front first, for a block drawn at `point`.
+    static func frames(_ paths: [String], at point: CGPoint) -> [(path: String, rect: CGRect)] {
+        layout(paths).reversed().map { ($0.path, $0.rect.offsetBy(dx: point.x, dy: point.y)) }
+    }
+
     /// Gap plus pictures: the room a task with images needs under its text.
     static func blockHeight(_ paths: [String]) -> CGFloat {
         guard !paths.isEmpty else { return 0 }

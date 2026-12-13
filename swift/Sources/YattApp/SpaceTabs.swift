@@ -679,7 +679,7 @@ private final class BadgeView: NSView {
         }
         func round(_ inset: CGFloat) -> CGPath {
             // The face has the checkbox's 5; the bezel is that much wider.
-            let radius = Self.radius + (paper ? 1.5 : 0.5) - inset
+            let radius = Self.radius + 0.5 - inset
             // Continuous corners, as Rex's.
             return TaskImages.continuous(bounds.insetBy(dx: inset, dy: inset), radius).cgPath
         }
@@ -691,7 +691,8 @@ private final class BadgeView: NSView {
         context.addPath(round(0))
         context.setFillColor(CGColor(gray: paper ? 1 : 0, alpha: paper ? 1 : 0.24))
         context.fillPath()
-        let lip: CGFloat = paper ? 1.5 : 0.5
+        // The same in both themes, so the face is one size (owner 2026-12-13).
+        let lip: CGFloat = 0.5
         context.saveGState()
         context.addPath(round(lip))
         context.clip()
