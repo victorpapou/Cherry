@@ -101,7 +101,7 @@ final class PicturePreview: NSObject, @preconcurrency QLPreviewPanelDataSource,
     /// resizing and moving replace it.
     private func lock(_ panel: QLPreviewPanel, over window: NSWindow?) {
         guard let area = (window?.screen ?? NSScreen.main)?.visibleFrame else { return }
-        let size = NSSize(width: min(760, area.width * 0.6), height: min(540, area.height * 0.65))
+        let size = NSSize(width: min(920, area.width * 0.7), height: min(650, area.height * 0.75))
         let middle = window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) }
             ?? NSPoint(x: area.midX, y: area.midY)
         let frame = NSRect(

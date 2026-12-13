@@ -386,7 +386,8 @@ private final class TabFace: NSView {
     private let fade = CAGradientLayer()
 
     private static let leading: CGFloat = 8
-    private static let badgeSize = NSSize(width: 21, height: 17)
+    /// A 20×16 face in both themes with 1 pt of ring round it.
+    private static let badgeSize = NSSize(width: 22, height: 18)
     private static let spacing: CGFloat = 6
     private static let trailing: CGFloat = 8
 
@@ -556,11 +557,11 @@ private final class TabFace: NSView {
         super.layout()
         let height = label.fittingSize.height
         badge.frame = NSRect(
-            x: Self.leading, y: (bounds.height - Self.badgeSize.height) / 2,
+            x: Self.leading - 0.5, y: (bounds.height - Self.badgeSize.height) / 2,
             width: Self.badgeSize.width, height: Self.badgeSize.height
         )
         label.frame = NSRect(
-            x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2 + 1,
+            x: badge.frame.maxX + Self.spacing - 2.5, y: (bounds.height - height) / 2 + 1,
             width: textWidth, height: height
         )
         // Concentric with the tab's round end.
@@ -637,7 +638,7 @@ private final class BadgeView: NSView {
         layer.add(swell, forKey: "toss")
 
         let clip = CALayer()
-        clip.frame = layer.bounds.insetBy(dx: 0.5, dy: 0.5)
+        clip.frame = layer.bounds.insetBy(dx: 1, dy: 1)
         clip.cornerRadius = Self.radius
         clip.cornerCurve = .continuous
         clip.masksToBounds = true
@@ -679,20 +680,18 @@ private final class BadgeView: NSView {
         }
         func round(_ inset: CGFloat) -> CGPath {
             // The face has the checkbox's 5; the bezel is that much wider.
-            let radius = Self.radius + 0.5 - inset
+            let radius = Self.radius + 1 - inset
             // Continuous corners, as Rex's.
             return TaskImages.continuous(bounds.insetBy(dx: inset, dy: inset), radius).cgPath
         }
         let top = isFlipped ? bounds.minY : bounds.maxY
         let bottom = isFlipped ? bounds.maxY : bounds.minY
-        // 1. The ring round the face on black; on white there is none, the
-        // face's own edge is darkened instead (owner 2026-12-13).
-        if !paper {
-            context.addPath(round(0))
-            context.setFillColor(CGColor(gray: 0, alpha: 0.24))
-            context.fillPath()
-        }
-        let lip: CGFloat = 0.5
+        // 1. The outer ring: a clear light grey on white, a soft black on
+        // black (owner 2026-12-13).
+        context.addPath(round(paper ? 0 : 0.5))
+        context.setFillColor(CGColor(gray: 0, alpha: paper ? 0.2 : 0.24))
+        context.fillPath()
+        let lip: CGFloat = 1
         context.saveGState()
         context.addPath(round(lip))
         context.clip()
@@ -732,12 +731,6 @@ private final class BadgeView: NSView {
                               locations: [0, 0.35, 1])!
         context.drawLinearGradient(edge, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
         context.restoreGState()
-        if paper {
-            context.addPath(round(lip + 0.5))
-            context.setStrokeColor(CGColor(gray: 0, alpha: 0.28))
-            context.setLineWidth(1)
-            context.strokePath()
-        }
     }
 }
 
