@@ -683,6 +683,7 @@ private struct SettingsView: View {
 
     @AppStorage(FocusMode.key) private var focusOn = false
     @AppStorage(FocusMode.autoKey) private var focusAuto = false
+    @AppStorage(SwipeScrollView.key) private var swipeSpaces = true
 
     private var general: some View {
         Group {
@@ -694,6 +695,9 @@ private struct SettingsView: View {
                             }))
                     toggle("Включать на помидоре", $focusAuto)
                 }
+            }
+            Titled("Спейсы") {
+                Card { toggle("Листать спейсы свайпом за край", $swipeSpaces) }
             }
             Titled("Задачи") {
                 Card {

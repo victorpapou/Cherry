@@ -14,6 +14,9 @@ final class SwipeScrollView: NSScrollView {
     /// The neighbour forward or back, if there is one.
     var target: ((Bool) -> SwipeTarget?)?
     var turn: ((Bool) -> Void)?
+    /// Settings → General; on unless switched off.
+    static let key = "yatt.swipeSpaces"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     /// How far past the end it takes.
     static let pull: CGFloat = 140
 
@@ -22,6 +25,7 @@ final class SwipeScrollView: NSScrollView {
     private var sign = SwipeSign()
 
     override func scrollWheel(with event: NSEvent) {
+        guard Self.enabled else { return super.scrollWheel(with: event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
         if event.phase.contains(.began) { over = 0 }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
@@ -64,7 +68,7 @@ final class SwipeScrollView: NSScrollView {
         if (part >= 1) != armed {
             armed = part >= 1
             NSHapticFeedbackManager.defaultPerformer.perform(armed ? .levelChange : .alignment, performanceTime: .now)
-            if armed { sign.toss() }
+            if armed { sign.bounce() }
         }
     }
 
@@ -114,66 +118,64 @@ final class SwipeScrollView: NSScrollView {
     }
 }
 
-/// The round sign at the board's edge: a ring filling with the pull around
-/// the plate of the space it leads to; filled with its colour once armed.
+/// The sign at the board's edge, leading to the next space: a disc that
+/// grows from its middle with the pull, its colour closing in from the rim
+/// until it is solid; then the icon, not the disc, bounces (owner
+/// 2026-12-13).
 final class SwipeSign: NSView {
-    static let size: CGFloat = 52
+    static let size: CGFloat = 40
     private var target = SwipeTarget(icon: "tray", color: .systemGray)
     private var part: CGFloat = 0
+    private let icon = NSImageView()
+    private var shownIcon = ("", false)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        icon.imageScaling = .scaleNone
+        addSubview(icon)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func show(_ target: SwipeTarget, part: CGFloat) {
         self.target = target
         self.part = part
+        let full = part >= 1
+        icon.frame = bounds
+        // Set only when it changes: a new image would cut the bounce short.
+        if shownIcon != (target.icon, full) {
+            shownIcon = (target.icon, full)
+            let look = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+                .applying(.init(paletteColors: [full ? .white : .labelColor]))
+            icon.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
+                .withSymbolConfiguration(look)
+        }
         needsDisplay = true
     }
 
-    /// Our own toss: up, a swell, and back down on the spring.
-    func toss() {
+    func bounce() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        wantsLayer = true
-        guard let layer else { return }
-        let dx = bounds.width * (0.5 - layer.anchorPoint.x), dy = bounds.height * (0.5 - layer.anchorPoint.y)
-        func pose(_ lift: CGFloat, _ scale: CGFloat) -> NSValue {
-            var t = CATransform3DMakeTranslation(dx, dy + lift, 0)
-            t = CATransform3DScale(t, scale, scale, 1)
-            return NSValue(caTransform3D: CATransform3DTranslate(t, -dx, -dy, 0))
-        }
-        // The view is not flipped: up is positive.
-        let jump = CAKeyframeAnimation(keyPath: "transform")
-        jump.values = [pose(0, 1), pose(10, 1.18), pose(-2, 0.96), pose(0, 1)]
-        jump.keyTimes = [0, 0.4, 0.75, 1]
-        jump.timingFunctions = [.init(name: .easeOut), .init(name: .easeInEaseOut), .init(name: .easeOut)]
-        jump.duration = 0.4
-        layer.add(jump, forKey: "toss")
+        icon.addSymbolEffect(.bounce.up.byLayer, options: .nonRepeating)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let full = part >= 1
-        let disc = NSBezierPath(ovalIn: bounds.insetBy(dx: 4, dy: 4))
-        (full ? target.color : NSColor.windowBackgroundColor).setFill()
-        disc.fill()
-        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
-        disc.stroke()
-        if !full {
-            let ring = NSBezierPath()
-            ring.appendArc(
-                withCenter: NSPoint(x: bounds.midX, y: bounds.midY), radius: bounds.width / 2 - 6,
-                startAngle: 90, endAngle: 90 - 360 * part, clockwise: true
-            )
-            ring.lineWidth = 3
-            ring.lineCapStyle = .round
-            target.color.setStroke()
-            ring.stroke()
+        let radius = bounds.width / 2 * (0.6 + 0.4 * part)
+        let middle = NSPoint(x: bounds.midX, y: bounds.midY)
+        func disc(_ r: CGFloat) -> NSBezierPath {
+            NSBezierPath(ovalIn: NSRect(x: middle.x - r, y: middle.y - r, width: 2 * r, height: 2 * r))
         }
-        let look = NSImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-            .applying(.init(paletteColors: [full ? .white : .secondaryLabelColor]))
-        guard let glyph = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
-            .withSymbolConfiguration(look) else { return }
-        glyph.draw(in: NSRect(
-            x: bounds.midX - glyph.size.width / 2, y: bounds.midY - glyph.size.height / 2,
-            width: glyph.size.width, height: glyph.size.height
-        ))
+        NSColor.windowBackgroundColor.setFill()
+        disc(radius).fill()
+        // The stroke thickens inwards: what is left open shrinks to nothing.
+        let ring = disc(radius)
+        if part < 1 {
+            ring.append(disc(radius * (1 - part)))
+            ring.windingRule = .evenOdd
+        }
+        target.color.setFill()
+        ring.fill()
     }
 }

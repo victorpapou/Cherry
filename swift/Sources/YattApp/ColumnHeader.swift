@@ -67,12 +67,21 @@ final class IconGrid: NSView {
     private static let perRow = 6
     private let pick: (String) -> Void
     private let names: [String]
+    private let current: String
+    private var icons: [NSImageView] = []
+    /// What the chosen sign is painted with.
+    var tint = Palette.accent {
+        didSet {
+            for (name, icon) in zip(names, icons) where name == current { icon.contentTintColor = tint }
+        }
+    }
 
     init(
         _ names: [String], current: String, preview: @escaping (String?) -> Void,
         pick: @escaping (String) -> Void
     ) {
         self.names = names
+        self.current = current
         self.pick = pick
         let rows = (names.count + Self.perRow - 1) / Self.perRow
         super.init(frame: NSRect(
@@ -94,6 +103,7 @@ final class IconGrid: NSView {
             icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
             icon.contentTintColor = name == current ? Palette.accent : Palette.textPrimary
             control.addSubview(icon)
+            icons.append(icon)
             addSubview(control)
         }
     }

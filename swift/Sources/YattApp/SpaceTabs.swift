@@ -1081,6 +1081,7 @@ final class TabMenu: NSView {
     private static let row: CGFloat = 30
     /// The circles with the same 10 pt over and under them.
     private static let paletteRow: CGFloat = 36
+    private static let rule: CGFloat = 1
     private let shut: () -> Void
     private var swatches: [Swatch] = []
 
@@ -1097,19 +1098,27 @@ final class TabMenu: NSView {
         )
         let size = NSSize(
             width: grid.frame.width,
-            height: grid.frame.height + CGFloat(rows.count) * Self.row + Self.paletteRow + 2 * Self.inset
+            height: grid.frame.height + CGFloat(rows.count) * Self.row + Self.paletteRow + 2 * Self.rule
+                + 2 * Self.inset
         )
         super.init(frame: NSRect(origin: .zero, size: size))
         // The icons first, then the colours, then what else can be done.
         let top = grid.frame.height
         addSubview(grid)
+        grid.tint = SpacePalette.color(color) ?? .systemGray
+        // The colours stand between two lines, edge to edge.
+        for y in [top, top + Self.rule + Self.paletteRow] {
+            let line = NSBox(frame: NSRect(x: 0, y: y, width: size.width, height: Self.rule))
+            line.boxType = .separator
+            addSubview(line)
+        }
         for (index, row) in rows.enumerated() {
             let view = TabMenuRow(row) { [weak self] in
                 self?.shut()
                 row.action()
             }
             view.frame = NSRect(
-                x: Self.inset, y: top + Self.inset + Self.paletteRow + CGFloat(index) * Self.row,
+                x: Self.inset, y: top + 2 * Self.rule + Self.paletteRow + Self.inset + CGFloat(index) * Self.row,
                 width: size.width - 2 * Self.inset, height: Self.row
             )
             addSubview(view)
@@ -1121,12 +1130,13 @@ final class TabMenu: NSView {
         let left = Self.inset + TabMenuRow.lead
         let step = (size.width - 2 * left - side) / CGFloat(count - 1)
         for number in 0..<count {
-            let swatch = Swatch(number) { [weak self] in
+            let swatch = Swatch(number) { [weak self, weak grid] in
+                grid?.tint = SpacePalette.color(number) ?? .systemGray
                 self?.swatches.forEach { $0.chosen = $0.number == number }
                 pick(number)
             }
             swatch.frame = NSRect(
-                x: left + CGFloat(number) * step, y: top + 4,
+                x: left + CGFloat(number) * step, y: top + Self.rule + (Self.paletteRow - side) / 2,
                 width: side, height: side
             )
             swatch.chosen = number == color
