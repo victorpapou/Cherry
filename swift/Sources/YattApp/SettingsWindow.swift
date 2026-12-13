@@ -61,7 +61,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 148, height: 102)
+    static let size = NSSize(width: 132, height: 92)
 
     init(_ style: TreeStyle) {
         self.style = style
@@ -82,7 +82,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 76) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 66) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -99,7 +99,7 @@ final class TreeTile: NSButton {
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), 11).addClip()
         drawList()
         // The list goes on below: it fades into the plate.
-        let fade = NSRect(x: picture.minX, y: picture.maxY - 18, width: picture.width, height: 18)
+        let fade = NSRect(x: picture.minX, y: picture.maxY - 16, width: picture.width, height: 16)
         NSGradient(colors: [
             NSColor.controlBackgroundColor.withAlphaComponent(0), NSColor.controlBackgroundColor,
         ])?.draw(in: fade, angle: 90)
@@ -122,17 +122,17 @@ final class TreeTile: NSButton {
     private func drawList() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 2, 1, 0, 1]
-        let widths: [CGFloat] = [66, 50, 38, 46, 58, 42]
-        let side: CGFloat = 11
+        let widths: [CGFloat] = [58, 44, 33, 40, 50, 36]
+        let side: CGFloat = 10
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 16 / k
+        let pitch = 14.5 / k
         context.saveGState()
         defer { context.restoreGState() }
         // Centred: two steps in, a box, a gap and the longest word.
         let width = (step * 2 + box) * k + 7 + widths[2]
-        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 16)
+        context.translateBy(x: (picture.midX - width / 2).rounded(), y: picture.minY + 13)
         context.scaleBy(x: k, y: k)
 
         func centre(_ row: Int) -> CGFloat { CGFloat(row) * pitch + box / 2 }
@@ -140,7 +140,7 @@ final class TreeTile: NSButton {
         defer {
             context.setStrokeColor(Self.lineInk.cgColor)
             // One point on screen, whatever the shrink.
-            context.setLineWidth(2 / k)
+            context.setLineWidth(1.5 / k)
             context.setLineCap(.round)
             context.addPath(lines)
             context.strokePath()
@@ -329,7 +329,9 @@ private struct PageIcon: View {
 /// tabs, an icon over its name.
 private enum Radian {
     static let row: CGFloat = 42
-    static let inset: CGFloat = 16
+    /// A row is 12 in from the card, its labels 4 more (owner 2026-12-13).
+    static let inset: CGFloat = 12
+    static let labelInset: CGFloat = 4
     /// Measured off the owner's Radian picture, as the row and insets are.
     static let radius: CGFloat = 16
 
@@ -402,7 +404,7 @@ private struct Titled<Content: View>: View {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .padding(.leading, Radian.inset)
+                .padding(.leading, Radian.inset + Radian.labelInset)
             content
         }
     }
@@ -418,8 +420,8 @@ private struct Row<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title)
+        HStack(spacing: 0) {
+            Text(title).padding(.horizontal, Radian.labelInset)
             Spacer(minLength: 8)
             control
         }
@@ -503,14 +505,13 @@ private struct SettingsView: View {
                 .labelsHidden()
                 .pickerStyle(.inline)
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 0) {
                     Text(name(value.wrappedValue))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .padding(.horizontal, Radian.labelInset)
                     PopUpKnob()
                 }
-                // 11 to the card's edge, as above and below the knob.
-                .padding(.trailing, -1)
                 .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -590,7 +591,7 @@ private struct SettingsView: View {
         if model.locked {
             Text("Идёт помидор: остановите его, чтобы настроить")
             .font(.system(size: 11)).foregroundStyle(.secondary)
-            .padding(.horizontal, Radian.inset).padding(.top, -8)
+            .padding(.horizontal, Radian.inset + Radian.labelInset).padding(.top, -8)
         }
     }
 
