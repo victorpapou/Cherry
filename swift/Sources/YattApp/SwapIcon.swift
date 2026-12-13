@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The system's own swap, layer by layer, with a layered bounce on top: what
-/// stands between «replace» and «bounce» (owner 2026-12-13).
+/// The system's swap, layer by layer: the old sign shrinks away, the new one
+/// grows in. Nothing on top of it — a bounce of our own made it jerk
+/// (owner 2026-12-13).
 struct SwapIcon: View {
     let symbol: String
 
     var body: some View {
         Image(systemName: symbol)
-            .contentTransition(.symbolEffect(.replace.byLayer))
-            .symbolEffect(.bounce.byLayer, value: symbol)
-            .animation(.default, value: symbol)
+            .contentTransition(.symbolEffect(.replace.byLayer.downUp))
+            .animation(.smooth(duration: 0.35), value: symbol)
             // Flattened first: fading under a button's blend made it blink.
             .compositingGroup()
     }

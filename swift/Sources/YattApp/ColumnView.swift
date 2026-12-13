@@ -500,41 +500,61 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
 /// wider than the main area) the columns did not scroll. Forward
 /// horizontal-dominant gestures up the responder chain.
 private final class ColumnScrollView: NSScrollView {
-    /// The way the gesture set off; its whole run and momentum keep to it,
-    /// so a wobble of the finger does not slide the board (owner 2026-12-13).
-    private var sideways: Bool?
+    /// How the gesture set off: down the column, across the board, or both at
+    /// once (owner 2026-12-13). Its whole run and momentum keep to it.
+    private enum Way { case down, across, both }
+    private var way: Way?
     private var travel = CGSize.zero
 
     override func scrollWheel(with event: NSEvent) {
         let dx = abs(event.scrollingDeltaX)
         let dy = abs(event.scrollingDeltaY)
         if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
-            sideways = nil
+            way = nil
             travel = .zero
         }
         // A mouse wheel has no gesture: each notch speaks for itself.
-        let free = event.phase.isEmpty && event.momentumPhase.isEmpty
-        if free {
-            sideways = dx > dy
-        } else if sideways == nil {
-            // The first grain of a gesture points anywhere: judge it by a few
-            // points of way, and sideways only when plainly so.
+        if event.phase.isEmpty && event.momentumPhase.isEmpty {
+            way = dx > dy ? .across : .down
+        } else if way == nil {
             travel.width += dx
             travel.height += dy
-            if travel.width + travel.height >= 12 { sideways = travel.width > travel.height * 3 }
+            if travel.width + travel.height >= 8 {
+                way = travel.width > travel.height * 2 ? .across
+                    : travel.width > travel.height * 0.4 ? .both : .down
+            }
         }
-        if sideways == true {
+        let board = enclosingBoard
+        board?.swipes = way == .across
+        switch way {
+        case .across:
             nextResponder?.scrollWheel(with: event)
-            return
+        case .both:
+            super.scrollWheel(with: Self.only(event, vertical: true))
+            board?.scrollWheel(with: Self.only(event, vertical: false))
+        case .down, nil:
+            super.scrollWheel(with: Self.only(event, vertical: true))
         }
-        // Vertical: nothing sideways goes on up to the board.
-        guard dx > 0, let copy = event.cgEvent?.copy() else { return super.scrollWheel(with: event) }
-        for field: CGEventField in [
-            .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2,
-        ] {
-            copy.setIntegerValueField(field, value: 0)
+        // The end of a gesture reaches the board whatever way it went.
+        if way != .across, event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            board?.letGo(cancelled: true)
         }
-        super.scrollWheel(with: NSEvent(cgEvent: copy) ?? event)
+    }
+
+    private var enclosingBoard: SwipeScrollView? {
+        var view = superview
+        while let now = view, !(now is SwipeScrollView) { view = now.superview }
+        return view as? SwipeScrollView
+    }
+
+    /// The same event with the other axis' movement taken out.
+    private static func only(_ event: NSEvent, vertical: Bool) -> NSEvent {
+        guard let copy = event.cgEvent?.copy() else { return event }
+        let fields: [CGEventField] = vertical
+            ? [.scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2]
+            : [.scrollWheelEventDeltaAxis1, .scrollWheelEventPointDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1]
+        for field in fields { copy.setIntegerValueField(field, value: 0) }
+        return NSEvent(cgEvent: copy) ?? event
     }
 }
 
@@ -2617,7 +2637,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             SoftSelection.found.setFill()
             NSBezierPath.smooth(rect, radius: 5).fill()
         }
-        NSColor.quaternaryLabelColor.setStroke()
+        // A found note's rim and sign light up with its plate.
+        let ink = store.noteMatches(rows[index]) ? SoftSelection.foundInk : .quaternaryLabelColor
+        ink.setStroke()
         let rim = NSBezierPath.smooth(rect.insetBy(dx: 0.5, dy: 0.5), radius: 4.5)
         rim.lineWidth = 1
         rim.stroke()
@@ -2629,7 +2651,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return }
         let inked = NSImage(size: glyph.size, flipped: false) { area in
             glyph.draw(in: area)
-            NSColor.quaternaryLabelColor.set()
+            ink.set()
             area.fill(using: .sourceIn)
             return true
         }

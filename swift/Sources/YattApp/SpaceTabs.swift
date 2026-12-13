@@ -342,6 +342,7 @@ final class SpaceTabs: NSView {
             if now.id != current { onSelect?(now.id) }
             strip.addSubview(tabs[from].button)
             tabs.forEach { $0.twin.alphaValue = $0.id == now.id ? 1 : 0 }
+            plate.held = from
         }
         let button = tabs[from].button
         let width = button.frame.width
@@ -369,6 +370,7 @@ final class SpaceTabs: NSView {
         guard let now = pull else { return false }
         pull = nil
         guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
+        plate.held = nil
         settle(from: from, to: now.to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
         tabs.insert(tabs.remove(at: from), at: now.to)
@@ -539,6 +541,7 @@ private final class TabFace: NSView {
     private let fade = CAGradientLayer()
 
     private static let leading: CGFloat = 8
+    private static let height: CGFloat = 30
     private static let badgeSize = NSSize(width: 21, height: 17)
     private static let spacing: CGFloat = 6
     private static let trailing: CGFloat = 8
@@ -617,7 +620,8 @@ private final class TabFace: NSView {
         let done = 1 - left / total
         more.alphaValue = 0
         Glide.alpha(badge, to: 0, law: Motion.faster.eased)
-        let center = CGPoint(x: badge.frame.midX, y: badge.frame.midY)
+        // Around its own middle; `layout` puts it on the plate's place.
+        let center = CGPoint.zero
         // From twelve o'clock, clockwise.
         let circle = CGMutablePath()
         circle.addArc(center: center, radius: 5.5, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
@@ -631,6 +635,7 @@ private final class TabFace: NSView {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 shape.strokeColor = Palette.textPrimary.withAlphaComponent(strength).cgColor
             }
+            shape.position = CGPoint(x: Self.leading + Self.badgeSize.width / 2, y: Self.height / 2)
             layer?.addSublayer(shape)
             return shape
         }
@@ -732,7 +737,11 @@ private final class TabFace: NSView {
     /// The mask is always on: black over the whole name, its fade parked past
     /// the end, so it can slide in and out instead of jumping.
     private func slideFade() {
-        if isDoomed { return }
+        if isDoomed {
+            // A tab rebuilt while it goes was not laid out when the wipe began.
+            if let wipe = label.layer?.mask { wipe.bounds.size.height = label.bounds.height }
+            return
+        }
         // While the name is being written back the wipe stays on.
         if label.layer?.mask?.animation(forKey: "back") != nil { return }
         let wide = textWidth + Self.fadeLength
@@ -1333,10 +1342,23 @@ private final class TabPlate: NSView {
         pin()
     }
 
+    /// The face that travels with the glass instead of standing still under it.
+    var held: Int? {
+        didSet { pin() }
+    }
+
     private func pin() {
-        for (face, at) in zip(faces, spots) {
-            face.frame = NSRect(x: at.minX - frame.minX, y: 0, width: at.width, height: bounds.height)
+        for (index, (face, at)) in zip(faces, spots).enumerated() {
+            face.frame = NSRect(
+                x: index == held ? 0 : at.minX - frame.minX, y: 0, width: at.width, height: bounds.height
+            )
         }
+    }
+
+    /// Setting the whole frame skips `setFrameOrigin`: without this the glass
+    /// kept showing the name of whoever stood there before.
+    override var frame: NSRect {
+        didSet { pin() }
     }
 
     override var mouseDownCanMoveWindow: Bool { false }

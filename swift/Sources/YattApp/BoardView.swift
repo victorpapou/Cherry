@@ -16,7 +16,7 @@ import YattUI
 ///   inspector while the background runs underneath it.
 final class BoardView: NSView {
     private let store: BoardStore
-    private let columnsScroll = NSScrollView()
+    private let columnsScroll = SwipeScrollView()
     private var columnsContainer: ColumnsContainerView
     /// Hosted by the window's toolbar, beside the traffic lights.
     let spaceTabs = SpaceTabs()
@@ -362,6 +362,13 @@ final class BoardView: NSView {
         refreshTimerBars()
     }
 
+    /// The next space that way, passing over those on their way out.
+    private func neighbour(_ forward: Bool) -> String? {
+        guard let at = store.spaces.firstIndex(where: { $0.id == store.currentSpace }) else { return nil }
+        let rest = forward ? Array(store.spaces.dropFirst(at + 1)) : store.spaces.prefix(at).reversed()
+        return rest.first { !spaceTabs.isDoomed($0.id) }?.id
+    }
+
     private func snapshotColumns() -> NSImage? {
         let view = columnsScroll.contentView
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -437,6 +444,14 @@ final class BoardView: NSView {
     }
 
     private func configureColumns() {
+        columnsScroll.target = { [weak self] forward in
+            guard let self, let id = neighbour(forward),
+                  let space = store.spaces.first(where: { $0.id == id }) else { return nil }
+            return SwipeTarget(icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray)
+        }
+        columnsScroll.turn = { [weak self] forward in
+            if let id = self?.neighbour(forward) { self?.selectSpace(id) }
+        }
         columnsScroll.hasVerticalScroller = false
         columnsScroll.hasHorizontalScroller = false
         columnsScroll.autohidesScrollers = true
