@@ -42,7 +42,8 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.titlebarSeparatorStyle = .none
         window.backgroundColor = Palette.contentBG
         let pane = DetailPaneView()
-        pane.topTrim = 0
+        // As far under the lights as the page stands from the side.
+        pane.topTrim = -11
         window.contentView = pane
         window.setContentSize(NSSize(width: 440, height: 560))
         // Each one a step down from the last.
@@ -52,6 +53,10 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.delegate = self
         pane.onEscape = { [weak window] in window?.performClose(nil) }
         windows[taskId] = (window, pane)
+        if let yellow = window.standardWindowButton(.miniaturizeButton) {
+            pane.iconMiddle = yellow.convert(yellow.bounds, to: nil).midX
+        }
+        window.layoutIfNeeded()
         pane.show(taskId: taskId, column: column, store: store)
         window.makeKeyAndOrderFront(nil)
     }

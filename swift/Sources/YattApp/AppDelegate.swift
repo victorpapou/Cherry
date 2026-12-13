@@ -57,6 +57,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let scene = MainWindowFactory.make(store: store)
         scene.board.onTaskTap = { [weak self, weak scene] id in
+            if FocusMode.isOn,
+               let taskId = ColumnId.all.lazy.compactMap({ store.snapshot($0).first { $0.id == id }?.taskId }).first
+            {
+                self?.noteWindows?.show(taskId)
+                return
+            }
             // Keep the stable TaskId: the section id changes on a move.
             self?.paneTaskId = ColumnId.all.lazy
                 .compactMap { store.snapshot($0).first { $0.id == id }?.taskId }
@@ -78,6 +84,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let id = self?.paneTaskId { self?.focusTask(id) }
         }
         scene.show()
+        if FocusMode.isOn { applyFocusMode() }
+        NotificationCenter.default.addObserver(
+            forName: FocusMode.changed, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyFocusMode() }
+        }
 
         setUpTimer(core: core, store: store, scene: scene)
 
@@ -453,15 +465,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             title: "Дублировать", action: #selector(ColumnTextView.menuDuplicate(_:)), keyEquivalent: "d"
         ))
         taskMenu.addItem(.separator())
-        let focus = NSMenuItem(title: "Режим фокуса (ADHD)", action: #selector(toggleFocusMode(_:)), keyEquivalent: ".")
-        focus.target = self
-        taskMenu.addItem(focus)
         let log = NSMenuItem(title: "Лог времени", action: #selector(showTimeLog(_:)), keyEquivalent: "l")
         log.target = self
         taskMenu.addItem(log)
-        let auto = NSMenuItem(title: "Фокус сам на помидоре", action: #selector(toggleAutoFocus(_:)), keyEquivalent: "")
-        auto.target = self
-        taskMenu.addItem(auto)
         taskMenu.addItem(.separator())
         taskMenu.addItem(TaskMenu.makeSettingsItem(target: self))
         taskItem.submenu = taskMenu
@@ -475,18 +481,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timeLogWindow.show(store: store, dataDir: dataURL)
     }
 
-    @objc func toggleFocusMode(_ sender: Any?) {
-        setFocusMode(!FocusMode.isOn)
-    }
-
-    @objc func toggleAutoFocus(_ sender: Any?) {
-        let defaults = UserDefaults.standard
-        defaults.set(!defaults.bool(forKey: FocusMode.autoKey), forKey: FocusMode.autoKey)
-    }
-
     private func setFocusMode(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: FocusMode.key)
-        scene?.board.applyFocusMode()
+        applyFocusMode()
+    }
+
+    /// The window shrinks to the one column; turned off, it takes its old
+    /// frame back.
+    private func applyFocusMode() {
+        guard let scene else { return }
+        scene.board.applyFocusMode()
+        let window = scene.window
+        let defaults = UserDefaults.standard
+        if FocusMode.isOn {
+            scene.inspectorItem.isCollapsed = true
+            window.minSize = FocusMode.windowSize
+            guard defaults.string(forKey: FocusMode.frameKey) == nil else { return }
+            defaults.set(NSStringFromRect(window.frame), forKey: FocusMode.frameKey)
+            let size = NSSize(width: 380, height: 560)
+            window.setFrame(NSRect(
+                origin: NSPoint(x: window.frame.minX, y: window.frame.maxY - size.height), size: size
+            ), display: true, animate: true)
+        } else {
+            if let saved = defaults.string(forKey: FocusMode.frameKey) {
+                window.setFrame(NSRectFromString(saved), display: true, animate: true)
+                defaults.removeObject(forKey: FocusMode.frameKey)
+            }
+            window.minSize = NSSize(width: Layout.windowMinWidth, height: Layout.windowMinHeight)
+        }
     }
 
     private var wasWorking = false
@@ -515,12 +537,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch menuItem.action {
         case #selector(toggleAutoMoveDone(_:)):
             menuItem.state = store?.autoMoveDone == true ? .on : .off
-            return true
-        case #selector(toggleFocusMode(_:)):
-            menuItem.state = FocusMode.isOn ? .on : .off
-            return true
-        case #selector(toggleAutoFocus(_:)):
-            menuItem.state = UserDefaults.standard.bool(forKey: FocusMode.autoKey) ? .on : .off
             return true
         case #selector(undoAction(_:)):
             return store?.core.canUndo() ?? false

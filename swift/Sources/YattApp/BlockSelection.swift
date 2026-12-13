@@ -23,7 +23,7 @@ extension ColumnTextView {
 
     func redrawPick() {
         for editor in peers?() ?? [self] {
-            editor.insertionPointColor = BlockPick.ids.isEmpty ? Palette.textPrimary : .clear
+            editor.updateInsertionPointStateAndRestartTimer(true)
             editor.syncTreeStates()
             editor.needsDisplay = true
             editor.redrawDecorations()

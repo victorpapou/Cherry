@@ -600,8 +600,20 @@ private struct SettingsView: View {
         Binding(get: { model[keyPath: path] }, set: { model[keyPath: path] = $0; model.onTimer() })
     }
 
+    @AppStorage(FocusMode.key) private var focusOn = false
+    @AppStorage(FocusMode.autoKey) private var focusAuto = false
+
     private var general: some View {
         Group {
+            Titled("Фокус (ADHD)") {
+                Card {
+                    toggle("Маленькое окно с одной задачей", Binding(get: { focusOn }, set: {
+                                focusOn = $0
+                                NotificationCenter.default.post(name: FocusMode.changed, object: nil)
+                            }))
+                    toggle("Включать на помидоре", $focusAuto)
+                }
+            }
             Titled("Задачи") {
                 Card {
                     toggle("Отмеченная задача уезжает в «Готово»", Binding(

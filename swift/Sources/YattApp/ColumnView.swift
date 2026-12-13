@@ -148,9 +148,9 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             guard let self else { return }
             // Only an icon that will do something answers the pointer.
             let live = over && !badge.isHidden
-            iconModel.lit = live
             badge.hovered = live
             showMoveArrow(live)
+            iconModel.lit = live
         }
         header.addSubview(iconControl)
         header.addSubview(titleControl)
@@ -1115,6 +1115,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     static let propsHeight: CGFloat = 64
 
+    /// Moves the page's big checkbox sideways: a note window stands it under
+    /// its yellow light.
+    var iconShift: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
     /// The task's properties, in a room of their own between the page's
     /// title and «Подзадачи».
     var props: NSView? {
@@ -1268,8 +1274,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // lies, once it has been laid out (owner 2026-12-13: a caret was left
         // standing between two rows).
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.window?.firstResponder === self else { return }
-            self.updateInsertionPointStateAndRestartTimer(true)
+            guard let self else { return }
+            // Ids of tasks that are gone must not stay picked.
+            if !isPage, !BlockPick.ids.isEmpty {
+                let live = Set((peers?() ?? [self]).flatMap { $0.rows.map(\.taskId) })
+                if !BlockPick.ids.isSubset(of: live) {
+                    BlockPick.ids.formIntersection(live)
+                    redrawPick()
+                }
+            }
+            guard window?.firstResponder === self else { return }
+            updateInsertionPointStateAndRestartTimer(true)
         }
     }
 
@@ -2404,7 +2419,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func checkboxRect(_ index: Int, lineTop: CGFloat, originX: CGFloat) -> CGRect {
         if isTitleRow(index) {
             return CGRect(
-                x: originX, y: lineTop - Self.iconArea + 4,
+                x: originX + iconShift, y: lineTop - Self.iconArea + 4,
                 width: Self.iconSize, height: Self.iconSize
             )
         }
@@ -2866,6 +2881,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+        // Asked of the rows each time: a pick whose tasks went away (deleted,
+        // unpicked from the panel) left the caret unseen until a relaunch.
+        let color = picksOneByOne ? NSColor.clear : Palette.textPrimary
+        if insertionPointColor != color { insertionPointColor = color }
         super.updateInsertionPointStateAndRestartTimer(restartFlag)
         pinEmptyLineCaret()
     }

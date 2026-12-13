@@ -32,6 +32,8 @@ final class DetailPaneView: NSView {
     }()
     /// How far into the titlebar's strip the page starts.
     var topTrim: CGFloat = 10
+    /// Where the big checkbox's middle should stand, from the pane's left.
+    var iconMiddle: CGFloat?
     /// Time counted on the task, as a property under its title.
     private func showTime(_ taskId: String, _ store: BoardStore) {
         let time = store.core.taskTime(taskId: taskId)
@@ -180,6 +182,10 @@ final class DetailPaneView: NSView {
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
         showTime(taskId, store)
+        if let iconMiddle, let editor = page?.editor {
+            editor.iconShift = iconMiddle - editor.convert(editor.textContainerOrigin, to: self).x
+                - ColumnTextView.iconSize / 2
+        }
         host.reload()
         // The body is its own section after the subtasks.
         contentStack.setCustomSpacing(24, after: host)

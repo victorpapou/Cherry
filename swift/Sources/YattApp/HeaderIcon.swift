@@ -24,6 +24,7 @@ struct HeaderIcon: View {
             .font(.system(size: Typography.columnIconSymbolSize))
             .foregroundStyle(Color(nsColor: model.lit ? .secondaryLabelColor : Palette.textSecondary))
             .contentTransition(.symbolEffect(.replace))
+            .animation(.default, value: model.symbol)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

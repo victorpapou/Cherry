@@ -652,6 +652,9 @@ enum FocusMode {
     static let key = "yatt.focusMode"
     static let autoKey = "yatt.focusOnPomodoro"
     static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+    static let frameKey = "yatt.frameBeforeFocus"
+    static let changed = Notification.Name("yatt.focusModeChanged")
+    static let windowSize = NSSize(width: 340, height: 360)
 }
 
 private final class HeaderRule: NSView {
