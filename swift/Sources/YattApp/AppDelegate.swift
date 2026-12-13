@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var scene: MainWindowFactory.Scene?
     private(set) var core: Core?
     private(set) var store: BoardStore?
+    private var blocker: Blocker?
     private var settingsSync: SettingsSync?
     private var noteWindows: NoteWindows?
     private let timeLogWindow = TimeLogWindow()
@@ -108,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Quitting to get out of the block costs the run.
+        if blocker?.active == true { dispatchTimer(.timerStop) }
         noteWindows?.flush()
         flushTimer?.invalidate()
         scene?.board.flushPendingEdits()
@@ -167,6 +170,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the board, an empty field shows everything again.
         scene.board.onSearchText = { [weak self] in self?.applySearchFilter($0) }
 
+        let blocker = Blocker(core: core)
+        blocker.onGiveUp = { [weak self] in self?.dispatchTimer(.timerStop) }
+        blocker.follow(core.loadedTimerState())
+        self.blocker = blocker
+
         settingsWindow = SettingsWindow()
         settingsWindow?.onTimerSettings = { [weak self] settings in
             self?.dispatchTimer(.setTimerSettings(settings: settings))
@@ -203,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene?.board.updateTimerState(state)
         showRunningSpaceTime()
         followPomodoro(core?.loadedTimerState() ?? state)
+        blocker?.follow(core?.loadedTimerState() ?? state)
         if state.isRunning {
             notifications.requestAuthorizationIfNeeded()
         }

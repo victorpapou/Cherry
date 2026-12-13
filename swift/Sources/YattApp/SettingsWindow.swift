@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import YattFFIBindings
 import YattUI
 
@@ -400,6 +401,86 @@ private enum Radian {
     static let tab = NSSize(width: 80, height: 52)
 }
 
+/// What a work phase shuts off. During work things can be added, not taken
+/// away; the whole switch still turns off, at the price of the run.
+private struct BlockingSettings: View {
+    @ObservedObject var blocker: Blocker
+    let locked: Bool
+    @State private var site = ""
+
+    var body: some View {
+        Titled("Блокировка на время работы") {
+            Card {
+                row("Не пускать на сайты и в приложения") {
+                    Toggle("", isOn: Binding(
+                        get: { blocker.rules.enabled }, set: { on in blocker.change { $0.enabled = on } }
+                    )).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                if blocker.rules.enabled {
+                    if !AccessibilityEnforcer.trusted {
+                        row("Для сайтов нужен «Универсальный доступ»") {
+                            Button("Выдать") { AccessibilityEnforcer.ask() }
+                        }
+                    }
+                    ForEach(blocker.rules.sites, id: \.self) { name in
+                        row(name) { remove { $0.sites.removeAll { $0 == name } } }
+                    }
+                    row("Сайт") {
+                        TextField("домен и ↩", text: $site)
+                            .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                            .onSubmit(addSite)
+                    }
+                    ForEach(blocker.rules.apps, id: \.self) { id in
+                        row(Self.name(id)) { remove { $0.apps.removeAll { $0 == id } } }
+                    }
+                    row("Приложение") { Button("Добавить…", action: addApp) }
+                }
+            }
+        }
+        if blocker.rules.enabled, locked {
+            Text("Выключите блокировку во время работы, и таймер сбросится")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ title: String, @ViewBuilder _ tail: () -> some View) -> some View {
+        HStack {
+            Text(title).lineLimit(1)
+            Spacer(minLength: 12)
+            tail()
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 36)
+    }
+
+    private func remove(_ edit: @escaping (inout BlockRules) -> Void) -> some View {
+        Button { blocker.change(edit) } label: { Image(systemName: "xmark") }
+            .buttonStyle(.plain).foregroundStyle(.secondary).disabled(locked)
+    }
+
+    private func addSite() {
+        let name = site.trimmingCharacters(in: .whitespaces).lowercased()
+        site = ""
+        guard name.contains("."), !blocker.rules.sites.contains(name) else { return }
+        blocker.change { $0.sites.append(name) }
+    }
+
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        guard panel.runModal() == .OK, let url = panel.url,
+              let id = Bundle(url: url)?.bundleIdentifier,
+              id != Bundle.main.bundleIdentifier, !blocker.rules.apps.contains(id) else { return }
+        blocker.change { $0.apps.append(id) }
+    }
+
+    private static func name(_ id: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?
+            .deletingPathExtension().lastPathComponent ?? id
+    }
+}
+
 private struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
@@ -654,6 +735,9 @@ private struct SettingsView: View {
                     model.columns.map(\.id)
                 ) { id in model.columns.first { $0.id == id }?.title ?? id }
             }
+        }
+        if let blocker = Blocker.current {
+            BlockingSettings(blocker: blocker, locked: model.locked)
         }
         if model.locked {
             Text("Идёт помидор: остановите его, чтобы настроить")

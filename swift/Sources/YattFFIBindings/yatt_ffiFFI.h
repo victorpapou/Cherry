@@ -287,6 +287,11 @@ uint64_t uniffi_yatt_ffi_fn_constructor_core_open(RustBuffer data_dir, uint64_t 
 RustBuffer uniffi_yatt_ffi_fn_method_core_add_column(uint64_t ptr, RustBuffer space, RustBuffer name, RustBuffer icon, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_BLOCK_RULES
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_BLOCK_RULES
+RustBuffer uniffi_yatt_ffi_fn_method_core_block_rules(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_CAN_REDO
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_CAN_REDO
 int8_t uniffi_yatt_ffi_fn_method_core_can_redo(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -357,6 +362,11 @@ void uniffi_yatt_ffi_fn_method_core_rename_space(uint64_t ptr, RustBuffer space,
 RustBuffer uniffi_yatt_ffi_fn_method_core_running_space(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_BLOCK_RULES
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_BLOCK_RULES
+void uniffi_yatt_ffi_fn_method_core_set_block_rules(uint64_t ptr, RustBuffer rules, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_COLUMN_TIMER
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SET_COLUMN_TIMER
 void uniffi_yatt_ffi_fn_method_core_set_column_timer(uint64_t ptr, RustBuffer column, int8_t on, RustCallStatus *_Nonnull out_status
@@ -375,6 +385,11 @@ void uniffi_yatt_ffi_fn_method_core_set_space_color(uint64_t ptr, RustBuffer spa
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SETTINGS
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SETTINGS
 RustBuffer uniffi_yatt_ffi_fn_method_core_settings(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SITE_BLOCKED
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SITE_BLOCKED
+int8_t uniffi_yatt_ffi_fn_method_core_site_blocked(uint64_t ptr, RustBuffer address, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_SNAPSHOT
@@ -718,6 +733,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_add_column(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_BLOCK_RULES
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_BLOCK_RULES
+uint16_t uniffi_yatt_ffi_checksum_method_core_block_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_CAN_REDO
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_CAN_REDO
 uint16_t uniffi_yatt_ffi_checksum_method_core_can_redo(void
@@ -802,6 +823,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_running_space(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SET_BLOCK_RULES
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SET_BLOCK_RULES
+uint16_t uniffi_yatt_ffi_checksum_method_core_set_block_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SET_COLUMN_TIMER
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SET_COLUMN_TIMER
 uint16_t uniffi_yatt_ffi_checksum_method_core_set_column_timer(void
@@ -823,6 +850,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_set_space_color(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SETTINGS
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SETTINGS
 uint16_t uniffi_yatt_ffi_checksum_method_core_settings(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SITE_BLOCKED
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_SITE_BLOCKED
+uint16_t uniffi_yatt_ffi_checksum_method_core_site_blocked(void
     
 );
 #endif

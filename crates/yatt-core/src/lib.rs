@@ -23,10 +23,12 @@ use gpui_kit_block_editor::{
 use jiff::Timestamp;
 use serde_json::Value;
 
+mod blocking;
 mod blocks;
 mod pages;
 mod space_ops;
 mod spaces;
+pub use blocking::BlockRules;
 pub use spaces::{ColumnMeta, Space};
 mod timer;
 mod timer_space;

@@ -225,6 +225,14 @@ pub struct Settings {
     pub timer: TimerSettings,
 }
 
+/// What is shut off during work (`yatt_core::BlockRules`).
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct BlockRules {
+    pub enabled: bool,
+    pub sites: Vec<String>,
+    pub apps: Vec<String>,
+}
+
 #[derive(uniffi::Error, Debug)]
 pub enum CoreError {
     NotFound,
@@ -272,6 +280,29 @@ impl Core {
             let board = Board::open(std::path::Path::new(&data_dir)).map_err(map_error)?;
             *slot = Some(board);
             Ok(Arc::new(Self { listener }))
+        })
+    }
+
+    pub fn block_rules(&self) -> BlockRules {
+        BOARD.with(|cell| {
+            let rules = cell.borrow().as_ref().map(|b| b.block_rules()).unwrap_or_default();
+            BlockRules { enabled: rules.enabled, sites: rules.sites, apps: rules.apps }
+        })
+    }
+
+    pub fn set_block_rules(&self, rules: BlockRules) -> Result<(), CoreError> {
+        BOARD.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            let board = slot.as_mut().ok_or(CoreError::NotFound)?;
+            let rules = yatt_core::BlockRules { enabled: rules.enabled, sites: rules.sites, apps: rules.apps };
+            board.set_block_rules(&rules).map_err(map_error)
+        })
+    }
+
+    /// Whether the open page at `address` is on the list.
+    pub fn site_blocked(&self, address: String) -> bool {
+        BOARD.with(|cell| {
+            cell.borrow().as_ref().is_some_and(|b| b.block_rules().blocks_site(&address))
         })
     }
 

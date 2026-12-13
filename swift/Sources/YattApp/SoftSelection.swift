@@ -103,8 +103,8 @@ enum SoftSelection {
     /// The lines of a sign standing on the yellow: the brightest of it.
     static let foundInk = NSColor(name: nil) {
         $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 1, green: 0.86, blue: 0.2, alpha: 1)
-            : NSColor(srgbRed: 0.62, green: 0.45, blue: 0, alpha: 1)
+            ? NSColor(srgbRed: 1, green: 0.86, blue: 0.2, alpha: 0.6)
+            : NSColor(srgbRed: 0.62, green: 0.45, blue: 0, alpha: 0.6)
     }
 
     /// Every place `query` stands in `view`'s text.

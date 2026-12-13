@@ -494,67 +494,24 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
 /// The column text editor. A native `NSTextView` backed by TextKit 2; the
 /// only custom drawing is the per-paragraph checkbox and subtask tree line,
 /// which AppKit has no control for (they are part of a text line, not a view).
-/// The column itself never scrolls sideways (the text wraps to its width),
-/// but a plain `NSScrollView` swallows horizontal wheel deltas and they never
-/// reach the board's outer scroll view — so with the inspector open (board
-/// wider than the main area) the columns did not scroll. Forward
-/// horizontal-dominant gestures up the responder chain.
+/// The column itself never scrolls sideways (the text wraps to its width):
+/// with no give on that axis AppKit hands the sideways swipe to the board,
+/// which asks for it (`SwipeScrollView`). Axes are the system's own affair.
 private final class ColumnScrollView: NSScrollView {
-    /// How the gesture set off: down the column, across the board, or both at
-    /// once (owner 2026-12-13). Its whole run and momentum keep to it.
-    private enum Way { case down, across, both }
-    private var way: Way?
-    private var travel = CGSize.zero
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        horizontalScrollElasticity = .none
+    }
+
+    required init?(coder: NSCoder) { fatalError("no coder") }
 
     override func scrollWheel(with event: NSEvent) {
-        let dx = abs(event.scrollingDeltaX)
-        let dy = abs(event.scrollingDeltaY)
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
-            way = nil
-            travel = .zero
-        }
-        // A mouse wheel has no gesture: each notch speaks for itself.
-        if event.phase.isEmpty && event.momentumPhase.isEmpty {
-            way = dx > dy ? .across : .down
-        } else if way == nil {
-            travel.width += dx
-            travel.height += dy
-            if travel.width + travel.height >= 8 {
-                way = travel.width > travel.height * 2 ? .across
-                    : travel.width > travel.height * 0.4 ? .both : .down
-            }
-        }
-        let board = enclosingBoard
-        board?.swipes = way == .across
-        switch way {
-        case .across:
-            nextResponder?.scrollWheel(with: event)
-        case .both:
-            super.scrollWheel(with: Self.only(event, vertical: true))
-            board?.scrollWheel(with: Self.only(event, vertical: false))
-        case .down, nil:
-            super.scrollWheel(with: Self.only(event, vertical: true))
-        }
-        // The end of a gesture reaches the board whatever way it went.
-        if way != .across, event.phase.contains(.ended) || event.phase.contains(.cancelled) {
-            board?.letGo(cancelled: true)
-        }
-    }
-
-    private var enclosingBoard: SwipeScrollView? {
         var view = superview
         while let now = view, !(now is SwipeScrollView) { view = now.superview }
-        return view as? SwipeScrollView
-    }
-
-    /// The same event with the other axis' movement taken out.
-    private static func only(_ event: NSEvent, vertical: Bool) -> NSEvent {
-        guard let copy = event.cgEvent?.copy() else { return event }
-        let fields: [CGEventField] = vertical
-            ? [.scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2]
-            : [.scrollWheelEventDeltaAxis1, .scrollWheelEventPointDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1]
-        for field in fields { copy.setIntegerValueField(field, value: 0) }
-        return NSEvent(cgEvent: copy) ?? event
+        let board = view as? SwipeScrollView
+        board?.begin(event)
+        super.scrollWheel(with: event)
+        board?.end(event)
     }
 }
 

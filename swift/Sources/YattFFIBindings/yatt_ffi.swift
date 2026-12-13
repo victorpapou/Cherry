@@ -636,6 +636,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
     
     func addColumn(space: String, name: String, icon: String) throws  -> ColumnId
     
+    func blockRules()  -> BlockRules
+    
     /**
      * Whether the shared history stack has something to redo.
      */
@@ -679,6 +681,8 @@ public protocol CoreProtocol: AnyObject, Sendable {
      */
     func runningSpace()  -> String?
     
+    func setBlockRules(rules: BlockRules) throws 
+    
     func setColumnTimer(column: ColumnId, on: Bool) throws 
     
     func setDoneColumn(column: ColumnId) throws 
@@ -686,6 +690,11 @@ public protocol CoreProtocol: AnyObject, Sendable {
     func setSpaceColor(space: String, color: UInt8) throws 
     
     func settings()  -> Settings
+    
+    /**
+     * Whether the open page at `address` is on the list.
+     */
+    func siteBlocked(address: String)  -> Bool
     
     func snapshot(column: ColumnId)  -> [TaskRow]
     
@@ -802,6 +811,15 @@ open func addColumn(space: String, name: String, icon: String)throws  -> ColumnI
         FfiConverterString.lower(space),
         FfiConverterString.lower(name),
         FfiConverterString.lower(icon),uniffiCallStatus
+    )
+})
+}
+    
+open func blockRules() -> BlockRules  {
+    return try!  FfiConverterTypeBlockRules_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_block_rules(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -954,6 +972,15 @@ open func runningSpace() -> String?  {
 })
 }
     
+open func setBlockRules(rules: BlockRules)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_set_block_rules(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeBlockRules_lower(rules),uniffiCallStatus
+    )
+}
+}
+    
 open func setColumnTimer(column: ColumnId, on: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_yatt_ffi_fn_method_core_set_column_timer(
@@ -988,6 +1015,19 @@ open func settings() -> Settings  {
         uniffiCallStatus in
     uniffi_yatt_ffi_fn_method_core_settings(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether the open page at `address` is on the list.
+     */
+open func siteBlocked(address: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_site_blocked(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(address),uniffiCallStatus
     )
 })
 }
@@ -1400,6 +1440,67 @@ public func FfiConverterTypeCoreListener_lift(_ handle: UInt64) throws -> CoreLi
 }
 
 
+
+
+/**
+ * What is shut off during work (`yatt_core::BlockRules`).
+ */
+public struct BlockRules: Equatable, Hashable {
+    public var enabled: Bool
+    public var sites: [String]
+    public var apps: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(enabled: Bool, sites: [String], apps: [String]) {
+        self.enabled = enabled
+        self.sites = sites
+        self.apps = apps
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BlockRules: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBlockRules: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BlockRules {
+        return
+            try BlockRules(
+                enabled: FfiConverterBool.read(from: &buf), 
+                sites: FfiConverterSequenceString.read(from: &buf), 
+                apps: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BlockRules, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.enabled, into: &buf)
+        FfiConverterSequenceString.write(value.sites, into: &buf)
+        FfiConverterSequenceString.write(value.apps, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBlockRules_lift(_ buf: RustBuffer) throws -> BlockRules {
+    return try FfiConverterTypeBlockRules.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBlockRules_lower(_ value: BlockRules) -> RustBuffer {
+    return FfiConverterTypeBlockRules.lower(value)
+}
 
 
 /**
@@ -2981,6 +3082,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_yatt_ffi_checksum_method_core_add_column() != 21030) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_yatt_ffi_checksum_method_core_block_rules() != 9915) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_yatt_ffi_checksum_method_core_can_redo() != 65360) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3023,6 +3127,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_yatt_ffi_checksum_method_core_running_space() != 48637) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_yatt_ffi_checksum_method_core_set_block_rules() != 55494) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_yatt_ffi_checksum_method_core_set_column_timer() != 17596) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3033,6 +3140,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_settings() != 43589) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_site_blocked() != 48170) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_snapshot() != 55370) {
