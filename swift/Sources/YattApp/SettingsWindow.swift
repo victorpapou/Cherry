@@ -61,7 +61,7 @@ final class TreeTile: NSButton {
         }
     }
 
-    static let size = NSSize(width: 90, height: 87)
+    static let size = NSSize(width: 90, height: 92)
     /// The picture is drawn half as large again and shrunk, so its 1.5 pt
     /// lines land on the screen as 1 pt (owner 2026-12-13).
     private static let shrink: CGFloat = 1 / 1.5
@@ -87,7 +87,7 @@ final class TreeTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 61) }
+    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 66) }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -126,7 +126,7 @@ final class TreeTile: NSButton {
         let k = side / Layout.checkboxSize
         let box = Layout.checkboxSize
         let step = Layout.nestingStep
-        let pitch = 15.5 / k
+        let pitch = 18 / k
         context.saveGState()
         defer { context.restoreGState() }
         let inset: CGFloat = 17
@@ -210,10 +210,10 @@ final class TileStrip: NSScrollView {
         super.init(frame: .zero)
         let row = NSView(frame: NSRect(
             x: 0, y: 0,
-            width: CGFloat(tiles.count) * (TreeTile.size.width + 12) + 4, height: TreeTile.size.height
+            width: CGFloat(tiles.count) * (TreeTile.size.width + 4) + 12, height: TreeTile.size.height
         ))
         for (index, tile) in tiles.enumerated() {
-            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * (TreeTile.size.width + 12), y: 0)
+            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * (TreeTile.size.width + 4), y: 0)
             row.addSubview(tile)
         }
         documentView = row
@@ -667,16 +667,16 @@ final class SettingsWindow {
 
     init() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 444, height: 580),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 580),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 444, height: 580))
+        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 420, height: 580))
         // One size for every page.
         host.sizingOptions = []
         window.contentViewController = host
-        window.setContentSize(NSSize(width: 444, height: 580))
+        window.setContentSize(NSSize(width: 420, height: 580))
         window.title = "Настройки"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
