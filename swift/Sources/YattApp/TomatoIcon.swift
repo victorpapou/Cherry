@@ -2,7 +2,7 @@ import AppKit
 
 /// The menu bar's tomato, one colour (a template image, owner 2026-12-14):
 /// an outline at rest, a pie of what is left while the pomodoro goes, and on
-/// a pause cut open — the seeds show on the cut.
+/// a pause a whole slice with its seeds.
 // CUSTOM-VIEW: AppKit has no control for a progress disc inside an
 // NSStatusItem — the tomato is drawn into an NSImage.
 enum TomatoIcon {
@@ -17,44 +17,49 @@ enum TomatoIcon {
         return image
     }
 
-    private static let centre = NSPoint(x: 10, y: 7.7)
+    private static let centre = NSPoint(x: 10, y: 7.2)
 
-    /// Wider than tall, with two shoulders and a dip for the stalk.
+    private static func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
+
+    /// Much wider than tall and round underneath: a strawberry is neither.
     private static var body: NSBezierPath {
         let p = NSBezierPath()
-        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
-        p.move(to: pt(10, 13.2))
-        p.curve(to: pt(18.3, 8), controlPoint1: pt(14.2, 15.6), controlPoint2: pt(18.3, 12.8))
-        p.curve(to: pt(10, 0.7), controlPoint1: pt(18.3, 3.6), controlPoint2: pt(14.8, 0.7))
-        p.curve(to: pt(1.7, 8), controlPoint1: pt(5.2, 0.7), controlPoint2: pt(1.7, 3.6))
-        p.curve(to: pt(10, 13.2), controlPoint1: pt(1.7, 12.8), controlPoint2: pt(5.8, 15.6))
+        p.move(to: pt(10, 13))
+        p.curve(to: pt(18.9, 7.4), controlPoint1: pt(15, 14.8), controlPoint2: pt(18.9, 12))
+        p.curve(to: pt(10, 0.6), controlPoint1: pt(18.9, 3), controlPoint2: pt(15.2, 0.6))
+        p.curve(to: pt(1.1, 7.4), controlPoint1: pt(4.8, 0.6), controlPoint2: pt(1.1, 3))
+        p.curve(to: pt(10, 13), controlPoint1: pt(1.1, 12), controlPoint2: pt(5, 14.8))
         p.close()
         return p
     }
 
-    /// The star of leaves lying over the shoulders, its tips softened.
+    /// Narrow pointed sepals round the foot of the stalk, their tips softened.
     private static var calyx: NSBezierPath {
         let p = NSBezierPath()
-        let points: [(CGFloat, CGFloat)] = [
-            (10, 14.6), (4.6, 14.6), (7.8, 12.6), (6.6, 9.8), (10, 11.6),
-            (13.4, 9.8), (12.2, 12.6), (15.4, 14.6),
-        ]
-        p.move(to: NSPoint(x: points[0].0, y: points[0].1))
-        for point in points.dropFirst() { p.line(to: NSPoint(x: point.0, y: point.1)) }
+        let root = pt(10, 13.6)
+        p.move(to: root)
+        for (tip, over, under) in [
+            (pt(4.4, 12.6), pt(7, 15.2), pt(7.6, 13)),
+            (pt(7.4, 10.2), pt(7.2, 12.6), pt(9, 12)),
+            (pt(12.6, 10.2), pt(11, 12), pt(12.8, 12.6)),
+            (pt(15.6, 12.6), pt(12.4, 13), pt(13, 15.2)),
+        ] {
+            p.curve(to: tip, controlPoint1: over, controlPoint2: over)
+            p.curve(to: root, controlPoint1: under, controlPoint2: under)
+        }
         p.close()
+        p.lineWidth = 0.8
+        p.lineCapStyle = .round
         p.lineJoinStyle = .round
         return p
     }
 
-    /// One bent stroke with round ends.
+    /// Short, thick and round at the end.
     private static var stalk: NSBezierPath {
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: 10, y: 13.8))
-        p.curve(
-            to: NSPoint(x: 12.6, y: 16.9),
-            controlPoint1: NSPoint(x: 10, y: 15.8), controlPoint2: NSPoint(x: 11, y: 16.8)
-        )
-        p.lineWidth = 2
+        p.move(to: pt(10, 13.4))
+        p.curve(to: pt(11, 16.4), controlPoint1: pt(10, 14.8), controlPoint2: pt(10.3, 15.7))
+        p.lineWidth = 2.6
         p.lineCapStyle = .round
         return p
     }
@@ -70,31 +75,27 @@ enum TomatoIcon {
         return p
     }
 
-    /// The inside as a cut tomato has it: a thick wall, chambers of jelly round
-    /// the core with walls between them, seeds lying by the core. Seeds are
-    /// even-odd holes in their chamber.
+    /// A tomato slice: a thick wall, four wide chambers of jelly with walls
+    /// meeting at the core, two seeds in each (even-odd, so they stay solid).
     private static func chambers(_ scale: CGFloat) -> NSBezierPath {
         let all = NSBezierPath()
         all.windingRule = .evenOdd
-        let core = NSPoint(x: 10, y: 7)
-        for index in 0..<5 {
-            let middle = 90 + CGFloat(index) * 72
+        let core = pt(10, 6.7)
+        for middle: CGFloat in [45, 135, 225, 315] {
             // `reach` 1 is the inner side of the wall.
             func at(_ degrees: CGFloat, _ reach: CGFloat) -> NSPoint {
                 let angle = (middle + degrees) * .pi / 180
-                return NSPoint(
-                    x: core.x + 6.7 * reach * scale * cos(angle), y: core.y + 5.2 * reach * scale * sin(angle)
-                )
+                return pt(core.x + 6.9 * reach * scale * cos(angle), core.y + 4.7 * reach * scale * sin(angle))
             }
-            all.move(to: at(-8, 0.27))
-            all.curve(to: at(-28, 0.78), controlPoint1: at(-20, 0.36), controlPoint2: at(-32, 0.55))
-            all.curve(to: at(0, 1), controlPoint1: at(-24, 0.96), controlPoint2: at(-13, 1))
-            all.curve(to: at(28, 0.78), controlPoint1: at(13, 1), controlPoint2: at(24, 0.96))
-            all.curve(to: at(8, 0.27), controlPoint1: at(32, 0.55), controlPoint2: at(20, 0.36))
+            all.move(to: at(0, 0.2))
+            all.curve(to: at(-36, 0.8), controlPoint1: at(-30, 0.3), controlPoint2: at(-42, 0.56))
+            all.curve(to: at(0, 1), controlPoint1: at(-27, 1.02), controlPoint2: at(-14, 1))
+            all.curve(to: at(36, 0.8), controlPoint1: at(14, 1), controlPoint2: at(27, 1.02))
+            all.curve(to: at(0, 0.2), controlPoint1: at(42, 0.56), controlPoint2: at(30, 0.3))
             all.close()
             for side: CGFloat in [-1, 1] {
-                let seed = at(side * 11, 0.56)
-                let size = 1.15 * scale
+                let seed = at(side * 15, 0.62)
+                let size = 1.25 * scale
                 all.appendOval(in: NSRect(x: seed.x - size / 2, y: seed.y - size / 2, width: size, height: size))
             }
         }
@@ -106,55 +107,49 @@ enum TomatoIcon {
         NSColor.black.set()
         let body = self.body
         if let fill {
+            // A pause makes the tomato whole and cuts it open: the pie's edge
+            // would run through the seeds (owner 2026-12-14).
+            let left = fill + (1 - fill) * Double(min(open, 1))
             NSColor.black.withAlphaComponent(0.3).setFill()
             body.fill()
-            if fill > 0 {
+            if left > 0 {
                 context.saveGraphicsState()
                 body.addClip()
                 NSColor.black.setFill()
-                if fill >= 1 { body.fill() } else { sector(0, fill).fill() }
+                if left >= 1 { body.fill() } else { sector(0, left).fill() }
                 context.restoreGraphicsState()
             }
             if open > 0.01 {
-                // Chambers open in what is left and drawn on what has been cut away.
-                if fill < 1 {
-                    context.saveGraphicsState()
-                    sector(fill, 1).addClip()
-                    NSColor.black.setFill()
-                    chambers(open).fill()
-                    context.restoreGraphicsState()
-                }
-                if fill > 0 {
-                    context.saveGraphicsState()
-                    if fill < 1 { sector(0, fill).addClip() }
-                    context.compositingOperation = .destinationOut
-                    NSColor.black.setFill()
-                    chambers(open).fill()
-                    context.restoreGraphicsState()
-                }
+                context.saveGraphicsState()
+                context.compositingOperation = .destinationOut
+                NSColor.black.setFill()
+                chambers(open).fill()
+                context.restoreGraphicsState()
             }
         } else {
             NSColor.black.setStroke()
             body.lineWidth = 1.4
             body.stroke()
         }
-        // A clear rim keeps the leaves apart from a full body.
+        // A clear rim keeps the leaves apart from a full body. A slice has
+        // next to none: they draw back as it opens.
         let calyx = self.calyx
         let stalk = self.stalk
-        let kept = 1 - 0.45 * min(open, 1)
-        var tuck = AffineTransform(translationByX: 10, byY: 14.6)
-        tuck.scale(kept)
-        tuck.translate(x: -10, y: -14.6)
+        var tuck = AffineTransform(translationByX: 10, byY: 14)
+        tuck.scale(1 - 0.45 * min(open, 1))
+        tuck.translate(x: -10, y: -14)
         calyx.transform(using: tuck)
         stalk.transform(using: tuck)
         context.saveGraphicsState()
         context.compositingOperation = .destinationOut
-        calyx.lineWidth = 1.8
-        calyx.stroke()
+        for path in [calyx, stalk] {
+            let rim = path.copy() as! NSBezierPath
+            rim.lineWidth = path.lineWidth + 1.6
+            rim.stroke()
+        }
         context.restoreGraphicsState()
         NSColor.black.set()
         calyx.fill()
-        calyx.lineWidth = 0.6
         calyx.stroke()
         stalk.stroke()
     }

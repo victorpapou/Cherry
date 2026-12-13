@@ -793,7 +793,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private var hoveredNote: String?
-    private var noteFold: [String: CGFloat] = [:]
+    var noteFold: [String: CGFloat] = [:]
 
     private func hoverNote(_ id: String?) {
         guard id != hoveredNote else { return }
@@ -2777,6 +2777,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             clip.windingRule = .evenOdd
             clip.addClip()
         }
+        // In the plate's own ink, not the fading one the leaf left set.
+        ink.setStroke()
         for line in NoteLanding.lines {
             let stroke = NSBezierPath()
             stroke.move(to: NSPoint(x: centre.x + line[0].x, y: centre.y - line[0].y))
