@@ -481,7 +481,7 @@ private struct SettingsView: View {
                     .offset(x: at * (Radian.tab.width + 4))
                     .animation(
                         .interpolatingSpring(
-                            stiffness: Motion.slow.stiffness, damping: Motion.slow.eased.damping
+                            stiffness: Motion.fast.stiffness, damping: Motion.fast.eased.damping
                         ),
                         value: model.page
                     )

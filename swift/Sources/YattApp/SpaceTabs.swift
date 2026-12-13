@@ -294,7 +294,7 @@ final class SpaceTabs: NSView {
         let frame = spots[open]
         // Under a new space the glass doesn't travel: it pops with the tab.
         if animated, window != nil, current != born {
-            Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.slow.bouncy1)
+            Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.fast.eased)
         } else if current == born || !Glide.isMoving(plate) {
             plate.frame = frame
         }
