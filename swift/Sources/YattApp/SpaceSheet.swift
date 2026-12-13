@@ -37,17 +37,17 @@ private struct SpaceForm: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(title).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity)
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .fill(color)
                 .frame(width: 60, height: 60)
                 .overlay(
                     Image(systemName: icon).font(.system(size: 27)).foregroundStyle(.white)
-                        .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.bounce, options: .speed(1.8), value: icon)
                 )
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 6), spacing: 4) {
                 ForEach(SpaceIcons.all, id: \.self) { sign in
-                    Button { withAnimation { icon = sign } } label: {
+                    Button { icon = sign } label: {
                         Image(systemName: sign)
                             .font(.system(size: 15))
                             .frame(width: 36, height: 32)

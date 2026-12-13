@@ -48,6 +48,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         set { header.menu = newValue }
     }
     private let scrollView = ColumnScrollView()
+    private let footerFade = CAGradientLayer()
     /// The space has a footer: every column ends above it.
     var footer: CGFloat = 0 {
         didSet { needsLayout = true }
@@ -174,6 +175,30 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+
+    /// The rows run on under the footer and melt there, not cut off.
+    private func fadeFooter() {
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: footer, right: 0)
+        scrollView.wantsLayer = true
+        guard footer > 0, scrollView.bounds.height > footer else {
+            scrollView.layer?.mask = nil
+            return
+        }
+        let height = scrollView.bounds.height
+        // Clear at the very foot, solid a little above the footer's room.
+        let low = footer * 0.25, high = footer + 16
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        footerFade.frame = scrollView.bounds
+        // The scroll view is flipped: 1 is its foot.
+        footerFade.startPoint = CGPoint(x: 0.5, y: 1)
+        footerFade.endPoint = CGPoint(x: 0.5, y: 0)
+        footerFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+        footerFade.locations = [0, NSNumber(value: Double(low / height)), NSNumber(value: Double(high / height)), 1]
+        scrollView.layer?.mask = footerFade
+        CATransaction.commit()
+    }
 
     /// The name runs as far as the header lets it and melts away before what
     /// stands there: the «+», the pencil. A name that fits is left alone.
@@ -339,8 +364,9 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             x: 0,
             y: Layout.columnHeaderHeight,
             width: bounds.width,
-            height: bounds.height - Layout.columnHeaderHeight - footer
+            height: bounds.height - Layout.columnHeaderHeight
         )
+        fadeFooter()
 
         // The mock's 16 × 16 icon container, for every column — the same box
         // as the checkbox (owner 2026-12-11). The symbol image is centred on
@@ -369,7 +395,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         fadeTitle()
 
         let viewport = scrollView.contentView.bounds.size
-        editor.updateSize(width: viewport.width, viewportHeight: viewport.height)
+        editor.updateSize(width: viewport.width, viewportHeight: viewport.height - footer)
     }
 }
 
@@ -436,14 +462,30 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
 /// wider than the main area) the columns did not scroll. Forward
 /// horizontal-dominant gestures up the responder chain.
 private final class ColumnScrollView: NSScrollView {
+    /// The way the gesture set off; its whole run and momentum keep to it,
+    /// so a wobble of the finger does not slide the board (owner 2026-12-13).
+    private var sideways: Bool?
+
     override func scrollWheel(with event: NSEvent) {
         let dx = abs(event.scrollingDeltaX)
         let dy = abs(event.scrollingDeltaY)
-        if event.scrollingDeltaX != 0, dx >= dy {
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { sideways = nil }
+        // A mouse wheel has no gesture: each notch speaks for itself.
+        let free = event.phase.isEmpty && event.momentumPhase.isEmpty
+        if free { sideways = nil }
+        if sideways == nil, dx + dy > 0 { sideways = dx > dy * 1.5 }
+        if sideways == true {
             nextResponder?.scrollWheel(with: event)
             return
         }
-        super.scrollWheel(with: event)
+        // Vertical: nothing sideways goes on up to the board.
+        guard dx > 0, let copy = event.cgEvent?.copy() else { return super.scrollWheel(with: event) }
+        for field: CGEventField in [
+            .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2,
+        ] {
+            copy.setIntegerValueField(field, value: 0)
+        }
+        super.scrollWheel(with: NSEvent(cgEvent: copy) ?? event)
     }
 }
 
@@ -666,7 +708,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         updateCommandHover(command: flags.contains(.option) && window.isKeyWindow, at: point)
         // ⌥ pressed or let go over a row, the pointer still.
-        if window.isKeyWindow, visibleRect.contains(point), row(at: point) != nil {
+        if window.isKeyWindow, visibleRect.contains(point) {
             (flags.contains(.option) ? NSCursor.arrow : NSCursor.iBeam).set()
         }
     }
@@ -704,6 +746,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         pointAtCheckbox(event)
     }
 
+    // Not to AppKit: it answers ⌥ with the crosshair.
+    override func flagsChanged(with event: NSEvent) { nextResponder?.flagsChanged(with: event) }
+
     override func cursorUpdate(with event: NSEvent) {
         super.cursorUpdate(with: event)
         pointAtCheckbox(event)
@@ -714,8 +759,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let badged = row(at: point).flatMap(noteBadge)?.insetBy(dx: -4, dy: -4).contains(point) == true
         if checkboxRow(at: point) != nil || pictureSet(at: point) != nil || badged {
             NSCursor.pointingHand.set()
-        } else if event.modifierFlags.contains(.option), row(at: point) != nil {
-            // ⌥ picks up the task, not the text.
+        } else if event.modifierFlags.contains(.option) {
+            // ⌥ picks up the task, not the text; AppKit's own answer to it
+            // is the crosshair of a rectangular selection.
             NSCursor.arrow.set()
         }
     }
@@ -1801,6 +1847,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // MARK: - Structural keys
 
     override func keyDown(with event: NSEvent) {
+        // ⇧↩: a new line inside the task, not a new task. U+2028 breaks the
+        // line without ending the paragraph a task is.
+        if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .shift,
+           !hasMarkedText(), caretRow != nil
+        {
+            insertText("\u{2028}", replacementRange: selectedRange())
+            return
+        }
         if hasMarkedText() {
             super.keyDown(with: event)
             return
@@ -3048,6 +3102,19 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 let lit = first..<subtreeEnd(first)
                 for index in rows.indices where !lit.contains(index) {
                     rowArea(index)?.fill(using: .sourceOver)
+                }
+            }
+            // A search: what matched is yellow, the rest of its task steps back.
+            if !isPage, store.filterText?.trimmingCharacters(in: .whitespaces).isEmpty == false {
+                for index in rows.indices {
+                    guard let area = rowArea(index) else { continue }
+                    if TaskFilter.matches(rows[index], store.filterText) {
+                        NSColor.systemYellow.withAlphaComponent(0.22).setFill()
+                        TaskImages.continuous(area.insetBy(dx: 6, dy: 1), 8).fill()
+                    } else {
+                        Palette.contentBG.withAlphaComponent(0.45).setFill()
+                        area.fill(using: .sourceOver)
+                    }
                 }
             }
             let cut = BlockClipboard.cut

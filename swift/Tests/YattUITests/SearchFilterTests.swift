@@ -44,11 +44,10 @@ final class SearchFilterTests: XCTestCase {
         XCTAssertTrue(TaskFilter.visible(rows, text: "скотч").isEmpty)
     }
 
-    func test_a_child_never_matches_on_its_own() {
-        // v1 filters the top-level tasks only: a subtask does not pull its
-        // parent out of hiding.
-        let rows = [row("a", title: "Переезд"), row("c", title: "Скотч", parent: "a")]
-        XCTAssertTrue(TaskFilter.visible(rows, text: "скотч").isEmpty)
+    func test_a_matching_child_shows_its_whole_task() {
+        // Owner 2026-12-13: the search looks into subtasks too.
+        let rows = [row("a", title: "Переезд"), row("c", title: "Скотч", parent: "a"), row("b", title: "Хлеб")]
+        XCTAssertEqual(TaskFilter.visible(rows, text: "скотч").map(\.id), ["a", "c"])
     }
 
     @MainActor

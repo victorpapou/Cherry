@@ -9,28 +9,26 @@ enum TaskFilter {
         guard let query = text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !query.isEmpty
         else { return rows }
-        let needle = query.lowercased()
-        // The rows are in document order: a top-level match keeps everything
-        // under it until the next top-level row (v1 filters the top-level
-        // tasks of a column; the children ride with their parent).
-        var kept: Set<String> = []
-        for row in rows where row.parent == nil
-            && row.title.lowercased().contains(needle)
-        {
-            kept.insert(row.id)
-        }
-        guard !kept.isEmpty else { return [] }
+        // A match anywhere in a top-level task shows the whole of it.
         var result: [TaskRow] = []
-        var inside = false
-        for row in rows {
-            if row.parent == nil {
-                inside = kept.contains(row.id)
-            }
-            if inside {
-                result.append(row)
-            }
+        var block: [TaskRow] = []
+        func close() {
+            if block.contains(where: { matches($0, query) }) { result += block }
+            block = []
         }
+        for row in rows {
+            if row.parent == nil { close() }
+            block.append(row)
+        }
+        close()
         return result
+    }
+
+    static func matches(_ row: TaskRow, _ text: String?) -> Bool {
+        guard let needle = text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !needle.isEmpty
+        else { return false }
+        return row.title.lowercased().contains(needle)
     }
 }
 

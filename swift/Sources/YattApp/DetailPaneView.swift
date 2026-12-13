@@ -700,13 +700,20 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         pointAtBox(event)
     }
 
+    // Not to AppKit: it answers ⌥ with the crosshair.
+    override func flagsChanged(with event: NSEvent) { nextResponder?.flagsChanged(with: event) }
+
     override func cursorUpdate(with event: NSEvent) {
         super.cursorUpdate(with: event)
         pointAtBox(event)
     }
 
     private func pointAtBox(_ event: NSEvent) {
-        if boxHit(at: convert(event.locationInWindow, from: nil)) != nil { NSCursor.pointingHand.set() }
+        if boxHit(at: convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.pointingHand.set()
+        } else if event.modifierFlags.contains(.option) {
+            NSCursor.iBeam.set()
+        }
     }
 
     private func toggleBox(at point: NSPoint) -> Bool {
