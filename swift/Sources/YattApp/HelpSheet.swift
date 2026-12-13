@@ -13,14 +13,14 @@ private final class ListDocument: NSView {
     }
 }
 
-/// A rounded stripe reaching 12 pt past the row's text and keys.
+/// A rounded stripe as wide as the button under the list.
 private final class StripedRow: NSTableRowView {
     var striped = false
 
     override func drawBackground(in dirtyRect: NSRect) {
         guard striped else { return }
         NSColor.labelColor.withAlphaComponent(0.04).setFill()
-        TaskImages.continuous(bounds.insetBy(dx: 8, dy: 0), 8).fill()
+        TaskImages.continuous(bounds.insetBy(dx: HelpSheetController.stripeInset, dy: 0), 8).fill()
     }
 }
 
@@ -191,27 +191,29 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
     private var entries: [Entry] = []
 
+    /// The stripes and the button share their edges.
+    nonisolated fileprivate static let stripeInset: CGFloat = 20
+
     private enum Metrics {
         static let width: CGFloat = 420
         /// The clear room around the plate: its shadow must not meet the
         /// window's edge (it was cut there into stray corners).
         static let room: CGFloat = 48
         static let scrollHeight: CGFloat = 580
-        /// Keys and the button end this far from the window's right edge:
-        /// 6 pt inside the stripe, as above and below a plate.
-        static let endMargin: CGFloat = 20
         /// The list's soft edge under the button.
         static let footFade: CGFloat = 88
-        static let margin: CGFloat = 26
+        /// The app icon's picture has this much clear room around its tile.
+        static let iconClear: CGFloat = 3
         static let gap: CGFloat = 16
         /// Radian's sheet (owner 2026-12-13): the app's icon on top, a glass
         /// slab with wide corners, one button across the foot.
-        static let icon: CGFloat = 36
+        static let icon: CGFloat = 32
         static let radius: CGFloat = 32
         static let buttonHeight: CGFloat = 32
-        static let buttonMargin: CGFloat = 20
+        static let buttonMargin = HelpSheetController.stripeInset
         static let rowPadY: CGFloat = 6
-        static let rowPadX: CGFloat = 26
+        /// Text, headings and the icon: 10 pt inside the stripe.
+        static let rowPadX: CGFloat = 30
         static let sectionExtra: CGFloat = 8
     }
 
@@ -367,8 +369,8 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         ])
 
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: Metrics.margin - 3),
-            icon.topAnchor.constraint(equalTo: document.topAnchor, constant: Metrics.margin - 8),
+            icon.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: Metrics.rowPadX - Metrics.iconClear),
+            icon.topAnchor.constraint(equalTo: document.topAnchor, constant: Metrics.rowPadX - Metrics.iconClear),
             icon.widthAnchor.constraint(equalToConstant: Metrics.icon),
             icon.heightAnchor.constraint(equalToConstant: Metrics.icon),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
@@ -613,7 +615,8 @@ final class ShortcutCellView: NSTableCellView {
         addSubview(keysStack)
 
         NSLayoutConstraint.activate([
-            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            // 6 pt inside the stripe, as above and below a plate.
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -26),
             keysStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             keysStack.topAnchor.constraint(
                 greaterThanOrEqualTo: topAnchor, constant: Metrics.cellPadding
