@@ -19,10 +19,9 @@ struct HeaderIcon: View {
     @ObservedObject var model: HeaderIconModel
 
     var body: some View {
-        Image(systemName: model.symbol)
+        SwapIcon(symbol: model.symbol)
             .font(.system(size: Typography.columnIconSymbolSize))
             .foregroundStyle(Color(nsColor: model.lit ? .secondaryLabelColor : Palette.textSecondary))
-            .symbolEffect(.bounce, value: model.symbol)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

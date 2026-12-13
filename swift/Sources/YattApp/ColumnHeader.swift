@@ -12,7 +12,13 @@ final class HeaderControl: NSView {
 
     private var hovered = false {
         didSet {
-            needsDisplay = fills
+            if fills {
+                let fade = CATransition()
+                fade.duration = Motion.Time.fast
+                wantsLayer = true
+                layer?.add(fade, forKey: "hover")
+                needsDisplay = true
+            }
             onHover?(hovered)
         }
     }
@@ -34,7 +40,7 @@ final class HeaderControl: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard fills, hovered else { return }
         NSColor.labelColor.withAlphaComponent(0.08).setFill()
-        NSBezierPath.smooth(bounds, radius: 5).fill()
+        NSBezierPath.smooth(bounds, radius: 6).fill()
     }
 
     override var mouseDownCanMoveWindow: Bool { false }

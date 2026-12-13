@@ -34,6 +34,25 @@ final class DetailPaneView: NSView {
     var topTrim: CGFloat = 10
     /// Where the big checkbox's middle should stand, from the pane's left.
     var iconMiddle: CGFloat?
+    /// The top of a note window: the page melts away under the lights.
+    var fadeTop: CGFloat = 0
+    private let topFade = CAGradientLayer()
+
+    private func fadeHead() {
+        guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
+        scrollView.wantsLayer = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        topFade.frame = scrollView.bounds
+        // The scroll view is flipped: 0 is its head.
+        topFade.startPoint = CGPoint(x: 0.5, y: 0)
+        topFade.endPoint = CGPoint(x: 0.5, y: 1)
+        topFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+        let height = scrollView.bounds.height
+        topFade.locations = [0, NSNumber(value: Double(fadeTop * 0.5 / height)), NSNumber(value: Double(fadeTop / height)), 1]
+        scrollView.layer?.mask = topFade
+        CATransaction.commit()
+    }
     /// Time counted on the task, as a property under its title.
     private func showTime(_ taskId: String, _ store: BoardStore) {
         let time = store.core.taskTime(taskId: taskId)
@@ -82,6 +101,7 @@ final class DetailPaneView: NSView {
             if atTop { scrollView.contentView.scroll(to: NSPoint(x: 0, y: -top)) }
         }
         super.layout()
+        fadeHead()
     }
 
     private func scrollToTop() {
@@ -739,6 +759,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
+        if let query = store?.filterText?.trimmingCharacters(in: .whitespaces), !query.isEmpty {
+            for hit in SoftSelection.matches(self, query) {
+                SoftSelection.fill(SoftSelection.rects(self, hit), SoftSelection.found)
+            }
+        }
     }
 
     override func setSelectedRanges(

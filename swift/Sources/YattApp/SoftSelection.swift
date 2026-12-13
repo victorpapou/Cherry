@@ -74,6 +74,27 @@ enum SoftSelection {
         return path
     }
 
+    /// Under what a search found: solid, so the words stand out on it.
+    static let found = NSColor(name: nil) {
+        $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.56, green: 0.42, blue: 0, alpha: 1)
+            : NSColor(srgbRed: 1, green: 0.86, blue: 0.3, alpha: 1)
+    }
+
+    /// Every place `query` stands in `view`'s text.
+    static func matches(_ view: NSTextView, _ query: String) -> [NSRange] {
+        let text = view.string as NSString
+        var hits: [NSRange] = []
+        var from = 0
+        while from < text.length {
+            let hit = text.range(of: query, options: .caseInsensitive, range: NSRange(location: from, length: text.length - from))
+            guard hit.location != NSNotFound, hit.length > 0 else { break }
+            hits.append(hit)
+            from = NSMaxRange(hit)
+        }
+        return hits
+    }
+
     /// One fill over all pieces, so overlaps are not darker.
     static func fill(_ rects: [NSRect], _ color: NSColor) {
         guard !rects.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }

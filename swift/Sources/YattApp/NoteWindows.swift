@@ -14,6 +14,13 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         self.store = store
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(asked(_:)), name: Self.open, object: nil)
+        NotificationCenter.default.addObserver(
+            forName: BoardStore.filterChanged, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                for window in NSApp.windows { window.contentView?.repaintTexts() }
+            }
+        }
     }
 
     @objc private func asked(_ note: Notification) {
@@ -44,6 +51,7 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         let pane = DetailPaneView()
         // As far under the lights as the page stands from the side.
         pane.topTrim = -11
+        pane.fadeTop = 44
         window.contentView = pane
         window.setContentSize(NSSize(width: 440, height: 560))
         // Each one a step down from the last.
@@ -86,5 +94,13 @@ final class NoteWindows: NSObject, NSWindowDelegate {
               let taskId = windows.first(where: { $0.value.window === window })?.key else { return }
         flush()
         windows[taskId] = nil
+    }
+}
+
+extension NSView {
+    /// Every text view below draws again.
+    func repaintTexts() {
+        if self is NSTextView { needsDisplay = true }
+        subviews.forEach { $0.repaintTexts() }
     }
 }

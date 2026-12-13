@@ -146,8 +146,11 @@ struct CopyButton: View {
             withAnimation { copied = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation { copied = false } }
         } label: {
-            Label("Скопировать", systemImage: copied ? "checkmark" : "doc.on.doc")
-                .contentTransition(.symbolEffect(.replace))
+            Label {
+                Text("Скопировать")
+            } icon: {
+                SwapIcon(symbol: copied ? "checkmark" : "doc.on.doc").frame(width: 16, height: 16)
+            }
         }
     }
 }

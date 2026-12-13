@@ -115,8 +115,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         header.addSubview(pencil)
         titleControl.fills = true
         iconControl.onClick = { [weak self] in
-            guard let self, !badge.isHidden else { return }
-            onSweep?()
+            guard let self else { return }
+            if badge.isHidden { onTitle?(iconControl) } else { onSweep?() }
         }
         titleControl.onClick = { [weak self] in
             guard let self else { return }
@@ -147,11 +147,12 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         }
         iconControl.onHover = { [weak self] over in
             guard let self else { return }
-            // Only an icon that will do something answers the pointer.
+            // The arrow only where there is something to sweep; the sign
+            // lights either way, as a click opens its picker.
             let live = over && !badge.isHidden
             badge.hovered = live
             showMoveArrow(live)
-            iconModel.lit = live
+            iconModel.lit = over
         }
         header.addSubview(iconControl)
         header.addSubview(titleControl)
@@ -166,6 +167,15 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         scrollView.documentView = editor
         addSubview(scrollView)
 
+        iconControl.fills = true
+        editor.onUpOut = { [weak self] x in
+            guard let self else { return }
+            editTitle()
+            guard let text = titleEdit?.currentEditor() as? NSTextView else { return }
+            let y = text.convert(NSPoint(x: 0, y: text.bounds.midY), to: nil).y
+            let at = text.characterIndexForInsertion(at: text.convert(NSPoint(x: x, y: y), from: nil))
+            text.setSelectedRange(NSRange(location: at, length: 0))
+        }
         editor.onTaskTap = { [weak self] id in self?.onTaskTap?(id) }
         editor.apply(rows: store.snapshot(column))
         countDone()
@@ -212,8 +222,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let pencilX = Self.titleLeft + shown + 4
         pencil.frame = NSRect(x: pencilX, y: (Layout.columnHeaderHeight - 16) / 2, width: 14, height: 16)
         titleControl.frame = NSRect(
-            x: Self.titleLeft - 4, y: (Layout.columnHeaderHeight - 24) / 2,
-            width: shown + 4 + (pencilShown ? 22 : 8), height: 24
+            x: Self.titleLeft - 2, y: (Layout.columnHeaderHeight - 24) / 2,
+            width: shown + 2 + (pencilShown ? 22 : 6), height: 24
         )
         let wide = width + length
         let end = width > room ? room : wide
@@ -250,7 +260,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         if count > 0 { badge.count = count }
         let appears = badge.isHidden && count > 0
         badge.isHidden = count == 0
-        iconControl.fills = count > 0
+        iconControl.fills = true
         iconControl.toolTip = count > 0 ? "Убрать готовые в «Готово»" : nil
         if appears {
             badge.alphaValue = 0
@@ -273,11 +283,16 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.delegate = self
+        // Letter on letter over the label: its left edge, its baseline.
         let height = field.intrinsicContentSize.height
         field.frame = NSRect(
-            x: Self.titleLeft - 2, y: titleField.frame.midY - height / 2,
+            x: titleField.frame.minX - 2, y: titleField.frame.minY,
             width: max(80, bounds.width - Self.titleLeft - Layout.columnHeaderPadX), height: height
         )
+        // The header counts from the bottom: baselines meet measured from the
+        // top edges.
+        field.frame.origin.y = titleField.frame.maxY - titleField.firstBaselineOffsetFromTop
+            + field.firstBaselineOffsetFromTop - height
         header.addSubview(field)
         titleEdit = field
         showTitleParts(false)
@@ -303,6 +318,17 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
             titleEdit?.stringValue = titleField.stringValue
+        } else if selector == #selector(NSResponder.moveDown(_:)) {
+            let x = textView.window?.convertFromScreen(
+                textView.firstRect(forCharacterRange: textView.selectedRange(), actualRange: nil)
+            ).minX ?? 0
+            window?.makeFirstResponder(editor)
+            let inside = editor.convert(NSPoint(x: x, y: 0), from: nil)
+            editor.setSelectedRange(NSRange(location: editor.characterIndexForInsertion(
+                at: NSPoint(x: inside.x, y: editor.textContainerOrigin.y + 8)
+            ), length: 0))
+            editor.scrollRangeToVisible(editor.selectedRange())
+            return true
         } else if selector != #selector(NSResponder.insertNewline(_:)) {
             return false
         }
@@ -465,15 +491,26 @@ private final class ColumnScrollView: NSScrollView {
     /// The way the gesture set off; its whole run and momentum keep to it,
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
     private var sideways: Bool?
+    private var travel = CGSize.zero
 
     override func scrollWheel(with event: NSEvent) {
         let dx = abs(event.scrollingDeltaX)
         let dy = abs(event.scrollingDeltaY)
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { sideways = nil }
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            sideways = nil
+            travel = .zero
+        }
         // A mouse wheel has no gesture: each notch speaks for itself.
         let free = event.phase.isEmpty && event.momentumPhase.isEmpty
-        if free { sideways = nil }
-        if sideways == nil, dx + dy > 0 { sideways = dx > dy * 1.5 }
+        if free {
+            sideways = dx > dy
+        } else if sideways == nil {
+            // The first grain of a gesture points anywhere: judge it by a few
+            // points of way, and sideways only when plainly so.
+            travel.width += dx
+            travel.height += dy
+            if travel.width + travel.height >= 6 { sideways = travel.width > travel.height * 2 }
+        }
         if sideways == true {
             nextResponder?.scrollWheel(with: event)
             return
@@ -828,6 +865,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// A task was pulled by its checkbox or pictures: the board takes over.
     var onDragTask: ((String, NSEvent) -> Void)?
+    /// ↑ on the first line: the caret leaves for the title, at this window x.
+    var onUpOut: ((CGFloat) -> Void)?
     /// Focus mode: all but the first unfinished task is dimmed.
     var focusOne = false { didSet { if oldValue != focusOne { needsDisplay = true; redrawDecorations() } } }
     /// The board's editors, this one among them.
@@ -1560,10 +1599,21 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let viewport = max(
             viewportHeight ?? enclosingScrollView?.contentView.bounds.height ?? 0, 1
         )
-        let proposed = max(
-            viewport,
-            ceil(documentHeightEstimate() + textContainerInset.height * 2)
-        )
+        var measured = documentHeightEstimate()
+        // A board of ordinary size is laid out whole: guessed heights stopped
+        // the scroll short of the last rows until they had been drawn.
+        if rows.count <= 300, let manager = textLayoutManager {
+            manager.ensureLayout(for: manager.documentRange)
+            manager.enumerateTextLayoutFragments(
+                from: manager.documentRange.endLocation, options: [.reverse, .ensuresLayout]
+            ) { fragment in
+                measured = fragment.layoutFragmentFrame.maxY
+                    + TaskImages.blockHeight(rows.last?.images ?? [])
+                    + Layout.rowSpacing + Typography.taskLineHeight
+                return false
+            }
+        }
+        let proposed = max(viewport, ceil(measured + textContainerInset.height * 2))
         if abs(frame.height - proposed) > 0.5 {
             frame.size.height = proposed
         }
@@ -1864,6 +1914,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let key = Int(event.keyCode)
         let character = event.charactersIgnoringModifiers?.lowercased()
 
+        if key == 126, !isPage, !picksRows, flags.isDisjoint(with: [.command, .shift, .option, .control]),
+           selectedRange().length == 0, let window, let onUpOut
+        {
+            let caret = window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil))
+            if convert(caret, from: nil).midY < textContainerOrigin.y + Typography.taskLineHeight {
+                return onUpOut(caret.minX)
+            }
+        }
         if flags.contains(.command), character == "z" {
             performUndo(redo: flags.contains(.shift))
             return
@@ -2542,7 +2600,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard let rect = noteBadge(index) else { return }
         // A search that found the note lights its plate.
         if store.noteMatches(rows[index]) {
-            NSColor.systemYellow.withAlphaComponent(0.55).setFill()
+            SoftSelection.found.setFill()
             NSBezierPath.smooth(rect, radius: 5).fill()
         }
         NSColor.quaternaryLabelColor.setStroke()
@@ -3073,13 +3131,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// What a search matched: its letters in yellow, the whole plate only
     /// when the whole title was typed.
     private func drawFound() {
-        guard !isPage, let query = store.filterText?.trimmingCharacters(in: .whitespaces),
-              !query.isEmpty
+        guard let query = store.filterText?.trimmingCharacters(in: .whitespaces), !query.isEmpty
         else { return }
-        let ink = NSColor.systemYellow.withAlphaComponent(0.34)
+        let ink = SoftSelection.found
         for (index, row) in rows.enumerated() {
             guard let range = titleRange(index) else { continue }
-            if row.title.compare(query, options: .caseInsensitive) == .orderedSame {
+            if !isPage, row.title.compare(query, options: .caseInsensitive) == .orderedSame {
                 if let area = rowArea(index) {
                     ink.setFill()
                     TaskImages.continuous(area, Layout.cardRadius).fill()
@@ -3119,7 +3176,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard !isApplyingSnapshot, let range = selectedRanges.first?.rangeValue,
               range.length == 0
         else { return }
-        let rowIndex = paragraphIndex(atOffset: range.location) - firstRowParagraph
+        // Counted on the text as it stands: the selection moves before
+        // `textDidChange`, and on the stale starts the caret at a title's end
+        // fell into the next row and took its small font.
+        let starts = computeParagraphStarts(string)
+        let rowIndex = (starts.lastIndex { $0 <= range.location } ?? 0) - firstRowParagraph
         guard rowIndex >= 0, rowIndex < rows.count else {
             // A line without a task sits at the top level: keep no indent
             // from the task the caret just left (the caret drifted one step

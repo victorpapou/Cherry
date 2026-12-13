@@ -43,6 +43,7 @@ enum TaskFilter {
 @MainActor
 final class BoardStore {
     let core: Core
+    static let filterChanged = Notification.Name("yatt.filterChanged")
 
     private var snapshots: [ColumnId: [TaskRow]] = [:]
     /// Called with the columns whose cached snapshot changed.
@@ -184,6 +185,8 @@ final class BoardStore {
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
         let next = (trimmed?.isEmpty == false) ? trimmed : nil
         if next != filterText {
+            // Open pages paint what the search found anew.
+            defer { NotificationCenter.default.post(name: Self.filterChanged, object: nil) }
             filterText = next
             onChange?(ColumnId.all)
         }
