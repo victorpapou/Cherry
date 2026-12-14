@@ -991,6 +991,9 @@ final class SettingsWindow {
     let model = SettingsModel()
     let window: NSWindow
 
+    private let host: NSHostingController<AnyView>
+    private var openings = 0
+
     private var current = TimerSettings(
         workSecs: 25 * 60,
         shortBreakSecs: 5 * 60,
@@ -1007,7 +1010,7 @@ final class SettingsWindow {
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 420, height: 580))
+        host = NSHostingController(rootView: AnyView(EmptyView()))
         // One size for every page.
         host.sizingOptions = []
         // The glass is the window's own view, the pages lie over it: put
@@ -1069,6 +1072,13 @@ final class SettingsWindow {
         model.column = workingColumn.value
         // A cycle under way is not to be set up.
         model.locked = locked
+        // Controls made before the values came would travel to them in sight:
+        // each opening makes them anew.
+        if !window.isVisible {
+            openings += 1
+            host.rootView = AnyView(SettingsView(model: model).frame(width: 420, height: 580).id(openings))
+            host.view.layoutSubtreeIfNeeded()
+        }
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

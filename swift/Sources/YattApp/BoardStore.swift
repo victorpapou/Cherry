@@ -65,6 +65,8 @@ final class BoardStore {
     private(set) var currentSpace = ""
     /// Another space is open: the board draws its columns.
     var onSpaceChange: (() -> Void)?
+    /// Another space is about to open: the last moment the old one is whole.
+    var onSpaceWillChange: (() -> Void)?
 
     /// Shows the columns of `id`, or of the first space if there is no such.
     private func openSpace(_ id: String?) {
@@ -80,6 +82,7 @@ final class BoardStore {
     func selectSpace(_ id: String) {
         guard id != currentSpace, spaces.contains(where: { $0.id == id }) else { return }
         UserDefaults.standard.set(id, forKey: Self.spaceKey)
+        onSpaceWillChange?()
         openSpace(id)
         onSpaceChange?()
     }

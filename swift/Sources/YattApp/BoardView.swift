@@ -335,6 +335,9 @@ final class BoardView: NSView {
         spaceTabs.show(store.spaces, current: store.currentSpace)
         SpaceAccent.apply(store.spaces, current: store.currentSpace)
         store.onSpaceChange = { [weak self] in self?.rebuildColumns() }
+        // Taken now: the store's reload redraws the old columns with the new
+        // space's tasks, and a picture taken after it showed both at once.
+        store.onSpaceWillChange = { [weak self] in self?.departing = self?.snapshotColumns() }
     }
 
     func selectSpace(_ id: String) {
@@ -351,7 +354,8 @@ final class BoardView: NSView {
             columnsContainer.restyle(store.columns)
         } else if switched || columnsContainer.columns != store.columns {
             flushPendingEdits()
-            let leaving = switched ? snapshotColumns() : nil
+            let leaving = switched ? departing ?? snapshotColumns() : nil
+            departing = nil
             let from = store.spaces.firstIndex { $0.id == columnsContainer.spaceId }
             let to = store.spaces.firstIndex { $0.id == store.currentSpace }
             columnsContainer = ColumnsContainerView(store: store)
@@ -373,6 +377,8 @@ final class BoardView: NSView {
         let rest = forward ? Array(store.spaces.dropFirst(at + 1)) : store.spaces.prefix(at).reversed()
         return rest.first { !spaceTabs.isDoomed($0.id) }?.id
     }
+
+    private var departing: NSImage?
 
     private func snapshotColumns() -> NSImage? {
         let view = columnsScroll.contentView
