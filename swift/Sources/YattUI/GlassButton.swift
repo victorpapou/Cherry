@@ -19,6 +19,8 @@ public final class GlassButton: NSView {
     /// `.symbol` content only (owner 2026-12-12: chevron — semibold).
     /// `compositing` names a Core Animation compositing filter (e.g.
     /// `multiplyBlendMode`, the traffic lights' dark glyphs); nil draws as is.
+    /// `frameIsExact` pins a symbol to its frame as is (by default a symbol
+    /// is centred by its own fitting size).
     public struct Glyph {
         public var content: GlyphContent
         public var size: CGFloat
@@ -26,6 +28,7 @@ public final class GlassButton: NSView {
         public var frame: CGRect
         public var weight: NSFont.Weight
         public var compositing: String?
+        public var frameIsExact: Bool
 
         public init(
             content: GlyphContent,
@@ -33,7 +36,8 @@ public final class GlassButton: NSView {
             color: NSColor,
             frame: CGRect,
             weight: NSFont.Weight = .regular,
-            compositing: String? = nil
+            compositing: String? = nil,
+            frameIsExact: Bool = false
         ) {
             self.content = content
             self.size = size
@@ -41,6 +45,7 @@ public final class GlassButton: NSView {
             self.frame = frame
             self.weight = weight
             self.compositing = compositing
+            self.frameIsExact = frameIsExact
         }
     }
 
@@ -164,7 +169,7 @@ public final class GlassButton: NSView {
                     width: w,
                     height: h
                 )
-            } else if case .symbol = glyph.content {
+            } else if case .symbol = glyph.content, !glyph.frameIsExact {
                 // A symbol is drawn at its configured point size, never
                 // stretched into the design frame: stretching would thicken
                 // the strokes away from the native toolbar weight.
@@ -187,6 +192,7 @@ public final class GlassButton: NSView {
     }
 
     private func makeView(for glyph: Glyph) -> NSView {
+        let view: NSView
         switch glyph.content {
         case .symbol(let name):
             let imageView = NSImageView(frame: .zero)
@@ -200,22 +206,13 @@ public final class GlassButton: NSView {
             imageView.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(configuration)
             imageView.imageScaling = .scaleProportionallyUpOrDown
-            // The traffic lights' glyphs sit on their buttons in a blending
-            // mode, not as flat ink: the filter lets the button's color
-            // come through the dark glyph.
-            if let compositing = glyph.compositing {
-                imageView.wantsLayer = true
-                // CAFilter is not exposed to Swift; the filter name itself
-                // is accepted by the layer.
-                imageView.layer?.compositingFilter = compositing
-            }
-            return imageView
+            view = imageView
 
         case .image(let image):
             let imageView = NSImageView(frame: .zero)
             imageView.image = image
             imageView.imageScaling = .scaleProportionallyUpOrDown
-            return imageView
+            view = imageView
 
         case .text(let text):
             let field = NSTextField(labelWithString: text)
@@ -223,8 +220,17 @@ public final class GlassButton: NSView {
             field.textColor = glyph.color
             field.alignment = .center
             field.lineBreakMode = .byClipping
-            return field
+            view = field
         }
+        // The traffic lights' glyphs sit on their buttons in a blending
+        // mode, not as flat ink: the filter lets the button's color come
+        // through the glyph. CAFilter is not exposed to Swift; the filter
+        // name itself is accepted by the layer.
+        if let compositing = glyph.compositing {
+            view.wantsLayer = true
+            view.layer?.compositingFilter = compositing
+        }
+        return view
     }
 
     private func descriptor(_ glyph: Glyph) -> String {
@@ -234,7 +240,7 @@ public final class GlassButton: NSView {
         case .image(let image): content = "i:\(image.name() ?? String(describing: image.size))"
         case .text(let text): content = "t:\(text)"
         }
-        return "\(content)|\(glyph.size)|\(glyph.color.description)|\(glyph.frame)|\(glyph.compositing ?? "")"
+        return "\(content)|\(glyph.size)|\(glyph.color.description)|\(glyph.frame)|\(glyph.compositing ?? "")|\(glyph.frameIsExact)"
     }
 
     private static func makeSurface(radius: CGFloat, style: Style) -> NSView {

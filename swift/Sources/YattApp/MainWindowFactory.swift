@@ -331,30 +331,16 @@ final class MainWindowFactory {
         help.setAccessibilityLabel("Справка")
         help.toolTip = "Справка"
         help.setAction { [weak board] in board?.onHelp?() }
-        // The update badge: a blue glass dot beside the traffic lights with a
-        // black up arrow (owner 2026-12-14). It stands right of the green
-        // light with the same gap as between the lights themselves; under
-        // the mouse a glass plate of a tab's height fades in behind it.
-        let updateCheck = GlassButton(
-            frame: CGRect(x: 0, y: 0, width: 14, height: 14),
-            glyphs: [
-                .init(
-                    content: .symbol("arrow.up"),
-                    size: 9,
-                    color: NSColor.black,
-                    frame: CGRect(x: 2.5, y: 2.5, width: 9, height: 9),
-                    weight: .black,
-                    compositing: "multiplyBlendMode"
-                ),
-            ],
-            style: .glass
-        )
-        updateCheck.tint = NSColor.systemIndigo
-        updateCheck.setAccessibilityElement(true)
-        updateCheck.setAccessibilityRole(.button)
-        updateCheck.setAccessibilityLabel("Проверить обновления")
-        updateCheck.toolTip = "Проверить обновления"
-        let updateBadge = UpdateBadgeHost(button: updateCheck)
+        // The update badge: the traffic lights' own material — a painted
+        // gradient sphere, not glass — with a black up arrow on it (owner
+        // 2026-12-14). It stands right of the green light with the same gap
+        // as between the lights themselves; under the mouse a soft gray
+        // plate of a tab's height fades in behind the dot.
+        let updateBadge = UpdateBadgeHost()
+        updateBadge.setAccessibilityElement(true)
+        updateBadge.setAccessibilityRole(.button)
+        updateBadge.setAccessibilityLabel("Проверить обновления")
+        updateBadge.toolTip = "Проверить обновления"
         paneToggle.setAccessibilityLabel("Открыть в отдельном окне")
         paneToggle.toolTip = "Открыть в отдельном окне"
         paneToggle.press = { [weak board] in board?.onPopOut?() }
@@ -451,7 +437,7 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
-        updateCheck.setAction { [weak scene] in scene?.onCheckUpdates?() }
+        updateBadge.action = { [weak scene] in scene?.onCheckUpdates?() }
         // The pane's section exists only while the pane is open (v1 «Hidden
         // while it is shut»); the tracking separator the system manages
         // itself. `.initial` covers a launch with a shut pane.
@@ -667,11 +653,32 @@ final class BareButton: NSButton {
     override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
 }
 
-/// The update badge's host: under the mouse a soft gray capsule of a tab's
-/// height (30 pt — the spaces' hover fill, not glass) fades in behind the
-/// 14 pt dot.
+/// The update badge: the traffic lights' own material — a painted gradient
+/// sphere (not glass, owner 2026-12-14) — with a black up arrow on it.
+/// Under the mouse a soft gray capsule of a tab's height (30 pt) fades in
+/// behind the 14 pt dot; when the window takes key the arrow draws itself
+/// on (`drawOn`).
 private final class UpdateBadgeHost: NSView {
-    /// The spaces' hover fill: labelColor at a whisper of alpha.
+    var action: (() -> Void)?
+
+    /// The lights' sphere: lighter at the top, deeper at the foot, and a
+    /// light rim round it.
+    private final class SphereDot: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
+            let base = NSColor.systemIndigo
+            let top = base.blended(withFraction: 0.28, of: .white)?.withAlphaComponent(0.95) ?? base
+            let middle = base.withAlphaComponent(0.9)
+            let foot = base.blended(withFraction: 0.15, of: .black)?.withAlphaComponent(0.95) ?? base
+            NSGradient(colors: [foot, middle, top])?.draw(in: circle, angle: 90)
+            NSColor.white.withAlphaComponent(0.3).setStroke()
+            let rim = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.9, dy: 0.9))
+            rim.lineWidth = 0.6
+            rim.stroke()
+        }
+    }
+
+    /// The soft gray hover fill: labelColor at a whisper of alpha.
     private final class HoverFill: NSView {
         override func draw(_ dirtyRect: NSRect) {
             NSColor.labelColor.withAlphaComponent(0.07).setFill()
@@ -681,30 +688,29 @@ private final class UpdateBadgeHost: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
-    private let plate: NSView
-    private let button: NSView
+    private static let dotSize: CGFloat = 14
+    private let plate = HoverFill(frame: .zero)
+    private let dot = SphereDot(frame: .zero)
+    private let arrow = NSImageView(frame: .zero)
 
-    init(button: NSView) {
-        let fill = HoverFill(frame: .zero)
-        fill.wantsLayer = true
-        plate = fill
-        self.button = button
+    init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
-        addSubview(plate)
-        addSubview(button)
         plate.alphaValue = 0
-        plate.translatesAutoresizingMaskIntoConstraints = false
-        button.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            plate.leadingAnchor.constraint(equalTo: leadingAnchor),
-            plate.trailingAnchor.constraint(equalTo: trailingAnchor),
-            plate.topAnchor.constraint(equalTo: topAnchor),
-            plate.bottomAnchor.constraint(equalTo: bottomAnchor),
-            button.centerXAnchor.constraint(equalTo: centerXAnchor),
-            button.centerYAnchor.constraint(equalTo: centerYAnchor),
-            button.widthAnchor.constraint(equalToConstant: 14),
-            button.heightAnchor.constraint(equalToConstant: 14),
-        ])
+        addSubview(plate)
+        addSubview(dot)
+        dot.addSubview(arrow)
+        // The symbol scaled into the dot's own box: the canvas is square and
+        // symmetric, so the ink lands exactly in the centre.
+        let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .black)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor.black]))
+        arrow.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        arrow.imageScaling = .scaleProportionallyUpOrDown
+        // The lights' glyphs take their colour through a blending mode, not
+        // as flat ink.
+        arrow.wantsLayer = true
+        arrow.layer?.compositingFilter = "multiplyBlendMode"
+        arrow.setAccessibilityElement(false)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
@@ -715,7 +721,21 @@ private final class UpdateBadgeHost: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layout() {
+        super.layout()
+        plate.frame = bounds
+        dot.frame = NSRect(
+            x: (bounds.width - Self.dotSize) / 2,
+            y: (bounds.height - Self.dotSize) / 2,
+            width: Self.dotSize,
+            height: Self.dotSize
+        )
+        arrow.frame = dot.bounds
+    }
+
     override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) { action?() }
 
     // Quick to come, softer to go, as everywhere in the bar.
     override func mouseEntered(with event: NSEvent) {
@@ -730,5 +750,23 @@ private final class UpdateBadgeHost: NSView {
             context.duration = 0.25
             plate.animator().alphaValue = 0
         }
+    }
+
+    private var signObserver: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let signObserver { NotificationCenter.default.removeObserver(signObserver) }
+        signObserver = nil
+        guard let window else { return }
+        // The arrow never hides; when the window takes key it draws itself
+        // on, like a flourish (owner 2026-12-14).
+        signObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in self?.drawOn() }
+    }
+
+    private func drawOn() {
+        arrow.addSymbolEffect(.drawOn.byLayer)
     }
 }
