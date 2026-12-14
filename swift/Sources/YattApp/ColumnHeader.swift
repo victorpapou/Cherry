@@ -25,9 +25,6 @@ final class HeaderControl: NSView {
         }
     }
 
-    /// The token of the host window's resign watch.
-    private var keyWatch: NSObjectProtocol?
-
     init(_ label: String) {
         super.init(frame: .zero)
         setAccessibilityElement(true)
@@ -37,27 +34,6 @@ final class HeaderControl: NSView {
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self
         ))
-    }
-
-    /// The pointer's exit is not promised: a popover over us takes the key
-    /// (the glass menus do) and the events with it, so the exit from a part
-    /// under the mouse never arrives and its hover hangs. Its opening ends
-    /// the hover for good; if the pointer is still here when it shuts, the
-    /// view hears `mouseEntered` again.
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let keyWatch { NotificationCenter.default.removeObserver(keyWatch) }
-        keyWatch = nil
-        guard let window else { return }
-        keyWatch = NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.endHover() } }
-    }
-
-    /// The hover is off without the pointer's say-so.
-    private func endHover() {
-        guard hovered else { return }
-        hovered = false
     }
 
     @available(*, unavailable)
