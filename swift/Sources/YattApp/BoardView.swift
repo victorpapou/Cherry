@@ -476,7 +476,9 @@ final class BoardView: NSView {
         // Horizontal overshoot (owner feedback 2026-12-12: «должен быть
         // овершут, сейчас плотно замыкается»): the board may overflow under
         // the inspector (below the 300 pt minimums) and springs back.
-        columnsScroll.horizontalScrollElasticity = .allowed
+        // No rubber band of its own: the pull past the end is shifted by hand,
+        // and the two together shook the board (owner 2026-12-14).
+        columnsScroll.horizontalScrollElasticity = .none
         // Sideways only: the whole board must not pull up or down.
         columnsScroll.verticalScrollElasticity = .none
         columnsScroll.drawsBackground = false
