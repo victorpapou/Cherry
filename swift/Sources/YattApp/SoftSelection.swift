@@ -145,19 +145,53 @@ enum SoftSelection {
     }
 }
 
-/// AppKit answers ⌥ over text with the crosshair of a rectangular selection,
-/// from several places of its own. The app has no use for that cursor at all.
+/// A view whose pointer is not what the text under it would set.
+@MainActor
+protocol PointerZones: NSView {
+    /// The pointer at `point` (the window's), or nil to leave it to the text.
+    func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor?
+}
+
+/// AppKit's text views set the I-beam over and over, on their own: on a move,
+/// a redraw, a change of the text, and through whatever lies over them. Setting
+/// ours after it made the two flicker, so the I-beam is answered where it is
+/// set. It also answers ⌥ with the crosshair of a rectangular selection, which
+/// the app has no use for.
 extension NSCursor {
     @MainActor
-    static func banCrosshair() {
+    static func guardPointer() {
         guard let set = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.set)),
               let mine = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.yattSet))
         else { return }
         method_exchangeImplementations(set, mine)
     }
 
-    @objc private func yattSet() {
+    /// What the zones under `point` of `window` say, the nearest first.
+    @MainActor
+    static func zone(in window: NSWindow, at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? {
+        guard let frame = window.contentView?.superview else { return nil }
+        var view = frame.hitTest(point)
+        while let here = view {
+            if let cursor = (here as? PointerZones)?.pointer(at: point, flags: flags) { return cursor }
+            view = here.superview
+        }
+        return nil
+    }
+
+    @MainActor @objc private func yattSet() {
+        var cursor = self
+        // A drag keeps the I-beam it started with.
+        if cursor === NSCursor.iBeam || cursor === NSCursor.crosshair, NSEvent.pressedMouseButtons == 0,
+           let window = NSApp?.window(withWindowNumber: NSWindow.windowNumber(
+               at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0
+           )),
+           let zoned = NSCursor.zone(
+               in: window, at: window.mouseLocationOutsideOfEventStream, flags: NSEvent.modifierFlags
+           ) {
+            cursor = zoned
+        }
+        if cursor === NSCursor.crosshair { cursor = .iBeam }
         // Exchanged: this calls the system's own `set`.
-        if self === NSCursor.crosshair { NSCursor.iBeam.yattSet() } else { yattSet() }
+        cursor.yattSet()
     }
 }

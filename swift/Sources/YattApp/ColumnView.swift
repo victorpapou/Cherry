@@ -557,7 +557,7 @@ private final class DecorationOverlay: NSView {
     }
 }
 
-final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerDelegate {
+final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerDelegate, PointerZones {
     /// The column shown; in page mode, the column that holds the task.
     private(set) var column: ColumnId
     let store: BoardStore
@@ -826,15 +826,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private func pointAtCheckbox(_ event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        pointer(at: event.locationInWindow, flags: event.modifierFlags)?.set()
+    }
+
+    func pointer(at windowPoint: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? {
+        let point = convert(windowPoint, from: nil)
         let badged = row(at: point).flatMap(noteZone)?.contains(point) == true
         if checkboxRow(at: point) != nil || pictureSet(at: point) != nil || badged {
-            NSCursor.pointingHand.set()
-        } else if event.modifierFlags.contains(.option) {
-            // ⌥ picks up the task, not the text; AppKit's own answer to it
-            // is the crosshair of a rectangular selection.
-            NSCursor.arrow.set()
+            return .pointingHand
         }
+        // ⌥ picks up the task, not the text.
+        return flags.contains(.option) ? .arrow : nil
     }
 
     override func mouseExited(with event: NSEvent) {

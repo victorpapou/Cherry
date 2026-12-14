@@ -292,7 +292,7 @@ final class DetailPaneView: NSView {
 
 /// The body of a task page: ordinary text with pictures inside it, as in a
 /// markdown document. Saved after a short pause.
-final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
+final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZones {
     private var store: BoardStore?
     private var lit = ""
     private var taskId = ""
@@ -776,11 +776,15 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     private func pointAtBox(_ event: NSEvent) {
-        if boxHit(at: convert(event.locationInWindow, from: nil)) != nil {
-            NSCursor.pointingHand.set()
+        if let cursor = pointer(at: event.locationInWindow, flags: event.modifierFlags) {
+            cursor.set()
         } else if event.modifierFlags.contains(.option) {
             NSCursor.iBeam.set()
         }
+    }
+
+    func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? {
+        boxHit(at: convert(point, from: nil)) != nil ? .pointingHand : nil
     }
 
     private func toggleBox(at point: NSPoint) -> Bool {

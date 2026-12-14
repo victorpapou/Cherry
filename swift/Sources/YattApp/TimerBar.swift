@@ -7,7 +7,7 @@ import YattUI
 /// The timer in the footer: one glass island. The stopwatch and the
 /// pomodoro are two modes apart (owner 2026-12-12, as in v1): at rest both
 /// buttons stand in it, while one mode goes only its controls stay.
-final class TimerBar: NSView {
+final class TimerBar: NSView, PointerZones {
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
     var onStop: (() -> Void)?
@@ -50,6 +50,7 @@ final class TimerBar: NSView {
 
     // Over a text column the I-beam would show through.
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? { .arrow }
 
     func show(_ state: TimerState?) {
         if let state, state.phase != .idle {

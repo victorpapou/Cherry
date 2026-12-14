@@ -58,7 +58,7 @@ private final class Frost: NSView {
     }
 }
 
-private final class Scrim: NSView {
+private final class Scrim: NSView, PointerZones {
     var onClick: (() -> Void)?
     var passes = false
 
@@ -75,6 +75,7 @@ private final class Scrim: NSView {
     override func rightMouseDown(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? { .arrow }
 }
 
 /// The clear room around the plate, where the shadow is: a click there is a
