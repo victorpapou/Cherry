@@ -205,7 +205,7 @@ final class HelpSheetTests: XCTestCase {
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let allowed = try XCTUnwrap(toolbar.delegate?.toolbarDefaultItemIdentifiers?(toolbar))
             .map(\.rawValue)
-        XCTAssertEqual(allowed.suffix(2), ["yatt.help", "yatt.updateCheck"])
+        XCTAssertEqual(allowed.suffix(2), ["yatt.search", "yatt.help"])
         // The factory wires the button to the sheet.
         XCTAssertNotNil(scene.board.onHelp)
     }

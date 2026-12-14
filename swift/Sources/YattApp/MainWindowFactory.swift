@@ -331,19 +331,29 @@ final class MainWindowFactory {
         help.setAccessibilityLabel("Справка")
         help.toolTip = "Справка"
         help.setAction { [weak board] in board?.onHelp?() }
-        // Indigo glass plaque with an up arrow: a check for updates.
+        // The update badge: a blue glass dot beside the traffic lights with a
+        // black up arrow (owner 2026-12-14). It stands right of the green
+        // light with the same gap as between the lights themselves; under
+        // the mouse a glass plate of a tab's height fades in behind it.
         let updateCheck = GlassButton(
-            frame: .zero,
+            frame: CGRect(x: 0, y: 0, width: 14, height: 14),
             glyphs: [
                 .init(
                     content: .symbol("arrow.up"),
-                    size: Typography.toolbarPaneIconSize,
-                    color: NSColor.systemIndigo,
-                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
+                    size: 7,
+                    color: NSColor.black,
+                    frame: CGRect(x: 3.5, y: 3.5, width: 7, height: 7),
+                    weight: .black
                 ),
             ],
             style: .glass
         )
+        updateCheck.tint = NSColor.systemIndigo
+        updateCheck.setAccessibilityElement(true)
+        updateCheck.setAccessibilityRole(.button)
+        updateCheck.setAccessibilityLabel("Проверить обновления")
+        updateCheck.toolTip = "Проверить обновления"
+        let updateBadge = UpdateBadgeHost(button: updateCheck)
         paneToggle.setAccessibilityLabel("Открыть в отдельном окне")
         paneToggle.toolTip = "Открыть в отдельном окне"
         paneToggle.press = { [weak board] in board?.onPopOut?() }
@@ -355,8 +365,7 @@ final class MainWindowFactory {
             searchHost: board.searchGlass.host,
             help: help,
             paneToggle: paneToggle,
-            paneClose: paneClose,
-            updateCheck: updateCheck
+            paneClose: paneClose
         )
         board.searchGlass.grown.to = { [weak board] width in board?.searchWidth = width }
         let toolbar = NSToolbar(identifier: "yatt.toolbar")
@@ -372,9 +381,45 @@ final class MainWindowFactory {
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
+            // The badge's place is measured, not guessed: right of the green
+            // light with the same gap as between the lights themselves, so
+            // the dot reads as a fourth light (owner 2026-12-14). The host
+            // carries 8 pt of hover room round the dot, so both anchors
+            // give it back.
+            let zoom = window.standardWindowButton(.zoomButton)
+            let minimize = window.standardWindowButton(.miniaturizeButton)
+            titlebar.layoutSubtreeIfNeeded()
+            let lightGap: CGFloat
+            if let zoom, let minimize, zoom.frame.minX > minimize.frame.maxX {
+                lightGap = zoom.frame.minX - minimize.frame.maxX
+            } else {
+                lightGap = 8
+            }
+            let hoverRoom: CGFloat = 8
+            titlebar.addSubview(updateBadge, positioned: .above, relativeTo: nil)
+            updateBadge.translatesAutoresizingMaskIntoConstraints = false
+            let leading: NSLayoutConstraint
+            if let zoom {
+                leading = updateBadge.leadingAnchor.constraint(
+                    equalTo: zoom.trailingAnchor, constant: lightGap - hoverRoom
+                )
+            } else {
+                leading = updateBadge.leadingAnchor.constraint(
+                    equalTo: titlebar.leadingAnchor, constant: 78 + lightGap - hoverRoom
+                )
+            }
+            NSLayoutConstraint.activate([
+                leading,
+                updateBadge.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
+                updateBadge.widthAnchor.constraint(equalToConstant: 30),
+                updateBadge.heightAnchor.constraint(equalToConstant: 30),
+            ])
             titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
-                board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: 92 - TabScroller.spill),
+                board.tabScroller.leadingAnchor.constraint(
+                    equalTo: updateBadge.trailingAnchor,
+                    constant: lightGap - hoverRoom - TabScroller.spill
+                ),
                 board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
             ])
             let pin = board.tabScroller.pin
@@ -454,9 +499,8 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     private static let helpID = NSToolbarItem.Identifier("yatt.help")
-    private static let updateCheckID = NSToolbarItem.Identifier("yatt.updateCheck")
 
-    init(searchHost: NSView, help: GlassButton, paneToggle: NSView, paneClose: GlassButton, updateCheck: GlassButton) {
+    init(searchHost: NSView, help: GlassButton, paneToggle: NSView, paneClose: GlassButton) {
         super.init()
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
@@ -480,14 +524,6 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
             Self.helpID,
             view: Self.hosted(
                 help,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize
-            )
-        )
-        items[Self.updateCheckID] = Self.plain(
-            Self.updateCheckID,
-            view: Self.hosted(
-                updateCheck,
                 capsuleWidth: Layout.titlebarItemSize,
                 capsuleHeight: Layout.titlebarItemSize
             )
@@ -522,7 +558,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
         // main area (v1's order).
-        [.flexibleSpace, Self.searchID, Self.helpID, Self.updateCheckID]
+        [.flexibleSpace, Self.searchID, Self.helpID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -628,4 +664,70 @@ final class BareButton: NSButton {
     // Quick to come, softer to go, as the «+».
     override func mouseEntered(with event: NSEvent) { Glide.alpha(self, to: 1, law: Motion.faster.eased) }
     override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
+}
+
+/// The update badge's host: under the mouse a soft gray capsule of a tab's
+/// height (30 pt — the spaces' hover fill, not glass) fades in behind the
+/// 14 pt dot.
+private final class UpdateBadgeHost: NSView {
+    /// The spaces' hover fill: labelColor at a whisper of alpha.
+    private final class HoverFill: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.labelColor.withAlphaComponent(0.07).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    private let plate: NSView
+    private let button: NSView
+
+    init(button: NSView) {
+        let fill = HoverFill(frame: .zero)
+        fill.wantsLayer = true
+        plate = fill
+        self.button = button
+        super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
+        addSubview(plate)
+        addSubview(button)
+        plate.alphaValue = 0
+        plate.translatesAutoresizingMaskIntoConstraints = false
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            plate.leadingAnchor.constraint(equalTo: leadingAnchor),
+            plate.trailingAnchor.constraint(equalTo: trailingAnchor),
+            plate.topAnchor.constraint(equalTo: topAnchor),
+            plate.bottomAnchor.constraint(equalTo: bottomAnchor),
+            button.centerXAnchor.constraint(equalTo: centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: centerYAnchor),
+            button.widthAnchor.constraint(equalToConstant: 14),
+            button.heightAnchor.constraint(equalToConstant: 14),
+        ])
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    // Quick to come, softer to go, as everywhere in the bar.
+    override func mouseEntered(with event: NSEvent) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            plate.animator().alphaValue = 1
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            plate.animator().alphaValue = 0
+        }
+    }
 }

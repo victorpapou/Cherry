@@ -66,6 +66,12 @@ public final class GlassButton: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// A tint through the liquid glass (`NSGlassEffectView.tintColor`):
+    /// `nil` keeps the clear glass.
+    public var tint: NSColor? {
+        didSet { Self.applyTint(tint, to: surface) }
+    }
+
     public func setGlyphs(_ glyphs: [Glyph]) {
         guard self.glyphs.map(descriptor) != glyphs.map(descriptor) else { return }
         self.glyphs = glyphs
@@ -84,8 +90,16 @@ public final class GlassButton: NSView {
         addSubview(surface)
         self.surface = surface
         self.content = Self.contentView(of: surface)
+        Self.applyTint(tint, to: surface)
 
         renderGlyphs()
+    }
+
+    private static func applyTint(_ tint: NSColor?, to surface: NSView?) {
+        guard let tint else { return }
+        if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
+            glass.tintColor = tint
+        }
     }
 
     override public func layout() {
