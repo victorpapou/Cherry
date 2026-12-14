@@ -25,18 +25,18 @@ enum AppVersion {
     }
 }
 
-/// The update icon: blue, traffic-light sized, with a black refresh arrow
-/// inside — the look of a system traffic light.
-private struct UpdateAlertIcon: View {
+/// A small plaque with an up arrow, black, 10 pt: the "an update is
+/// available" note beside the icon.
+private struct UpdateUpArrowBadge: View {
     var body: some View {
         ZStack {
-            Circle()
-                .fill(Color(nsColor: .systemBlue))
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: 10, weight: .bold))
+            Rectangle()
+                .fill(Color.clear)
+            Image(systemName: "arrow.up")
+                .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(.black)
         }
-        .frame(width: 16, height: 16)
+        .frame(width: 10, height: 10)
     }
 }
 
@@ -113,10 +113,10 @@ private struct UpdateForm: View {
     @ObservedObject var model: UpdatePanelModel
 
     private static let width: CGFloat = 280
-    private static let height: CGFloat = 200
+    private static let height: CGFloat = 240
     /// The text's room does not change between phases: the plate stands
     /// still while the driver moves through checking, download and install.
-    private static let textHeight: CGFloat = 58
+    private static let textHeight: CGFloat = 76
 
     var body: some View {
         VStack(spacing: 0) {
@@ -147,11 +147,17 @@ private struct UpdateForm: View {
         .frame(width: Self.width, height: Self.height)
     }
 
-    /// The space modal's icon: the app icon, sized as the space modal's;
-    /// when an update is available, the update icon instead.
+    /// The space modal's icon: the app icon, sized as the space modal's.
+    /// When an update is available, a small plaque with an up arrow sits
+    /// beside it.
     @ViewBuilder private var topIcon: some View {
         if case .found = model.phase {
-            UpdateAlertIcon()
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 60, height: 60)
+                UpdateUpArrowBadge()
+            }
         } else {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
