@@ -96,6 +96,7 @@ final class ToolbarTests: XCTestCase {
 
         let search = try capsule("yatt.search")
         let help = try capsule("yatt.help")
+        let update = try capsule("yatt.updateCheck")
         let toggle = try capsule("yatt.paneToggle")
         let close = try capsule("yatt.paneClose")
         // The tracking separator stands at the divider — with the floating
@@ -106,13 +107,14 @@ final class ToolbarTests: XCTestCase {
 
         // button ↔ button, button ↔ separator, end button ↔ window edge.
         XCTAssertEqual(abs(frame(search).maxX - frame(help).minX), eight, accuracy: 0.5)
-        XCTAssertEqual(abs(frame(help).maxX - divider), eight, accuracy: 1)
+        XCTAssertEqual(abs(frame(help).maxX - frame(update).minX), eight, accuracy: 0.5)
+        XCTAssertEqual(abs(frame(update).maxX - divider), eight, accuracy: 1)
         // «В отдельном окне» stands right beside the close (owner 2026-12-14).
         XCTAssertEqual(frame(close).minX - frame(toggle).maxX, eight, accuracy: 0.5)
         XCTAssertEqual(abs(width - frame(close).maxX), eight, accuracy: 0.5)
         // One size for every capsule: 36 pt in the 52 pt strip — 8 pt above
         // and below on the bar's own centring.
-        for view in [search, help, toggle, close] {
+        for view in [search, help, update, toggle, close] {
             XCTAssertEqual(view.bounds.height, Layout.titlebarItemSize, accuracy: 0.5)
         }
     }

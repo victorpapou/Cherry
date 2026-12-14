@@ -85,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         noteWindows = NoteWindows(store: store)
 
         let scene = MainWindowFactory.make(store: store)
+        scene.onCheckUpdates = { [weak self] in
+            self?.checkForUpdatesAction(nil)
+        }
         scene.board.onTaskTap = { [weak self, weak scene] id in
             if FocusMode.isOn,
                let taskId = ColumnId.all.lazy.compactMap({ store.snapshot($0).first { $0.id == id }?.taskId }).first

@@ -45,6 +45,10 @@ final class MainWindowFactory {
         fileprivate var toolbarDelegate: BoardToolbarDelegate?
         fileprivate var toolbarObservation: NSKeyValueObservation?
 
+        /// The scene's own callback (the AppDelegate wires it to the
+        /// update check).
+        var onCheckUpdates: (() -> Void)?
+
         init(
             window: NSWindow,
             split: NSSplitViewController,
@@ -327,6 +331,19 @@ final class MainWindowFactory {
         help.setAccessibilityLabel("Справка")
         help.toolTip = "Справка"
         help.setAction { [weak board] in board?.onHelp?() }
+        // Indigo glass plaque with an up arrow: a check for updates.
+        let updateCheck = GlassButton(
+            frame: .zero,
+            glyphs: [
+                .init(
+                    content: .symbol("arrow.up"),
+                    size: Typography.toolbarPaneIconSize,
+                    color: NSColor.systemIndigo,
+                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
+                ),
+            ],
+            style: .glass
+        )
         paneToggle.setAccessibilityLabel("Открыть в отдельном окне")
         paneToggle.toolTip = "Открыть в отдельном окне"
         paneToggle.press = { [weak board] in board?.onPopOut?() }
@@ -338,7 +355,8 @@ final class MainWindowFactory {
             searchHost: board.searchGlass.host,
             help: help,
             paneToggle: paneToggle,
-            paneClose: paneClose
+            paneClose: paneClose,
+            updateCheck: updateCheck
         )
         board.searchGlass.grown.to = { [weak board] width in board?.searchWidth = width }
         let toolbar = NSToolbar(identifier: "yatt.toolbar")
@@ -387,6 +405,7 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
+        updateCheck.setAction { [weak scene] in scene?.onCheckUpdates?() }
         // The pane's section exists only while the pane is open (v1 «Hidden
         // while it is shut»); the tracking separator the system manages
         // itself. `.initial` covers a launch with a shut pane.
@@ -435,8 +454,9 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     private static let helpID = NSToolbarItem.Identifier("yatt.help")
+    private static let updateCheckID = NSToolbarItem.Identifier("yatt.updateCheck")
 
-    init(searchHost: NSView, help: GlassButton, paneToggle: NSView, paneClose: GlassButton) {
+    init(searchHost: NSView, help: GlassButton, paneToggle: NSView, paneClose: GlassButton, updateCheck: GlassButton) {
         super.init()
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
@@ -460,6 +480,14 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
             Self.helpID,
             view: Self.hosted(
                 help,
+                capsuleWidth: Layout.titlebarItemSize,
+                capsuleHeight: Layout.titlebarItemSize
+            )
+        )
+        items[Self.updateCheckID] = Self.plain(
+            Self.updateCheckID,
+            view: Self.hosted(
+                updateCheck,
                 capsuleWidth: Layout.titlebarItemSize,
                 capsuleHeight: Layout.titlebarItemSize
             )
@@ -494,7 +522,7 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
         // main area (v1's order).
-        [.flexibleSpace, Self.searchID, Self.helpID]
+        [.flexibleSpace, Self.searchID, Self.helpID, Self.updateCheckID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

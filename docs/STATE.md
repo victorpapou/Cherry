@@ -32,7 +32,9 @@ Developer ID): `Sparkle.framework` в `Contents/Frameworks` и rpath
 «Приложение»: версия `0.2.2 (202)` и кнопка «Проверить обновления…»; меню
 приложения и настройки идут через `AppDelegate.checkForUpdatesAction`.
 QA-хуки: `YATT_CHECK_UPDATES_ON_LAUNCH`, `YATT_SETTINGS_ON_LAUNCH`,
-`YATT_UPDATE_AUTO_INSTALL` (драйвер сам отвечает «Установить»). Проверено
+`YATT_UPDATE_AUTO_INSTALL` (драйвер сам отвечает «Установить»).
+Тулбар главного окна: индиго-глассовая плашка с стрелкой вверх
+(`MainWindowFactory`) — проверка обновлений. Проверено
 0.2.1 → 0.2.2 с новым драйвером (скачивание, установка, данные на месте) и
 панель «У вас последняя версия» на 0.2.2; `swift test` 193 зелёных.
 
