@@ -126,7 +126,7 @@ public enum Layout {
 
     public static let titlebarHeight: CGFloat = 52
     public static let headerHeight: CGFloat = 44
-    public static let columnHeaderHeight: CGFloat = 52
+    public static let columnHeaderHeight: CGFloat = 44
     /// The strip under the columns that holds the timer (owner 2026-12-12).
     public static let columnFooterHeight: CGFloat = 52
     public static let columnMinWidth: CGFloat = 300

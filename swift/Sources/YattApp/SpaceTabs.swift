@@ -1896,6 +1896,7 @@ final class TabScroller: NSScrollView {
     private var wide: NSLayoutConstraint?
     /// The «+» that stays put beside the search while the row scrolls.
     let pin: NSButton = BareButton(symbol: "plus")
+    private var sideways: Bool?
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
     static let spill: CGFloat = 8
@@ -1978,12 +1979,15 @@ final class TabScroller: NSScrollView {
         CATransaction.commit()
     }
 
-    /// A plain wheel turns the row too.
+    /// A plain wheel turns the row too. The whole gesture is moved here, by
+    /// one axis chosen as it starts: handing it back and forth to the system
+    /// made it jerk (owner 2026-12-14).
     override func scrollWheel(with event: NSEvent) {
-        guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else {
-            return super.scrollWheel(with: event)
-        }
-        let step = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
+        if event.phase.contains(.began) { sideways = nil }
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+        let across = sideways ?? (abs(dx) >= abs(dy))
+        if dx != 0 || dy != 0, !event.phase.isEmpty || !event.momentumPhase.isEmpty { sideways = across }
+        let step = (across ? dx : dy) * (event.hasPreciseScrollingDeltas ? 1 : 10)
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
         let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
         contentView.scroll(to: NSPoint(x: x, y: -Self.spill))

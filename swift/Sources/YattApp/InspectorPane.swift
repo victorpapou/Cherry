@@ -44,7 +44,9 @@ final class InspectorViewController: NSViewController {
         // материал .inspector»).
         let root = NSView()
         view = root
-        content.fadeTop = 64
+        // From the window's own edge down to the end of the bar, and still.
+        content.fadeTop = 52
+        content.topTrim = 0
 
         content.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(content)
@@ -52,9 +54,8 @@ final class InspectorViewController: NSViewController {
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            // The page stops at the toolbar: run under it, the system lays
-            // its own hard-edged plate there (owner 2026-12-14).
-            content.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            // The page runs under the toolbar to the window's edge.
+            content.topAnchor.constraint(equalTo: root.topAnchor),
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
     }
