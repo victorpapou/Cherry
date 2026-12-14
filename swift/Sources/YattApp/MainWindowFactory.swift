@@ -665,25 +665,24 @@ final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    private let glow = NSImageView(image: UpdateBadgeHost.glowImage)
-    private static let greyGlow: NSImage = {
-        let source = CIImage(data: glowImage.tiffRepresentation!)!
-        let grey = source.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0])
-        let image = CIContext().createCGImage(grey, from: source.extent)!
-        return NSImage(cgImage: image, size: glowImage.size)
-    }()
+    private let halo = NSImageView(image: UpdateBadgeHost.haloImage)
+    private let core = NSImageView(image: UpdateBadgeHost.coreImage)
     private let ring = CAShapeLayer()
     /// Told when the badge comes or goes, and whether to travel there.
     var onShown: ((Bool, Bool) -> Void)?
     private var shown = false
     private var statusObserver: NSObjectProtocol?
 
-    /// The plate as the owner drew it in Sketch («App Update Button»,
-    /// `1E36A514-…`): a blue plate 24 × 20 under a teal-to-cyan one 20 × 16
-    /// at 0.8, both rects on continuous corners at the full radius —
-    /// concentric on the 14 × 14 dot.
-    static let glowImage: NSImage = {
-        let side: CGFloat = 30, scale: CGFloat = 3
+    // MARK: The plate, layer for layer as in Sketch («App Update Button»,
+    // `1E36A514-…`): «Frame 3» the halo — `#0078F0`, 24 × 20, continuous
+    // corners at the full radius, glass blur 3, blended Difference over
+    // what is beneath; «Frame 2» the core — teal→cyan, 20 × 16, the layer
+    // at 0.8, glass blur 1.5; over both the white glyph with the blue
+    // shadow Sketch puts on it. Sketch's glass blur is drawn here as a
+    // gaussian of the same radius.
+
+    private static func canvas(_ side: CGFloat, _ draw: (CGContext) -> Void) -> NSImage {
+        let scale: CGFloat = 3
         let context = CGContext(
             data: nil, width: Int(side * scale), height: Int(side * scale),
             bitsPerComponent: 8, bytesPerRow: 0,
@@ -691,16 +690,41 @@ final class UpdateBadgeHost: NSView {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )!
         context.scaleBy(x: scale, y: scale)
-        let centre = CGPoint(x: side / 2, y: side / 2)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        // «Frame 3»: the halo, solid `#0078F0`.
-        let halo = CGRect(x: centre.x - 12, y: centre.y - 10, width: 24, height: 20)
+        draw(context)
+        NSGraphicsContext.restoreGraphicsState()
+        return NSImage(cgImage: context.makeImage()!, size: NSSize(width: side, height: side))
+    }
+
+    /// A gaussian whose radius is the Sketch blur, at the screen scale.
+    private static func blurred(_ image: NSImage, radius: CGFloat) -> NSImage {
+        let source = CIImage(data: image.tiffRepresentation!)!
+        let soft = source.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": radius * 3])
+        let output = CIContext().createCGImage(soft, from: source.extent)!
+        return NSImage(cgImage: output, size: image.size)
+    }
+
+    /// Out of focus only the colour goes, as on the lights.
+    private static func greyed(_ image: NSImage) -> NSImage {
+        let source = CIImage(data: image.tiffRepresentation!)!
+        let grey = source.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0])
+        return NSImage(cgImage: CIContext().createCGImage(grey, from: source.extent)!, size: image.size)
+    }
+
+    /// «Frame 3», sharp; the canvas is roomy enough for its blur.
+    static let sharpHalo: NSImage = canvas(44) { _ in
+        let halo = CGRect(x: 10, y: 12, width: 24, height: 20)
         NSColor(srgbRed: 0, green: 120 / 255, blue: 240 / 255, alpha: 1).setFill()
         NSBezierPath.smooth(halo, radius: halo.height / 2).fill()
-        // «Frame 2»: the core, Teal `#00D2E0` at the top edge running into
-        // Cyan `#3CD3FE` a third of the way down, Cyan the rest of the way.
-        let core = CGRect(x: centre.x - 10, y: centre.y - 8, width: 20, height: 16)
+    }
+
+    /// «Frame 2», sharp: Teal `#00D2E0` at the top edge running into Cyan
+    /// `#3CD3FE` a third of the way down, Cyan the rest of the way, at 0.8
+    /// as the layer is.
+    static let sharpCore: NSImage = canvas(30) { _ in
+        let core = CGRect(x: 5, y: 7, width: 20, height: 16)
         NSBezierPath.smooth(core, radius: core.height / 2).addClip()
         NSGradient(colors: [
             NSColor(srgbRed: 0, green: 210 / 255, blue: 224 / 255, alpha: 0.8),
@@ -710,13 +734,30 @@ final class UpdateBadgeHost: NSView {
             to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
             options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
         )
-        NSGraphicsContext.restoreGraphicsState()
-        return NSImage(cgImage: context.makeImage()!, size: NSSize(width: side, height: side))
-    }()
-    private static func arrowImage(_ color: NSColor) -> NSImage? {
-        NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?.withSymbolConfiguration(
-            NSImage.SymbolConfiguration(pointSize: 9.5, weight: .heavy)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [color])))
+    }
+
+    static let haloImage = blurred(sharpHalo, radius: 3)
+    static let coreImage = blurred(sharpCore, radius: 1.5)
+    static let greyHalo = greyed(haloImage)
+    static let greyCore = greyed(coreImage)
+
+    /// The glyph, `arrow.up` at 9 heavy, white, shadow down 2, blur 6,
+    /// `#6D7CFF`, all baked into the canvas so nothing clips.
+    static let glyphImage: NSImage = canvas(30) { context in
+        let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
+            .withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))!
+        context.setShadow(
+            offset: CGSize(width: 0, height: -2), blur: 6,
+            color: NSColor(srgbRed: 109 / 255, green: 124 / 255, blue: 255 / 255, alpha: 1).cgColor
+        )
+        symbol.draw(
+            in: CGRect(
+                x: (30 - symbol.size.width) / 2, y: (30 - symbol.size.height) / 2,
+                width: symbol.size.width, height: symbol.size.height
+            ), from: .zero, operation: .sourceOver, fraction: 1
+        )
     }
     private var hovered = false
     private var drawing = false
@@ -730,7 +771,11 @@ final class UpdateBadgeHost: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         plate.alphaValue = 0
         addSubview(plate)
-        addSubview(glow)
+        addSubview(halo)
+        // «Frame 3» is blended Difference over what is beneath it, as drawn.
+        halo.wantsLayer = true
+        halo.layer?.compositingFilter = "differenceBlendMode"
+        addSubview(core)
         addSubview(arrow)
         wantsLayer = true
         ring.path = {
@@ -750,9 +795,8 @@ final class UpdateBadgeHost: NSView {
         statusObserver = NotificationCenter.default.addObserver(
             forName: UpdateStatus.changed, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
-        // The symbol scaled into the dot's own box: the canvas is square and
-        // symmetric, so the ink lands exactly in the centre.
-        arrow.image = Self.arrowImage(.white)
+        // The glyph with its blue shadow, both baked into the canvas.
+        arrow.image = Self.glyphImage
         arrow.imageScaling = .scaleNone
         arrow.setAccessibilityElement(false)
         addTrackingArea(NSTrackingArea(
@@ -768,10 +812,11 @@ final class UpdateBadgeHost: NSView {
     override func layout() {
         super.layout()
         plate.frame = bounds
-        arrow.frame = NSRect(
-            x: (bounds.width - Self.dotSize) / 2, y: (bounds.height - Self.dotSize) / 2,
-            width: Self.dotSize, height: Self.dotSize)
-        glow.frame = bounds
+        // The halo's canvas is bigger than the host, for its blur; the rest
+        // sit on the host's own bounds.
+        halo.frame = bounds.insetBy(dx: -7, dy: -7)
+        core.frame = bounds
+        arrow.frame = bounds
         ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
@@ -860,7 +905,8 @@ final class UpdateBadgeHost: NSView {
     func followWindow(_ active: Bool) {
         guard dimmed == active else { return }
         dimmed = !active
-        glow.image = active ? Self.glowImage : Self.greyGlow
+        halo.image = active ? Self.haloImage : Self.greyHalo
+        core.image = active ? Self.coreImage : Self.greyCore
         arrow.alphaValue = UpdateStatus.busy ? 0 : (active ? 1 : 0.6)
     }
 
