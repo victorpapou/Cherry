@@ -393,7 +393,7 @@ final class MainWindowFactory {
             updateBadge.onShown = { [weak titlebar, weak updateBadge] shown, animated in
                 guard let titlebar, let updateBadge else { return }
                 titlebar.layoutSubtreeIfNeeded()
-                let beside = updateBadge.frame.midX + 25.5 - TabScroller.spill
+                let beside = updateBadge.frame.midX + 23.5 - TabScroller.spill
                 let target = shown ? beside : alone
                 guard animated else { return tabs.constant = target }
                 Glide.value(tabs, "leading", from: tabs.constant, to: target,

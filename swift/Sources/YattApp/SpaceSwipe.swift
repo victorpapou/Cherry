@@ -20,6 +20,14 @@ final class SwipeScrollView: NSScrollView {
     /// How far past the end it takes.
     static let pull: CGFloat = 300
 
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        contentView = PinnedClipView()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
     private var over: CGFloat = 0
     private var armed = false
     private var sign = SwipeSign()
@@ -57,26 +65,6 @@ final class SwipeScrollView: NSScrollView {
     private var monitor: Any?
     private var pulled: CGFloat = 0
 
-    /// The gesture under way is a pull: the scroll view was told it had ended,
-    /// and hears no more of it, glide and all.
-    private var taken = false
-
-    /// The scroll view's own gesture, closed by hand. Left open when the
-    /// fingers turned to pulling, it was finished later, at the next click,
-    /// and the page travelled on its own (owner 2026-12-14).
-    private func closeOwnScroll(_ event: NSEvent) {
-        guard let end = event.cgEvent?.copy() else { return }
-        end.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(CGScrollPhase.ended.rawValue))
-        for field: CGEventField in [
-            .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2,
-            .scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2,
-            .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis2,
-        ] {
-            end.setIntegerValueField(field, value: 0)
-        }
-        if let ended = NSEvent(cgEvent: end) { super.scrollWheel(with: ended) }
-    }
-
     /// How far the fingers had the board when they turned it, once.
     func takePulled() -> CGFloat {
         defer { pulled = 0 }
@@ -105,19 +93,14 @@ final class SwipeScrollView: NSScrollView {
 
     override func scrollWheel(with event: NSEvent) {
         ScrollTrace.note("wheel phase=\(event.phase.rawValue) glide=\(event.momentumPhase.rawValue) "
-            + "dx=\(event.scrollingDeltaX) over=\(over) taken=\(taken) \(ScrollTrace.board(self))")
+            + "dx=\(event.scrollingDeltaX) over=\(over) \(ScrollTrace.board(self))")
         guard Self.enabled else { return super.scrollWheel(with: event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
-            over = 0
-            taken = false
-        }
+        if event.phase.contains(.began) { over = 0 }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             letGo(cancelled: event.phase.contains(.cancelled))
-            if taken { return }
             return super.scrollWheel(with: event)
         }
-        if taken, !event.momentumPhase.isEmpty { return }
         let dx = event.scrollingDeltaX
         guard event.phase.contains(.changed), event.hasPreciseScrollingDeltas,
               over != 0 || abs(dx) > abs(event.scrollingDeltaY) * 1.5
@@ -126,14 +109,7 @@ final class SwipeScrollView: NSScrollView {
         let end = max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width)
         // Positive: fingers to the right, towards what stands before.
         let pulling = over != 0 || (dx > 0 && x <= 0.5) || (dx < 0 && x >= end - 0.5)
-        guard pulling else {
-            if taken { return }
-            return super.scrollWheel(with: event)
-        }
-        if !taken {
-            taken = true
-            closeOwnScroll(event)
-        }
+        guard pulling else { return super.scrollWheel(with: event) }
         let next = over + dx
         // Pulled back past the start: the scroll is its own again.
         over = over != 0 && next * over <= 0 ? 0 : next
@@ -210,6 +186,28 @@ final class SwipeScrollView: NSScrollView {
         back.damping = law.damping
         back.duration = back.settlingDuration
         layer.add(back, forKey: "back")
+    }
+}
+
+/// Never past either side. The scroll view's rubber band moved the board
+/// under the pull: every such move dropped the pull's shift for a frame (the
+/// board shook), and what was left of the stretch was let out at the next
+/// click, the page travelling on its own (owner 2026-12-14).
+final class PinnedClipView: NSClipView {
+    private func pinned(_ x: CGFloat) -> CGFloat {
+        min(max(x, 0), max(0, (documentView?.frame.width ?? 0) - bounds.width))
+    }
+
+    override func setBoundsOrigin(_ origin: NSPoint) {
+        super.setBoundsOrigin(NSPoint(x: pinned(origin.x), y: origin.y))
+    }
+
+    override func scroll(to origin: NSPoint) {
+        super.scroll(to: NSPoint(x: pinned(origin.x), y: origin.y))
+    }
+
+    override func translateOrigin(to translation: NSPoint) {
+        super.translateOrigin(to: NSPoint(x: bounds.minX - pinned(bounds.minX - translation.x), y: translation.y))
     }
 }
 
