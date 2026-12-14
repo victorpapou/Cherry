@@ -657,7 +657,7 @@ final class UpdateBadgeHost: NSView {
     private final class HoverFill: NSView {
         override func draw(_ dirtyRect: NSRect) {
             NSColor.labelColor.withAlphaComponent(0.07).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+            NSBezierPath.smooth(bounds, radius: bounds.height / 2).fill()
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
