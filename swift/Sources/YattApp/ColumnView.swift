@@ -2722,7 +2722,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             NSBezierPath.smooth(rect, radius: 5).fill()
         }
         // A found note's rim and sign light up with its plate.
-        let ink = store.noteMatches(rows[index]) ? SoftSelection.foundInk : .quaternaryLabelColor
+        let ink = store.noteMatches(rows[index]) ? SoftSelection.foundInk : .tertiaryLabelColor
         // Under the pointer: a light grey ground, and the top corner turns
         // down as a book's page does.
         let turned = noteFold[rows[index].taskId] ?? 0

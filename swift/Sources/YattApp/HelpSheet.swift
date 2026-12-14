@@ -134,7 +134,10 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         }
     }
 
-    private static let systemActions: Set<String> = ["startDictation:", "orderFrontCharacterPalette:"]
+    private static let systemActions: Set<String> = [
+        "startDictation:", "orderFrontCharacterPalette:",
+        "performMiniaturize:", "performClose:", "toggleFullScreen:",
+    ]
 
     private static func isListed(_ item: NSMenuItem) -> Bool {
         !item.isSeparatorItem && !item.isHidden && !item.isAlternate

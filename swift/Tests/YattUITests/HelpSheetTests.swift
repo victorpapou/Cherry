@@ -85,7 +85,11 @@ final class HelpSheetTests: XCTestCase {
         var expected: [String] = []
         func walk(_ menu: NSMenu) {
             for item in menu.items {
-                if !item.keyEquivalent.isEmpty { expected.append(item.title) }
+                // The window's own commands are the system's, not ours to teach.
+                let system = ["performMiniaturize:", "performClose:", "toggleFullScreen:"]
+                if !item.keyEquivalent.isEmpty, !system.contains(item.action.map(NSStringFromSelector) ?? "") {
+                    expected.append(item.title)
+                }
                 if let submenu = item.submenu { walk(submenu) }
             }
         }

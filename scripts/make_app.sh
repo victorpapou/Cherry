@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 APP_NAME="Yatt"
 BUNDLE_ID="com.viktor.yatt"
-VERSION="0.1.0"
+VERSION="0.2.1"
 APP="dist/${APP_NAME}.app"
 
 echo "==> swift build -c release"

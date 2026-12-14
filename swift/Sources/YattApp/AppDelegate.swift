@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store?.reload(columns: columns)
             self?.refreshPane()
             self?.noteWindows?.refresh()
+            self?.refreshStatusTasks()
             self?.scheduleFlush()
         }
 
@@ -175,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = try? store.dispatch([.setDone(id: id, done: true)])
             engine.refresh(force: true)
         }
+        statusBar.onOpen = { [weak self] in self?.refreshStatusTasks() }
         statusBar.onUndo = { [weak self] redo in
             guard let self else { return }
             scene.board.performUndo(redo: redo)
@@ -264,8 +266,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifications.requestAuthorizationIfNeeded()
         }
         let loaded = core?.loadedTimerState() ?? state
-        if let store { statusBar?.show(column: store.trackedColumn.presentation) }
-        statusBar?.update(state: loaded, tasks: statusTasks(state: loaded))
+        refreshStatusTasks()
+    }
+
+    /// The status panel's column and task rows, as the board has them now: a
+    /// tick or an edit there changes no timer state.
+    private func refreshStatusTasks() {
+        guard let core, let store else { return }
+        let state = core.loadedTimerState()
+        statusBar?.show(column: store.trackedColumn.presentation)
+        statusBar?.update(state: state, tasks: statusTasks(state: state))
     }
 
     /// The time on the tab of another space whose timer runs.
@@ -441,7 +451,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Minimal native menu: the app menu (Quit) and View → «Панель задачи»
     /// (⌘⌥I), which `NSSplitViewController` handles through the responder chain.
     private func installMainMenu() {
-        NSApp.mainMenu = makeMainMenu()
+        let menu = makeMainMenu()
+        NSApp.mainMenu = menu
+        NSApp.windowsMenu = menu.items.last?.submenu
     }
 
     /// Separate from installing it, so that the help list can be checked
@@ -517,6 +529,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         inspector.keyEquivalentModifierMask = [.command, .option]
         viewMenu.addItem(inspector)
+        let full = NSMenuItem(
+            title: "Во весь экран", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
+        )
+        full.keyEquivalentModifierMask = [.command, .control]
+        viewMenu.addItem(full)
         viewItem.submenu = viewMenu
 
         // Phase 3b: the native «Задача» menu. Task items target nil — the
@@ -539,6 +556,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         taskMenu.addItem(.separator())
         taskMenu.addItem(TaskMenu.makeSettingsItem(target: self))
         taskItem.submenu = taskMenu
+
+        // The window's own commands; as `windowsMenu` it also gets the
+        // system's moving and tiling ones.
+        let windowItem = NSMenuItem()
+        mainMenu.addItem(windowItem)
+        let windowMenu = NSMenu(title: "Окно")
+        windowMenu.addItem(
+            withTitle: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"
+        )
+        windowMenu.addItem(withTitle: "Увеличить", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Закрыть", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
 
         HelpSheetController.markOwn(mainMenu)
         return mainMenu

@@ -207,7 +207,7 @@ final class NoteLanding: NSView {
         guard let ground = view.layer else { return done() }
         var ink = CGColor(gray: 0.7, alpha: 1), paper = CGColor(gray: 1, alpha: 1)
         host.effectiveAppearance.performAsCurrentDrawingAppearance {
-            ink = NSColor.quaternaryLabelColor.cgColor
+            ink = NSColor.tertiaryLabelColor.cgColor
             paper = NSColor.textBackgroundColor.cgColor
         }
         let length = way == .landing ? landing : falling

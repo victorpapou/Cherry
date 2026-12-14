@@ -5,8 +5,6 @@ import YattUI
 @MainActor
 enum Keyboard {
     static let changed = Notification.Name("yatt.keys")
-    /// A key went down anew, the same as before too.
-    static let struck = Notification.Name("yatt.strike")
     private(set) static var down: Set<String> = []
     private static var monitor: Any?
 
@@ -24,9 +22,6 @@ enum Keyboard {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
             let kept = MainActor.assumeIsolated { () -> Bool in
                 take(event)
-                if event.type == .keyDown, !event.isARepeat {
-                    NotificationCenter.default.post(name: struck, object: nil)
-                }
                 // ↩ and ⎋ still close the help.
                 return event.type == .keyDown && down.isDisjoint(with: ["↩", "⎋"]) && practised.contains(down)
             }
@@ -117,8 +112,6 @@ enum Keycap {
 final class KeycapView: NSView {
     private let text: String
     private let combo: Set<String>?
-    /// The plate the combo counts by: the combo's own key.
-    private let throwsConfetti: Bool
     private var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
     private var lit = false {
         didSet {
@@ -131,7 +124,6 @@ final class KeycapView: NSView {
         self.text = text
         let signs = combo?.map { $0 == "Пробел" ? "␣" : $0 }
         self.combo = signs.map(Set.init)
-        throwsConfetti = signs?.last == text && !Keyboard.modifiers.contains(text)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         setAccessibilityElement(true)
@@ -139,7 +131,6 @@ final class KeycapView: NSView {
         setAccessibilityLabel(text)
         Keyboard.watch()
         NotificationCenter.default.addObserver(self, selector: #selector(keys), name: Keyboard.changed, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(struck), name: Keyboard.struck, object: nil)
     }
 
     @available(*, unavailable)
@@ -153,9 +144,6 @@ final class KeycapView: NSView {
         pressed = down.contains(sign) && (combo.map { down.isSubset(of: $0) } ?? true)
         lit = combo.map { down == $0 } ?? false
     }
-
-    /// Every fresh strike of a whole combo counts.
-    @objc private func struck() { if lit, throwsConfetti { Combo.hit(from: self) } }
 
     override func draw(_ dirtyRect: NSRect) { Keycap.draw(text, in: bounds, pressed: pressed, lit: lit) }
 }
