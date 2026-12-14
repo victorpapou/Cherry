@@ -25,20 +25,6 @@ enum AppVersion {
     }
 }
 
-/// A small plaque with an up arrow, black, 10 pt: the "an update is
-/// available" note beside the icon.
-private struct UpdateUpArrowBadge: View {
-    var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(Color.clear)
-            Image(systemName: "arrow.up")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(.black)
-        }
-        .frame(width: 10, height: 10)
-    }
-}
 
 /// What the update panel shows now. The driver moves it from checking to a
 /// found update, through the download, to the install; the form only reads it.
@@ -148,21 +134,11 @@ private struct UpdateForm: View {
     }
 
     /// The space modal's icon: the app icon, sized as the space modal's.
-    /// When an update is available, a small plaque with an up arrow sits
-    /// beside it.
-    @ViewBuilder private var topIcon: some View {
-        if case .found = model.phase {
-            HStack(spacing: 8) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 60, height: 60)
-                UpdateUpArrowBadge()
-            }
-        } else {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 60, height: 60)
-        }
+    /// All states share it, so the panel looks the same in every state.
+    private var topIcon: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .frame(width: 60, height: 60)
     }
 
     @ViewBuilder private var progress: some View {
