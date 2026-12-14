@@ -1591,6 +1591,35 @@ enum SpaceIcons {
     }
 }
 
+/// The spaces whose plate colour is the accent of everything opened from them;
+/// the others keep the one picked in the settings.
+@MainActor
+enum SpaceAccent {
+    static let key = "yatt.spaceAccent"
+    static var chosen: [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
+    static func isOn(_ id: String) -> Bool { chosen.contains(id) }
+
+    static func set(_ on: Bool, for id: String) {
+        var ids = chosen.filter { $0 != id }
+        if on { ids.append(id) }
+        UserDefaults.standard.set(ids, forKey: key)
+    }
+
+    /// Paints the open space's accent; redraws only when it changes.
+    static func apply(_ spaces: [SpaceInfo], current: String) {
+        let color = spaces.first { $0.id == current && isOn($0.id) }
+            .map { SpacePalette.color($0.color) ?? .systemGray }
+        guard color != Palette.spaceAccent else { return }
+        Palette.spaceAccent = color
+        NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            view.subviews.forEach(redraw)
+        }
+        NSApp?.windows.compactMap(\.contentView).forEach(redraw)
+    }
+}
+
 /// The plate's colours: grey first, then five.
 enum SpacePalette {
     private static let colors: [NSColor] = [

@@ -70,14 +70,7 @@ private struct DeleteForm: View {
     }
 
     private func capsule(_ text: String, _ ink: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
-                .frame(maxWidth: .infinity).frame(height: 32)
-                .background(Capsule().fill(ink.opacity(0.1)))
-                .overlay(Capsule().stroke(ink.opacity(0.12)))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
+        Button(action: action) { Text(text) }.buttonStyle(SheetCapsule(ink: ink))
     }
 }
 
@@ -129,15 +122,39 @@ private struct SpaceForm: View {
         if !trimmed.isEmpty { finish((trimmed, icon)) }
     }
 
-    /// The help sheet's «Понятно»: a light solid capsule with a hairline.
     private func capsule(_ text: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(.system(size: 13, weight: .semibold))
-                .frame(maxWidth: .infinity).frame(height: 32)
-                .background(Capsule().fill(Color.primary.opacity(0.1)))
-                .overlay(Capsule().stroke(Color.primary.opacity(0.12)))
+        Button(action: action) { Text(text) }.buttonStyle(SheetCapsule(ink: .primary))
+    }
+}
+
+/// The capsule across a sheet's foot: a wash of its ink, stronger under the
+/// pointer and pressed.
+struct SheetCapsule: ButtonStyle {
+    let ink: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        Plate(label: configuration.label, ink: ink, pressed: configuration.isPressed)
+    }
+
+    private struct Plate<Label: View>: View {
+        let label: Label
+        let ink: Color
+        let pressed: Bool
+        @State private var hovered = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            label
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .background(Capsule().fill(ink.opacity(!enabled ? 0.1 : pressed ? 0.2 : hovered ? 0.15 : 0.1)))
+                .overlay(Capsule().stroke(ink.opacity(0.12)))
+                .opacity(enabled ? 1 : 0.4)
                 .contentShape(Capsule())
+                .onHover { hovered = $0 }
+                .animation(.easeOut(duration: 0.15), value: hovered)
         }
-        .buttonStyle(.plain)
     }
 }

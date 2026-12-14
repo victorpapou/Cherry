@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import YattUI
 
 /// Builds the native window shell: an `NSSplitViewController` with the main
@@ -662,34 +663,6 @@ final class BareButton: NSButton {
 private final class UpdateBadgeHost: NSView {
     var action: (() -> Void)?
 
-    /// The lights' sphere: a vertical gradient with a light rim, the same
-    /// at every state — only the colour changes with the window's keyness.
-    private final class SphereDot: NSView {
-        var dimmed = false {
-            didSet {
-                guard dimmed != oldValue else { return }
-                needsDisplay = true
-            }
-        }
-
-        override func draw(_ dirtyRect: NSRect) {
-            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
-            // The lights' inactive gray: a deep flat gray with the same
-            // gloss as the coloured state.
-            let base = dimmed ? NSColor(white: 0.36, alpha: 1) : NSColor.systemIndigo
-            let top = base.blended(withFraction: dimmed ? 0.14 : 0.28, of: .white)?
-                .withAlphaComponent(0.95) ?? base
-            let middle = base.withAlphaComponent(0.9)
-            let foot = base.blended(withFraction: dimmed ? 0.06 : 0.15, of: .black)?
-                .withAlphaComponent(0.95) ?? base
-            NSGradient(colors: [foot, middle, top])?.draw(in: circle, angle: 90)
-            NSColor.white.withAlphaComponent(dimmed ? 0.14 : 0.3).setStroke()
-            let rim = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.9, dy: 0.9))
-            rim.lineWidth = 0.6
-            rim.stroke()
-        }
-    }
-
     /// The soft gray hover fill: labelColor at a whisper of alpha.
     private final class HoverFill: NSView {
         override func draw(_ dirtyRect: NSRect) {
@@ -702,9 +675,22 @@ private final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    private let dot = SphereDot(frame: .zero)
+    /// A real traffic light, so the glass, the rim and the flat grey of a
+    /// window out of focus are the system's own; its yellow is turned to
+    /// indigo. Grey has no hue to turn.
+    private let dot: NSView = {
+        let styles: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let light = NSWindow.standardWindowButton(.miniaturizeButton, for: styles) ?? NSButton()
+        light.setAccessibilityElement(false)
+        light.wantsLayer = true
+        light.layerUsesCoreImageFilters = true
+        if let turn = CIFilter(name: "CIHueAdjust", parameters: ["inputAngle": 3.6]) {
+            light.contentFilters = [turn]
+        }
+        return light
+    }()
     private let arrow = NSImageView(frame: .zero)
-    private var signObserver: NSObjectProtocol?
+    private var signObservers: [NSObjectProtocol] = []
     private var dimmed = false
 
     init() {
@@ -712,7 +698,7 @@ private final class UpdateBadgeHost: NSView {
         plate.alphaValue = 0
         addSubview(plate)
         addSubview(dot)
-        dot.addSubview(arrow)
+        addSubview(arrow)
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
         let configuration = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .heavy)
@@ -745,10 +731,13 @@ private final class UpdateBadgeHost: NSView {
             width: Self.dotSize,
             height: Self.dotSize
         )
-        arrow.frame = dot.bounds
+        arrow.frame = dot.frame
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
+
+    // The light is only a picture here: the clicks are the badge's.
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     override func mouseDown(with event: NSEvent) { action?() }
 
@@ -777,27 +766,27 @@ private final class UpdateBadgeHost: NSView {
     /// The lights follow the window's keyness: gray sphere, dimmed glyph.
     /// (Their glyphs hide; ours only fade — the owner asked for no hiding.)
     private func followWindow(_ active: Bool) {
-        guard dimmed != active || dot.dimmed != !active else { return }
-        dimmed = active
-        dot.dimmed = !active
+        guard dimmed == active else { return }
+        dimmed = !active
+        dot.needsDisplay = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
-            arrow.animator().alphaValue = active ? 1 : 0.45
+            arrow.animator().alphaValue = active ? 1 : 0.5
         }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let signObserver { NotificationCenter.default.removeObserver(signObserver) }
-        signObserver = nil
+        signObservers.forEach(NotificationCenter.default.removeObserver)
+        signObservers = []
         guard let window else { return }
         followWindow(window.isKeyWindow)
         let center = NotificationCenter.default
-        signObserver = center.addObserver(
+        signObservers.append(center.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
-        ) { [weak self] _ in self?.followWindow(true) }
-        signObserver = center.addObserver(
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.followWindow(true) } })
+        signObservers.append(center.addObserver(
             forName: NSWindow.didResignKeyNotification, object: window, queue: .main
-        ) { [weak self] _ in self?.followWindow(false) }
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.followWindow(false) } })
     }
 }

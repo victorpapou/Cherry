@@ -91,7 +91,7 @@ enum Keycap {
         )
         let path = TaskImages.continuous(top, 5)
         NSColor(white: dark ? (pressed ? 0.22 : 0.27) : (pressed ? 0.92 : 1), alpha: 1).setFill()
-        if lit { NSColor.controlAccentColor.setFill() }
+        if lit { Palette.accent.setFill() }
         path.fill()
         let rim = TaskImages.continuous(top.insetBy(dx: 0.25, dy: 0.25), 4.75)
         NSColor(white: dark ? 1 : 0, alpha: 0.14).setStroke()

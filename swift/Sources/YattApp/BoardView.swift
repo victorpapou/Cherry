@@ -333,6 +333,7 @@ final class BoardView: NSView {
             spaceTabs.show(store.spaces, current: store.currentSpace)
         }
         spaceTabs.show(store.spaces, current: store.currentSpace)
+        SpaceAccent.apply(store.spaces, current: store.currentSpace)
         store.onSpaceChange = { [weak self] in self?.rebuildColumns() }
     }
 
@@ -362,6 +363,7 @@ final class BoardView: NSView {
             if switched { onSpaceSwitch?() }
         }
         spaceTabs.show(store.spaces, current: store.currentSpace)
+        SpaceAccent.apply(store.spaces, current: store.currentSpace)
         refreshTimerBars()
     }
 
@@ -413,7 +415,7 @@ final class BoardView: NSView {
         }
     }
 
-    private func setIcon(_ icon: String, for id: String) {
+    func setIcon(_ icon: String, for id: String) {
         SpaceIcons.set(icon, for: id)
         spaceTabs.showIcon(icon, for: id)
     }

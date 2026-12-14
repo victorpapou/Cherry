@@ -355,7 +355,7 @@ struct MenuPanel: View {
                 .font(.system(size: main ? 15 : 11, weight: .bold))
                 .foregroundStyle(main ? Color.white : Color.primary)
                 .frame(width: main ? 40 : 28, height: main ? 40 : 28)
-                .background(main ? Color.accentColor : Color.primary.opacity(0.08), in: Circle())
+                .background(main ? Color(nsColor: Palette.accent) : Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

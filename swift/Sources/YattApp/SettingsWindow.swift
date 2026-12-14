@@ -320,6 +320,19 @@ final class SettingsModel: ObservableObject {
     @Published var theme = AppTheme.current
     @Published var accent = AccentChoice.current
     @Published var page = Page.general
+    @Published var spaces: [Space] = []
+    var onSpaceName: (String, String) -> Void = { _, _ in }
+    var onSpaceColor: (String, UInt8) -> Void = { _, _ in }
+    var onSpaceIcon: (String, String) -> Void = { _, _ in }
+    var onSpaceAccent: (String, Bool) -> Void = { _, _ in }
+
+    struct Space: Identifiable {
+        let id: String
+        var name: String
+        var color: UInt8
+        var icon: String
+        var accent: Bool
+    }
     var columns: [(id: String, title: String)] = []
     var onTimer: () -> Void = {}
     var onColumn: (String) -> Void = { _ in }
@@ -327,13 +340,14 @@ final class SettingsModel: ObservableObject {
     var onCheckUpdates: () -> Void = {}
 
     enum Page: String, CaseIterable {
-        case general, pomodoro, look
+        case general, pomodoro, look, spaces
 
         var title: String {
             switch self {
             case .general: "Общие"
             case .pomodoro: "Помидор"
             case .look: "Доска"
+            case .spaces: "Спейсы"
             }
         }
 
@@ -342,6 +356,7 @@ final class SettingsModel: ObservableObject {
             case .general: "gearshape.fill"
             case .pomodoro: "timer"
             case .look: "paintbrush.fill"
+            case .spaces: "square.stack.fill"
             }
         }
 
@@ -350,6 +365,7 @@ final class SettingsModel: ObservableObject {
             case .general: .gray
             case .pomodoro: .red
             case .look: .blue
+            case .spaces: .purple
             }
         }
     }
@@ -635,6 +651,34 @@ private struct Row<Control: View>: View {
     }
 }
 
+/// A space's name, set on ⏎ or as the field is left.
+private struct SpaceName: View {
+    let name: String
+    let commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        TextField("Название", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.trailing)
+            .focused($typing)
+            .onSubmit(done)
+            .onChange(of: typing) { _, now in if !now { done() } }
+            .onAppear {
+                text = name
+                // The page does not open with a name picked out.
+                DispatchQueue.main.async { typing = false }
+            }
+            .onDisappear(perform: done)
+    }
+
+    private func done() {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { text = name } else if trimmed != name { commit(trimmed) }
+    }
+}
+
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @State private var hovered: SettingsModel.Page?
@@ -655,6 +699,7 @@ private struct SettingsView: View {
                 case .general: general
                 case .pomodoro: pomodoro
                 case .look: look
+                case .spaces: spaces
                 }
             }
             // Islands grow and give way, never jump.
@@ -698,7 +743,7 @@ private struct SettingsView: View {
             .padding(.top, Self.above)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tint(Color(nsColor: model.accent.color))
+        .tint(Color(nsColor: Palette.spaceAccent ?? model.accent.color))
         .ignoresSafeArea()
     }
 
@@ -905,6 +950,70 @@ private struct SettingsView: View {
             Text("Идёт помидор: остановите его, чтобы настроить")
             .font(.system(size: 11)).foregroundStyle(.secondary)
             .padding(.horizontal, Radian.inset + Radian.labelInset).padding(.top, -8)
+        }
+    }
+
+    private var spaces: some View {
+        ForEach($model.spaces) { $space in
+            let id = space.id
+            Titled(space.name) {
+                Card {
+                    Row("Название") {
+                        SpaceName(name: space.name) { name in
+                            space.name = name
+                            model.onSpaceName(id, name)
+                        }
+                    }
+                    Row("Значок") {
+                        HStack(spacing: 0) {
+                            ForEach(SpaceIcons.all, id: \.self) { sign in
+                                Button {
+                                    space.icon = sign
+                                    model.onSpaceIcon(id, sign)
+                                } label: {
+                                    Image(systemName: sign)
+                                        .font(.system(size: 11))
+                                        .frame(width: 22, height: 24)
+                                        .background(
+                                            Color.primary.opacity(space.icon == sign ? 0.12 : 0),
+                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    Row("Цвет") {
+                        HStack(spacing: 7) {
+                            ForEach(0..<SpacePalette.count, id: \.self) { number in
+                                let color = UInt8(number)
+                                Button {
+                                    space.color = color
+                                    model.onSpaceColor(id, color)
+                                } label: {
+                                    Circle()
+                                        .fill(Color(nsColor: SpacePalette.color(color) ?? .systemGray))
+                                        .frame(width: 14, height: 14)
+                                        .padding(3)
+                                        .overlay(Circle().strokeBorder(
+                                            Color.primary.opacity(space.color == color ? 0.55 : 0), lineWidth: 1.5))
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(SpacePalette.names[number])
+                            }
+                        }
+                    }
+                    Row("Акцент цветом спейса") {
+                        Toggle("Акцент цветом спейса", isOn: Binding(get: { space.accent }, set: {
+                            space.accent = $0
+                            model.onSpaceAccent(id, $0)
+                        }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .tint(Color(nsColor: SpacePalette.color(space.color) ?? .systemGray))
+                    }
+                }
+            }
         }
     }
 

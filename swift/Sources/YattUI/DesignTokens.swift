@@ -56,7 +56,9 @@ public enum Palette {
         )
     }
     /// The one accent of the app: the system's, or the one picked in settings.
-    public static var accent: NSColor { AccentChoice.current.color }
+    public static var accent: NSColor { spaceAccent ?? AccentChoice.current.color }
+    /// The open space's own colour, when it paints the accent.
+    public nonisolated(unsafe) static var spaceAccent: NSColor?
     public static var checkboxOn: NSColor { accent }
     /// Checkmark on a filled checkbox — as in the system checkbox (white).
     public static let checkmark = NSColor.alternateSelectedControlTextColor
