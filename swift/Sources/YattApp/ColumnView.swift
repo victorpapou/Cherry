@@ -2640,9 +2640,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let changed = newRows.filter { had[$0.taskId] != nil && had[$0.taskId] != $0.hasNote && !noteFlying.contains($0.taskId) }
         guard !changed.isEmpty else { return }
         noteFlying.formUnion(changed.map(\.taskId))
-        // Once the rows are in and laid out, the plate has its place.
+        // A plate that goes is let go while it still stands: a turn of the run
+        // loop later, a frame without either of them had already shown.
+        for row in changed where !row.hasNote { sail(row.taskId, arrives: false) }
+        // Once the rows are in and laid out, a new plate has its place.
         DispatchQueue.main.async { [weak self] in
-            for row in changed { self?.sail(row.taskId, arrives: row.hasNote) }
+            for row in changed where row.hasNote { self?.sail(row.taskId, arrives: true) }
             self?.overlay?.needsDisplay = true
         }
     }
