@@ -244,9 +244,10 @@ final class MainWindowFactory {
         }
         let mainItem = NSSplitViewItem(viewController: mainVC)
         mainItem.canCollapse = false
-        // The main area may get narrower than one column (the columns area
-        // scrolls horizontally); the 800 pt window minimum is the real limit.
-        mainItem.minimumThickness = 0
+        // The columns scroll sideways when the board is narrower than them,
+        // but under 380 the bar throws search and «?» out and cuts the
+        // space's name: the pane gives way first.
+        mainItem.minimumThickness = 380
         mainItem.holdingPriority = .defaultLow
         mainItem.titlebarSeparatorStyle = .none
         if #available(macOS 26.0, *) {
