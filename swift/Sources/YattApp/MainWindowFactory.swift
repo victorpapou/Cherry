@@ -653,30 +653,14 @@ final class BareButton: NSButton {
     override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
 }
 
-/// The update badge: the traffic lights' own material — a painted gradient
-/// sphere (not glass, owner 2026-12-14) — with a black up arrow on it.
-/// Under the mouse a soft gray capsule of a tab's height (30 pt) fades in
-/// behind the 14 pt dot; when the window takes key the arrow draws itself
-/// on (`drawOn`).
+/// The update badge: glass, as the toolbar's own — an `NSGlassEffectView`
+/// with an indigo tint (the lights sit on the titlebar's glass backdrop,
+/// and every glass thing in the bar is this view; the lights themselves are
+/// private hand-drawn widgets with no material of their own). Under the
+/// mouse the glass turns interactive and the black up arrow draws itself
+/// on; a soft gray capsule of a tab's height (30 pt) fades in behind.
 private final class UpdateBadgeHost: NSView {
     var action: (() -> Void)?
-
-    /// The lights' sphere: lighter at the top, deeper at the foot, and a
-    /// light rim round it.
-    private final class SphereDot: NSView {
-        override func draw(_ dirtyRect: NSRect) {
-            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
-            let base = NSColor.systemIndigo
-            let top = base.blended(withFraction: 0.28, of: .white)?.withAlphaComponent(0.95) ?? base
-            let middle = base.withAlphaComponent(0.9)
-            let foot = base.blended(withFraction: 0.15, of: .black)?.withAlphaComponent(0.95) ?? base
-            NSGradient(colors: [foot, middle, top])?.draw(in: circle, angle: 90)
-            NSColor.white.withAlphaComponent(0.3).setStroke()
-            let rim = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.9, dy: 0.9))
-            rim.lineWidth = 0.6
-            rim.stroke()
-        }
-    }
 
     /// The soft gray hover fill: labelColor at a whisper of alpha.
     private final class HoverFill: NSView {
@@ -690,15 +674,23 @@ private final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    private let dot = SphereDot(frame: .zero)
+    private let glass = NSGlassEffectView()
+    private let holder = NSView(frame: .zero)
     private let arrow = NSImageView(frame: .zero)
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         plate.alphaValue = 0
         addSubview(plate)
-        addSubview(dot)
-        dot.addSubview(arrow)
+        addSubview(glass)
+        glass.style = .regular
+        glass.cornerRadius = Self.dotSize / 2
+        glass.tintColor = NSColor.systemIndigo
+        if glass.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
+            glass.setValue(true, forKey: "useReducedShadowRadius")
+        }
+        glass.contentView = holder
+        holder.addSubview(arrow)
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
         let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .black)
@@ -724,13 +716,14 @@ private final class UpdateBadgeHost: NSView {
     override func layout() {
         super.layout()
         plate.frame = bounds
-        dot.frame = NSRect(
+        glass.frame = NSRect(
             x: (bounds.width - Self.dotSize) / 2,
             y: (bounds.height - Self.dotSize) / 2,
             width: Self.dotSize,
             height: Self.dotSize
         )
-        arrow.frame = dot.bounds
+        holder.frame = glass.bounds
+        arrow.frame = holder.bounds
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -743,6 +736,8 @@ private final class UpdateBadgeHost: NSView {
             context.duration = 0.15
             plate.animator().alphaValue = 1
         }
+        if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+        arrow.addSymbolEffect(.drawOn.byLayer)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -750,23 +745,6 @@ private final class UpdateBadgeHost: NSView {
             context.duration = 0.25
             plate.animator().alphaValue = 0
         }
-    }
-
-    private var signObserver: NSObjectProtocol?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let signObserver { NotificationCenter.default.removeObserver(signObserver) }
-        signObserver = nil
-        guard let window else { return }
-        // The arrow never hides; when the window takes key it draws itself
-        // on, like a flourish (owner 2026-12-14).
-        signObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
-        ) { [weak self] _ in self?.drawOn() }
-    }
-
-    private func drawOn() {
-        arrow.addSymbolEffect(.drawOn.byLayer)
+        if #available(macOS 27.0, *) { glass.effectIsInteractive = false }
     }
 }
