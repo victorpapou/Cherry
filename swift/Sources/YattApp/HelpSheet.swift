@@ -711,9 +711,11 @@ final class PanelSheet: NSObject {
     private let scrim: Scrim
     private weak var host: NSWindow?
 
-    static func present(_ content: NSView, over parent: NSWindow) {
+    /// `onScrimClick` answers a click outside the plate; `nil` (the space
+    /// sheets) leaves those clicks to nothing.
+    static func present(_ content: NSView, over parent: NSWindow, onScrimClick: (() -> Void)? = nil) {
         guard shown == nil, let frameView = parent.contentView?.superview else { return }
-        shown = PanelSheet(content, over: parent, in: frameView)
+        shown = PanelSheet(content, over: parent, in: frameView, onScrimClick: onScrimClick)
     }
 
     static func close() {
@@ -721,7 +723,13 @@ final class PanelSheet: NSObject {
         shown = nil
     }
 
-    private init(_ content: NSView, over parent: NSWindow, in frameView: NSView) {
+    /// Puts the plate in front of its window again (a second «check for
+    /// updates» while one panel is up).
+    static func bringToFront() {
+        shown?.panel.makeKeyAndOrderFront(nil)
+    }
+
+    private init(_ content: NSView, over parent: NSWindow, in frameView: NSView, onScrimClick: (() -> Void)?) {
         let size = content.fittingSize
         let plate = NSView(frame: NSRect(x: Self.room, y: Self.room, width: size.width, height: size.height))
         content.frame = plate.bounds
@@ -753,6 +761,7 @@ final class PanelSheet: NSObject {
         host = parent
         scrim = Scrim(frame: frameView.bounds)
         super.init()
+        scrim.onClick = onScrimClick
         scrim.autoresizingMask = [.width, .height]
         scrim.alphaValue = 0
         frameView.addSubview(scrim)

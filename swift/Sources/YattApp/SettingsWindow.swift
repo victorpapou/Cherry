@@ -324,6 +324,7 @@ final class SettingsModel: ObservableObject {
     var onTimer: () -> Void = {}
     var onColumn: (String) -> Void = { _ in }
     var onAutoMove: (Bool) -> Void = { _ in }
+    var onCheckUpdates: () -> Void = {}
 
     enum Page: String, CaseIterable {
         case general, pomodoro, look
@@ -837,6 +838,19 @@ private struct SettingsView: View {
                     }
                 }
             }
+            Titled("Приложение") {
+                Card {
+                    Row("Версия") {
+                        Text(AppVersion.display)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Row("Обновления") {
+                        Button("Проверить обновления…") { model.onCheckUpdates() }
+                            .buttonStyle(Plate())
+                    }
+                }
+            }
         }
     }
 
@@ -959,6 +973,7 @@ final class SettingsWindow {
     var onTimerSettings: ((TimerSettings) -> Void)?
     var onWorkingColumn: ((ColumnId) -> Void)?
     var onAutoMoveDone: ((Bool) -> Void)?
+    var onCheckUpdates: (() -> Void)?
 
     let model = SettingsModel()
     let window: NSWindow
@@ -1021,6 +1036,7 @@ final class SettingsWindow {
                 self?.onWorkingColumn?(column)
             }
         }
+        model.onCheckUpdates = { [weak self] in self?.onCheckUpdates?() }
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.

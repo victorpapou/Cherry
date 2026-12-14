@@ -33,8 +33,15 @@ EdDSA-подписи архива, а не на сертификате Apple.
   - `CFBundleShortVersionString` и растущий `CFBundleVersion`;
   - подписывает XPC-сервисы, `Autoupdate`, `Updater.app`, фреймворк и
     приложение (ad-hoc).
-- `AppDelegate` — `SPUStandardUpdaterController(startingUpdater: true)` и пункт
-  меню «Проверить обновления…» (`checkForUpdates:`).
+- `AppDelegate` — `SPUUpdater` с собственным драйвером `UpdateDriver` и пункт
+  меню «Проверить обновления…» (`checkForUpdatesAction:`).
+- Окно обновления — своё (`UpdatePanel.swift`), в форме шита справки: затемнение
+  окна, матовое стекло, иконка по центру с заголовком под ней, капсулы внизу.
+  Системный алерт Sparkle не используется. Те же состояния — проверка, новая версия,
+  скачивание, распаковка, готово к установке, установка, «последняя версия»,
+  ошибка.
+- Настройки → «Общие» → «Приложение»: текущая версия (`0.2.2 (202)`) и кнопка
+  «Проверить обновления…».
 - `scripts/release.sh`, `scripts/make_dmg.sh`,
   `scripts/fetch_sparkle_tools.sh`.
 
@@ -106,9 +113,20 @@ defaults write com.viktor.yatt SUFeedURL "http://localhost:8000/appcast.xml"
 defaults delete com.viktor.yatt SULastCheckTime
 ```
 
-Проверка окна: запустить 0.2.1 и выбрать «Проверить обновления…» (или
-`YATT_CHECK_UPDATES_ON_LAUNCH=1 /Applications/Yatt.app/Contents/MacOS/Yatt`).
-Должно появиться «Yatt 0.2.2 is now available — you have 0.2.1».
+Проверка окна: запустить 0.2.1 и выбрать «Проверить обновления…» (в настройках
+или в меню приложения), либо
+`YATT_CHECK_UPDATES_ON_LAUNCH=1 /Applications/Yatt.app/Contents/MacOS/Yatt`.
+Должна появиться панель «Доступно обновление — Yatt 0.2.2 — у вас 0.2.1» с
+кнопками «Позже» и «Установить».
+
+Тихий путь без кликов (QA-хук): та же проверка плюс
+`YATT_UPDATE_AUTO_INSTALL=1` — драйвер сам отвечает «Установить», как по
+кнопке.
+
+```bash
+YATT_CHECK_UPDATES_ON_LAUNCH=1 YATT_UPDATE_AUTO_INSTALL=1 \
+  /Applications/Yatt.app/Contents/MacOS/Yatt
+```
 
 Тихая установка (тот же установщик, что и по кнопке):
 
@@ -137,8 +155,8 @@ cp /tmp/Yatt-0.2.2.good.zip dist/Yatt-0.2.2.zip
 
 Повторная проверка на 0.2.2 (лента та же): выставить
 `SULastCheckTime` на сейчас, запустить с `YATT_CHECK_UPDATES_ON_LAUNCH=1` —
-должно быть «You're up to date! Yatt 0.2.2 is currently the newest version
-available.»
+должна быть панель «У вас последняя версия — Yatt 0.2.2 — самая новая версия»
+с кнопкой «Понятно».
 
 После тестов убрать локальные override:
 

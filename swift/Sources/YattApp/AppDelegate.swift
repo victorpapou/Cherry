@@ -29,10 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// not re-synced from the settings window afterwards).
     private var durationsPopover: (menu: GlassMenu, picker: DurationPicker)?
     private var settingsWindow: SettingsWindow?
-    /// Sparkle's standard updater. Retained for the app's lifetime; the
-    /// "Проверить обновления…" menu item targets it, and it schedules the
-    /// daily background check from `SUScheduledCheckInterval`.
-    private var updaterController: SPUStandardUpdaterController?
+    /// Sparkle's updater with the app's own panel (`UpdateDriver`), retained
+    /// for the app's lifetime. The "Проверить обновления…" menu item and the
+    /// settings button target the delegate; the daily background check comes
+    /// from `SUScheduledCheckInterval`.
+    private let updateDriver = UpdateDriver()
+    private var updater: SPUUpdater?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSCursor.guardPointer()
@@ -40,12 +42,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // part 3); every color is a semantic system color, no forced look.
         AppTheme.current.apply()
         // Start Sparkle before the menu exists, so the app menu can point its
-        // "Проверить обновления…" item at the controller.
-        updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
-            updaterDelegate: nil,
-            userDriverDelegate: nil
+        // "Проверить обновления…" item at the delegate. The updater speaks
+        // through the app's own plate (UpdatePanel), not Sparkle's alert.
+        updateDriver.hostWindow = { [weak self] in self?.panelHost() }
+        updateDriver.prepareWindow = { [weak self] in self?.showMainWindow() }
+        let updater = SPUUpdater(
+            hostBundle: Bundle.main,
+            applicationBundle: Bundle.main,
+            userDriver: updateDriver,
+            delegate: nil
         )
+        self.updater = updater
+        do {
+            try updater.start()
+        } catch {
+            // A bare executable has no feed or key in Info.plist; the app
+            // bundle always starts.
+            NSLog("Yatt: Sparkle did not start — %@", error.localizedDescription)
+        }
         installMainMenu()
         PicturePreview.shared.install()
 
@@ -247,6 +261,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.onWorkingColumn = { [weak self] column in
             self?.dispatchTimer(.setWorkingColumn(column: column))
         }
+        settingsWindow?.onCheckUpdates = { [weak self] in
+            self?.checkForUpdatesAction(nil)
+        }
 
         engine.start()
 
@@ -258,12 +275,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Dev aid: open Sparkle's standard "check for updates" window without
-        // a menu click (acceptance tests and screen recordings). A manual
-        // check is user-initiated, so Sparkle shows it immediately.
+        // Dev aid: open the app's own update panel without a menu click
+        // (acceptance tests and screen recordings). A manual check is
+        // user-initiated, so the panel shows its result at once.
         if ProcessInfo.processInfo.environment["YATT_CHECK_UPDATES_ON_LAUNCH"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.updaterController?.checkForUpdates(nil)
+                self?.checkForUpdatesAction(nil)
+            }
+        }
+
+        // Dev aid: open the settings window on its own, as the menu does,
+        // for screenshots and tests of a page without a click.
+        if ProcessInfo.processInfo.environment["YATT_SETTINGS_ON_LAUNCH"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.showSettingsAction(nil)
             }
         }
     }
@@ -418,6 +443,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene?.window.makeKeyAndOrderFront(nil)
     }
 
+    // MARK: - Updates
+
+    /// The settings button and the app menu both come here.
+    @objc func checkForUpdatesAction(_ sender: Any?) {
+        guard let updater else {
+            return
+        }
+        // Sparkle refuses a second check while one runs; asking shows the
+        // panel in focus instead (UpdateDriver.showUpdateInFocus).
+        updater.checkForUpdates()
+    }
+
+    /// The window the update plate lies over: the one in use if it is ours,
+    /// otherwise any visible one. `nil` with every window closed.
+    private func panelHost() -> NSWindow? {
+        let own = [settingsWindow?.window, scene?.window].compactMap { $0 }
+        if let key = NSApp.keyWindow, own.contains(where: { $0 === key }) {
+            return key
+        }
+        return own.first { $0.isVisible }
+    }
+
     /// The status menu row click: open the window and focus the task by
     /// TaskId (owner phase 4c).
     /// The task the pane shows (a `TaskRow.id`); `nil` until one is opened.
@@ -490,14 +537,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
-        // Sparkle's standard action. The controller is the target because the
-        // app menu is built in code and has no responder-chain route to it.
+        // Sparkle's check, routed through the delegate: the app menu is built
+        // in code and has no responder-chain route to the updater.
         let updatesItem = NSMenuItem(
             title: "Проверить обновления…",
-            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+            action: #selector(checkForUpdatesAction(_:)),
             keyEquivalent: ""
         )
-        updatesItem.target = updaterController
+        updatesItem.target = self
         appMenu.addItem(updatesItem)
         appMenu.addItem(.separator())
         // Phase 4c: the settings window (the pomodoro tab). The target is
