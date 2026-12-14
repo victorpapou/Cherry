@@ -425,7 +425,7 @@ private struct BlockingSettings: View {
                         Toggle("", isOn: Binding(
                             get: { blocker.rules.enabled },
                             set: { on in change { $0.enabled = on } }
-                        )).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        )).labelsHidden().toggleStyle(.switch).controlSize(.small).switchTrack()
                     }
                 }
             }
@@ -523,6 +523,15 @@ private struct BlockingSettings: View {
 }
 
 extension View {
+    /// The off switch's track. The system's is a vibrant wash, lost under
+    /// the page's soft-edge mask in the dark, so it is laid here, in the
+    /// colour Cust gives it.
+    fileprivate func switchTrack() -> some View {
+        background(Color(nsColor: NSColor(name: nil) {
+            NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.16 : 0)
+        }), in: Capsule())
+    }
+
     /// Every island of the settings: its wash, its clip, its hairline.
     fileprivate func island() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
@@ -765,7 +774,7 @@ private struct SettingsView: View {
 
     private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
         Row(title) {
-            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small).switchTrack()
         }
     }
 
