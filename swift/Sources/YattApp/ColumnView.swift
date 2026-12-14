@@ -3204,7 +3204,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// Set while painting when a selected task has images; drives the timer.
     private var wantsWiggle = false
-    private var wiggleTimer: Timer?
+    private var wiggle: Frames?
 
     func paragraphIsSelected(_ paragraph: Int) -> Bool {
         guard paragraph < paragraphStarts.count else { return false }
@@ -3218,13 +3218,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private func updateWiggleTimer() {
-        if wantsWiggle, wiggleTimer == nil {
-            wiggleTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.overlay?.needsDisplay = true }
-            }
+        if wantsWiggle, wiggle == nil {
+            wiggle = Frames(rate: 60) { [weak self] in self?.overlay?.needsDisplay = true }
         } else if !wantsWiggle {
-            wiggleTimer?.invalidate()
-            wiggleTimer = nil
+            wiggle?.stop()
+            wiggle = nil
         }
     }
 

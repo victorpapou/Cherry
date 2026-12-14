@@ -283,7 +283,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
     private var taskId = ""
     private var timer: Timer?
     private let overlay = PictureOverlay()
-    private var wiggleTimer: Timer?
+    private var wiggle: Frames?
     var onMoveUpPastStart: (() -> Void)?
     var onEscape: (() -> Void)?
 
@@ -360,13 +360,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate {
         let range = selectedRange()
         let shaking = window?.firstResponder === self
             && pictures.contains { NSLocationInRange($0.location, range) }
-        if shaking, wiggleTimer == nil {
-            wiggleTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.overlay.needsDisplay = true }
-            }
+        if shaking, wiggle == nil {
+            wiggle = Frames(rate: 60) { [weak self] in self?.overlay.needsDisplay = true }
         } else if !shaking {
-            wiggleTimer?.invalidate()
-            wiggleTimer = nil
+            wiggle?.stop()
+            wiggle = nil
         }
     }
 

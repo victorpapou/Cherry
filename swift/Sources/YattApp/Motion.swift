@@ -73,35 +73,94 @@ struct InstantLaw: MotionLaw {
 /// they want more frames (v1 `clock.rs Tick`).
 typealias ClockTick = (Double) -> Bool
 
-/// What ticks the frames (v1 `clock.rs DisplayClock`): a timer at 120 Hz in
-/// the common modes — a display link on the host view was tried first in v1
-/// and did not fire on every Mac. It keeps going while the mouse drags or a
-/// menu tracks, and pauses (is torn down) when nothing moves.
+/// Calls back once a screen frame, in step with the screen: a free-running
+/// 120 Hz timer beat against the refresh and what moved by it trembled. It is
+/// the screen's link, not a view's (a view's did not fire on every Mac in v1),
+/// and should it fall silent all the same, a timer takes over.
+@MainActor
+final class Frames: NSObject {
+    private let rate: Float
+    private let step: () -> Void
+    private var link: CADisplayLink?
+    private var timer: Timer?
+    private var fired = false
+
+    init(rate: Float = 120, step: @escaping () -> Void) {
+        self.rate = rate
+        self.step = step
+        super.init()
+        if let link = NSScreen.main?.displayLink(target: self, selector: #selector(linked)) {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: max(rate, 60), preferred: rate)
+            link.add(to: .main, forMode: .common)
+            self.link = link
+            // Watches the link: silent for a quarter second, it is replaced.
+            every(0.25) { $0.watch() }
+        } else {
+            beat()
+        }
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        timer?.invalidate()
+        timer = nil
+    }
+
+    @objc private func linked() {
+        fired = true
+        step()
+    }
+
+    private func watch() {
+        if !fired {
+            stop()
+            beat()
+        }
+        fired = false
+    }
+
+    private func beat() {
+        every(1.0 / Double(rate)) { $0.step() }
+    }
+
+    private func every(_ interval: TimeInterval, _ body: @escaping @MainActor (Frames) -> Void) {
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                body(self)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+}
+
+/// What ticks the motions (v1 `clock.rs DisplayClock`), on the screen's
+/// frames. It keeps going while the mouse drags or a menu tracks, and is torn
+/// down when nothing moves.
 @MainActor
 final class DisplayClock {
     private var ticks: [ClockTick] = []
     private var last: Double = 0
-    private var timer: Timer?
+    private var frames: Frames?
 
     func run(_ tick: @escaping ClockTick) {
         ticks.append(tick)
-        ensureTimer()
+        ensureFrames()
     }
 
-    private func ensureTimer() {
-        if timer != nil { return }
-        let newTimer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.frame()
-                if self.ticks.isEmpty, let running = self.timer {
-                    running.invalidate()
-                    self.timer = nil
-                }
+    private func ensureFrames() {
+        if frames != nil { return }
+        // The link keeps `Frames` alive until stopped, so it is stopped.
+        frames = Frames { [weak self] in
+            guard let self else { return }
+            self.frame()
+            if self.ticks.isEmpty {
+                self.frames?.stop()
+                self.frames = nil
             }
         }
-        RunLoop.main.add(newTimer, forMode: .common)
-        timer = newTimer
     }
 
     private func frame() {

@@ -71,7 +71,7 @@ final class TaskDrag {
     /// The card's left edge, right of its block's: it starts at its level.
     private var shift: CGFloat = 0
     private var origin: (lane: Int, index: Int) = (0, 0)
-    private var trees: Timer?
+    private var trees: Frames?
     private var rowId = ""
     /// Everything carried, top to bottom: one task, or all the picked ones.
     private var carried: [String] = []
@@ -315,15 +315,12 @@ final class TaskDrag {
         root.addSubview(card)
         makeSheets(in: lifted.editor, root: root)
         drawTrees()
-        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.drawTrees()
-                self?.trail()
-                self?.veil()
-            }
+        trees?.stop()
+        trees = Frames { [weak self] in
+            self?.drawTrees()
+            self?.trail()
+            self?.veil()
         }
-        RunLoop.main.add(timer, forMode: .common)
-        trees = timer
         Glide.alpha(chrome, to: 1, law: Motion.faster.eased)
         swap(to: 1)
         return true
@@ -850,7 +847,7 @@ final class TaskDrag {
     /// fade of two layers over the text dipped it and looked like a blink.
     private func tearDown() {
         drawTrees()
-        trees?.invalidate()
+        trees?.stop()
         trees = nil
         let views = [card] + lanes.map(\.stage) + sheets.map(\.view)
         lanes.forEach {

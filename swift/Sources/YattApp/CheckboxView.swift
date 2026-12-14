@@ -152,7 +152,7 @@ final class CheckboxMotion {
     private static var changes: [AnyHashable: Change] = [:]
 
     private let born = CACurrentMediaTime()
-    private var timer: Timer?
+    private var frames: Frames?
     private weak var view: NSView?
 
     func frame(for id: AnyHashable, state: CheckboxState, born typed: Bool, redraw view: NSView) -> Frame {
@@ -191,20 +191,16 @@ final class CheckboxMotion {
 
     private func run(redraw view: NSView) {
         self.view = view
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.step() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        guard frames == nil else { return }
+        frames = Frames { [weak self] in self?.step() }
     }
 
     private func step() {
         view?.needsDisplay = true
         let now = CACurrentMediaTime()
         if view == nil || !Self.changes.values.contains(where: { now - $0.start < Self.length + 0.05 }) {
-            timer?.invalidate()
-            timer = nil
+            frames?.stop()
+            frames = nil
         }
     }
 }
