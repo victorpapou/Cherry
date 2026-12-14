@@ -631,10 +631,17 @@ final class SpaceTabs: NSView {
         for tab in tabs {
             let frame = NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
             spots.append(frame)
-            // The open tab is drawn by the glass; the one it leaves fades back.
+            // The open tab is drawn by the glass; the one it leaves stands at
+            // once: its fade ran slower than the glass departs, and the tab
+            // shone through half lit — a smooth blink, плашка included
+            // (owner 2026-12-15).
             let alpha: CGFloat = tab.id == current ? 0 : 1
             if animated, window != nil {
-                Glide.alpha(tab.face, to: alpha)
+                if tab.id == current {
+                    Glide.alpha(tab.face, to: alpha)
+                } else {
+                    tab.face.alphaValue = alpha
+                }
             } else if !Glide.isMoving(plate) {
                 tab.face.alphaValue = alpha
             }
