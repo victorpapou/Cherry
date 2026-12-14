@@ -78,12 +78,20 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
     static let soundKey = "yatt.phaseSound"
     static var playsSound: Bool { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true }
 
-    /// The v1 texts (`yatt_app::app.rs`), verbatim. The Glass sound plays
+    /// Which of the system's sounds, Glass unless picked.
+    static let soundNameKey = "yatt.phaseSoundName"
+    static var soundName: String { UserDefaults.standard.string(forKey: soundNameKey) ?? "Glass" }
+    static let sounds = [
+        "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse",
+        "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink",
+    ]
+
+    /// The v1 texts (`yatt_app::app.rs`), verbatim. The sound plays
     /// here, whatever the notification permission is (owner fix).
     @MainActor
     func phaseFinished(phase: Phase, next: Phase) {
         pendingStartPhase = next
-        if Self.playsSound { NSSound(named: "Glass")?.play() }
+        if Self.playsSound { NSSound(named: Self.soundName)?.play() }
         let title: String
         let body: String
         let category: String
@@ -115,7 +123,7 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         content.title = title
         content.body = body
         content.categoryIdentifier = category
-        // No notification sound: the app plays Glass itself (owner fix).
+        // No notification sound: the app plays its own (owner fix).
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,

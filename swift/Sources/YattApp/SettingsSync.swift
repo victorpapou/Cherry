@@ -14,6 +14,7 @@ struct SyncedSettings: Codable, Equatable {
     var workSecs, shortBreakSecs, longBreakSecs, longBreakEvery: UInt32
     var autoStartBreaks, autoStartWork: Bool
     var spaceIcons: [String: String]? = nil
+    var phaseSoundName: String? = nil
 }
 
 /// Which way to carry a change: the file's, if it moved since the last look,
@@ -116,7 +117,8 @@ final class SettingsSync {
             workSecs: timer.workSecs, shortBreakSecs: timer.shortBreakSecs,
             longBreakSecs: timer.longBreakSecs, longBreakEvery: timer.longBreakEvery,
             autoStartBreaks: timer.autoStartBreaks, autoStartWork: timer.autoStartWork,
-            spaceIcons: SpaceIcons.chosen.isEmpty ? nil : SpaceIcons.chosen
+            spaceIcons: SpaceIcons.chosen.isEmpty ? nil : SpaceIcons.chosen,
+            phaseSoundName: PomodoroNotifications.soundName
         )
     }
 
@@ -146,6 +148,7 @@ final class SettingsSync {
         defaults.set(new.accent, forKey: AccentChoice.key)
         defaults.set(new.treeStyle, forKey: TreeStyle.key)
         defaults.set(new.phaseSound, forKey: PomodoroNotifications.soundKey)
+        if let name = new.phaseSoundName { defaults.set(name, forKey: PomodoroNotifications.soundNameKey) }
         if let icons = new.spaceIcons { defaults.set(icons, forKey: SpaceIcons.key) }
         AppTheme.current.apply()
         NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)

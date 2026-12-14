@@ -316,6 +316,7 @@ final class SettingsModel: ObservableObject {
     @Published var locked = false
     @Published var autoMoveDone = true
     @Published var sound = PomodoroNotifications.playsSound
+    @Published var soundName = PomodoroNotifications.soundName
     @Published var theme = AppTheme.current
     @Published var accent = AccentChoice.current
     @Published var page = Page.general
@@ -764,7 +765,7 @@ private struct SettingsView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .opacity(model.locked && model.page == .pomodoro && title != "Рабочая колонка" ? 0.4 : 1)
+            .opacity(model.locked && model.page == .pomodoro && !["Рабочая колонка", "Мелодия"].contains(title) || title == "Мелодия" && !model.sound ? 0.4 : 1)
         }
     }
 
@@ -866,14 +867,26 @@ private struct SettingsView: View {
                 Card {
                     toggle("Перерыв стартует сам", bound(\.autoBreak))
                     toggle("Работа стартует сама", bound(\.autoWork))
-                    toggle("Звук в конце фазы", Binding(get: { model.sound }, set: {
-                                model.sound = $0
-                                UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundKey)
-                            }))
                 }
             }
         }
         .disabled(model.locked)
+        // Not the timer's own: may be changed while it runs.
+        Titled("Звук") {
+            Card {
+                toggle("Звук в конце фазы", Binding(get: { model.sound }, set: {
+                    model.sound = $0
+                    UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundKey)
+                }))
+                menu("Мелодия", Binding(get: { model.soundName }, set: {
+                    model.soundName = $0
+                    UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundNameKey)
+                    // Heard as it is picked.
+                    NSSound(named: $0)?.play()
+                }), PomodoroNotifications.sounds) { $0 }
+                .disabled(!model.sound)
+            }
+        }
         Titled("Учёт времени") {
             Card {
                 menu(
@@ -1025,6 +1038,7 @@ final class SettingsWindow {
         model.autoWork = settings.autoStartWork
         model.autoMoveDone = autoMoveDone
         model.sound = PomodoroNotifications.playsSound
+        model.soundName = PomodoroNotifications.soundName
         model.columns = ColumnId.all.map { ($0.value, $0.presentation.title) }
         model.column = workingColumn.value
         // A cycle under way is not to be set up.
