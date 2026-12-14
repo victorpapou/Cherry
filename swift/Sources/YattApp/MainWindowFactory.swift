@@ -672,31 +672,10 @@ private final class UpdateBadgeHost: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
-    /// The lights' specular: a light cap on the upper half and a thin rim.
-    /// The glass loses it in an inactive window, the lights do not, so it
-    /// is painted on and stays (owner 2026-12-14).
-    private final class Highlight: NSView {
-        override func draw(_ dirtyRect: NSRect) {
-            NSBezierPath(ovalIn: bounds).addClip()
-            let cap = NSRect(x: 0, y: bounds.midY - 1, width: bounds.width, height: bounds.midY + 1)
-            NSGradient(colors: [
-                NSColor.white.withAlphaComponent(0.04),
-                NSColor.white.withAlphaComponent(0.30),
-            ])?.draw(in: cap, angle: 90)
-            NSColor.white.withAlphaComponent(0.20).setStroke()
-            let rim = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.6, dy: 0.6))
-            rim.lineWidth = 0.6
-            rim.stroke()
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
-
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
     private let glass = NSGlassEffectView()
     private let holder = NSView(frame: .zero)
-    private let highlight = Highlight(frame: .zero)
     private let arrow = NSImageView(frame: .zero)
 
     init() {
@@ -711,7 +690,6 @@ private final class UpdateBadgeHost: NSView {
             glass.setValue(true, forKey: "useReducedShadowRadius")
         }
         glass.contentView = holder
-        holder.addSubview(highlight)
         holder.addSubview(arrow)
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
@@ -745,7 +723,6 @@ private final class UpdateBadgeHost: NSView {
             height: Self.dotSize
         )
         holder.frame = glass.bounds
-        highlight.frame = holder.bounds
         arrow.frame = holder.bounds
     }
 
