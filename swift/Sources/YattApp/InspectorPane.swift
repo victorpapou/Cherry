@@ -46,7 +46,7 @@ final class InspectorViewController: NSViewController {
         view = root
         // From the window's own edge down to the end of the bar, and still.
         content.fadeTop = 52
-        content.topTrim = 0
+        content.bleeds = true
 
         content.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(content)
@@ -54,8 +54,9 @@ final class InspectorViewController: NSViewController {
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            // The page runs under the toolbar to the window's edge.
-            content.topAnchor.constraint(equalTo: root.topAnchor),
+            // The page itself stops at the toolbar; what scrolls past shows
+            // through above it (`bleeds`).
+            content.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
     }

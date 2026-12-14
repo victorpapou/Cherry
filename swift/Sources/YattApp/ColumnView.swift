@@ -400,7 +400,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let iconSize = Layout.columnIconBox
         iconSlot.frame = CGRect(
             x: Layout.columnHeaderPadX,
-            y: (Layout.columnHeaderHeight - 16) / 2,
+            y: (Layout.columnHeaderHeight - iconSize) / 2,
             width: iconSize,
             height: iconSize
         )

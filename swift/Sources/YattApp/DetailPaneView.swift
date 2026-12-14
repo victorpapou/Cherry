@@ -45,6 +45,8 @@ final class DetailPaneView: NSView {
     var iconMiddle: CGFloat?
     /// The top of a note window: the page melts away under the lights.
     var fadeTop: CGFloat = 0
+    /// The fade stands above the page's own top, `fadeTop` high and still.
+    var bleeds = false
     private let topFade = CAGradientLayer()
 
     private var watching = false
@@ -54,14 +56,27 @@ final class DetailPaneView: NSView {
     private func fadeHead() {
         guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
         scrollView.wantsLayer = true
+        if bleeds {
+            // The page shows above the scroll view, up to the window's edge,
+            // while the scroll view itself stays clear of the bar: run under
+            // it, the system lays a plate and a line there.
+            scrollView.clipsToBounds = false
+            scrollView.contentView.clipsToBounds = false
+            scrollView.layer?.masksToBounds = false
+            scrollView.contentView.layer?.masksToBounds = false
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        topFade.frame = scrollView.bounds
+        let above = bleeds ? fadeTop : 0
+        var frame = scrollView.bounds
+        frame.size.height += above
+        if scrollView.isFlipped { frame.origin.y -= above }
+        topFade.frame = frame
         // At rest nothing that stands on the page is touched; the fade
         // grows to its full depth as the page goes up under the lights.
         let inset = scrollView.contentInsets.top
         let scrolled = max(0, scrollView.contentView.bounds.minY + inset)
-        let solid = min(fadeTop, inset + scrolled)
+        let solid = bleeds ? fadeTop : min(fadeTop, inset + scrolled)
         if !watching {
             watching = true
             scrollView.contentView.postsBoundsChangedNotifications = true
@@ -75,7 +90,7 @@ final class DetailPaneView: NSView {
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
         // Eased all the way: no edge where it starts or ends (owner
         // 2026-12-14: «плавно размажь»).
-        let height = scrollView.bounds.height
+        let height = frame.height
         let steps = (0...8).map { CGFloat($0) / 8 }
         topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
             + [NSColor.black.cgColor]
