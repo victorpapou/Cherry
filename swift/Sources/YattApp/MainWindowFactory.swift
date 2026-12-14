@@ -653,14 +653,42 @@ final class BareButton: NSButton {
     override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
 }
 
-/// The update badge: glass, as the toolbar's own — an `NSGlassEffectView`
-/// with an indigo tint (the lights sit on the titlebar's glass backdrop,
-/// and every glass thing in the bar is this view; the lights themselves are
-/// private hand-drawn widgets with no material of their own). Under the
-/// mouse the glass turns interactive and the black up arrow draws itself
-/// on; a soft gray capsule of a tab's height (30 pt) fades in behind.
+/// The update badge: a replica of the traffic lights' own behaviour. The
+/// lights are private hand-drawn widgets with no material of their own, so
+/// «1 in 1» means drawing the same thing they draw: a glossy sphere —
+/// indigo while the window is key, the lights' gray when it is not — with
+/// the black up arrow on it. Under the mouse a soft gray capsule of a
+/// tab's height (30 pt) fades in behind and the arrow draws itself on.
 private final class UpdateBadgeHost: NSView {
     var action: (() -> Void)?
+
+    /// The lights' sphere: a vertical gradient with a light rim, the same
+    /// at every state — only the colour changes with the window's keyness.
+    private final class SphereDot: NSView {
+        var dimmed = false {
+            didSet {
+                guard dimmed != oldValue else { return }
+                needsDisplay = true
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
+            // The lights' inactive gray: a deep flat gray with the same
+            // gloss as the coloured state.
+            let base = dimmed ? NSColor(white: 0.36, alpha: 1) : NSColor.systemIndigo
+            let top = base.blended(withFraction: dimmed ? 0.14 : 0.28, of: .white)?
+                .withAlphaComponent(0.95) ?? base
+            let middle = base.withAlphaComponent(0.9)
+            let foot = base.blended(withFraction: dimmed ? 0.06 : 0.15, of: .black)?
+                .withAlphaComponent(0.95) ?? base
+            NSGradient(colors: [foot, middle, top])?.draw(in: circle, angle: 90)
+            NSColor.white.withAlphaComponent(dimmed ? 0.14 : 0.3).setStroke()
+            let rim = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.9, dy: 0.9))
+            rim.lineWidth = 0.6
+            rim.stroke()
+        }
+    }
 
     /// The soft gray hover fill: labelColor at a whisper of alpha.
     private final class HoverFill: NSView {
@@ -674,23 +702,17 @@ private final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    private let glass = NSGlassEffectView()
-    private let holder = NSView(frame: .zero)
+    private let dot = SphereDot(frame: .zero)
     private let arrow = NSImageView(frame: .zero)
+    private var signObserver: NSObjectProtocol?
+    private var dimmed = false
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         plate.alphaValue = 0
         addSubview(plate)
-        addSubview(glass)
-        glass.style = .regular
-        glass.cornerRadius = Self.dotSize / 2
-        glass.tintColor = NSColor.systemIndigo
-        if glass.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
-            glass.setValue(true, forKey: "useReducedShadowRadius")
-        }
-        glass.contentView = holder
-        holder.addSubview(arrow)
+        addSubview(dot)
+        dot.addSubview(arrow)
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
         let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .black)
@@ -716,14 +738,13 @@ private final class UpdateBadgeHost: NSView {
     override func layout() {
         super.layout()
         plate.frame = bounds
-        glass.frame = NSRect(
+        dot.frame = NSRect(
             x: (bounds.width - Self.dotSize) / 2,
             y: (bounds.height - Self.dotSize) / 2,
             width: Self.dotSize,
             height: Self.dotSize
         )
-        holder.frame = glass.bounds
-        arrow.frame = holder.bounds
+        arrow.frame = dot.bounds
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -736,7 +757,6 @@ private final class UpdateBadgeHost: NSView {
             context.duration = 0.15
             plate.animator().alphaValue = 1
         }
-        if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
         arrow.addSymbolEffect(.drawOn.byLayer)
     }
 
@@ -745,6 +765,32 @@ private final class UpdateBadgeHost: NSView {
             context.duration = 0.25
             plate.animator().alphaValue = 0
         }
-        if #available(macOS 27.0, *) { glass.effectIsInteractive = false }
+    }
+
+    /// The lights follow the window's keyness: gray sphere, dimmed glyph.
+    /// (Their glyphs hide; ours only fade — the owner asked for no hiding.)
+    private func followWindow(_ active: Bool) {
+        guard dimmed != active || dot.dimmed != !active else { return }
+        dimmed = active
+        dot.dimmed = !active
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            arrow.animator().alphaValue = active ? 1 : 0.45
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let signObserver { NotificationCenter.default.removeObserver(signObserver) }
+        signObserver = nil
+        guard let window else { return }
+        followWindow(window.isKeyWindow)
+        let center = NotificationCenter.default
+        signObserver = center.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in self?.followWindow(true) }
+        signObserver = center.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in self?.followWindow(false) }
     }
 }
