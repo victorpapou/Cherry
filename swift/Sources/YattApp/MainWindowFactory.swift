@@ -369,14 +369,15 @@ final class MainWindowFactory {
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
-            // As in the sketch (owner 2026-12-14): the badge's centre 32 pt
-            // right of the green light's.
+            // The badge's centre 36 pt right of the green light's: the
+            // owner asked for wider margins both sides (2026-12-15; was
+            // 32 as in the sketch).
             let zoom = window.standardWindowButton(.zoomButton)
             titlebar.layoutSubtreeIfNeeded()
             titlebar.addSubview(updateBadge, positioned: .above, relativeTo: nil)
             updateBadge.translatesAutoresizingMaskIntoConstraints = false
             let centre = updateBadge.centerXAnchor.constraint(
-                equalTo: zoom?.centerXAnchor ?? titlebar.leadingAnchor, constant: zoom == nil ? 104 : 32)
+                equalTo: zoom?.centerXAnchor ?? titlebar.leadingAnchor, constant: zoom == nil ? 108 : 36)
             // The row of tabs stands by the lights, and gives way to the badge
             // when there is one: its disc, then the lights' own gap.
             let alone = 92 - TabScroller.spill
@@ -393,7 +394,7 @@ final class MainWindowFactory {
             updateBadge.onShown = { [weak titlebar, weak updateBadge] shown, animated in
                 guard let titlebar, let updateBadge else { return }
                 titlebar.layoutSubtreeIfNeeded()
-                let beside = updateBadge.frame.midX + 21.5 - TabScroller.spill
+                let beside = updateBadge.frame.midX + 25.5 - TabScroller.spill
                 let target = shown ? beside : alone
                 guard animated else { return tabs.constant = target }
                 Glide.value(tabs, "leading", from: tabs.constant, to: target,
@@ -665,8 +666,8 @@ final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    private let halo = NSImageView(image: UpdateBadgeHost.haloImage)
-    private let core = NSImageView(image: UpdateBadgeHost.coreImage)
+    private let halo = NSImageView()
+    private let core = NSImageView()
     private let ring = CAShapeLayer()
     /// Told when the badge comes or goes, and whether to travel there.
     var onShown: ((Bool, Bool) -> Void)?
@@ -717,35 +718,42 @@ final class UpdateBadgeHost: NSView {
 
     /// «Frame 3», sharp; the canvas is roomy enough for its blur.
     static let haloSize = CGSize(width: 24, height: 20)
-    static let sharpHalo: NSImage = canvas(44) { _ in
-        let halo = CGRect(
-            x: 22 - haloSize.width / 2, y: 22 - haloSize.height / 2,
-            width: haloSize.width, height: haloSize.height
-        )
-        NSColor.systemBlue.setFill()
-        NSBezierPath.smooth(halo, radius: halo.height / 2).fill()
-    }
 
-    /// «Frame 2», sharp: systemTeal at the top edge running into systemCyan
-    /// a third of the way down, Cyan the rest of the way, at 0.8 as the
-    /// layer is.
-    static let sharpCore: NSImage = canvas(30) { _ in
-        let core = CGRect(x: 5, y: 7, width: 20, height: 16)
-        NSBezierPath.smooth(core, radius: core.height / 2).addClip()
-        NSGradient(colors: [
-            NSColor.systemTeal.withAlphaComponent(0.8),
-            NSColor.systemCyan.withAlphaComponent(0.8),
-        ])!.draw(
-            from: NSPoint(x: core.midX, y: core.maxY),
-            to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
-            options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
-        )
-    }
+    /// Every plate is drawn in its own theme — the system colours differ
+    /// between them — then blurred. On the light theme the halo stands
+    /// back at half opacity (owner 2026-12-15). Built once per kind.
+    private static var plates: [String: NSImage] = [:]
 
-    static let haloImage = blurred(sharpHalo, radius: 3)
-    static let coreImage = blurred(sharpCore, radius: 1.5)
-    static let greyHalo = greyed(haloImage)
-    static let greyCore = greyed(coreImage)
+    private static func plate(halo: Bool, dark: Bool, dimmed: Bool) -> NSImage {
+        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light") \(dimmed ? "grey" : "full")"
+        if let made = plates[key] { return made }
+        var sharp: NSImage!
+        NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
+            sharp = halo ? canvas(44) { _ in
+                let rect = CGRect(
+                    x: 22 - haloSize.width / 2, y: 22 - haloSize.height / 2,
+                    width: haloSize.width, height: haloSize.height
+                )
+                (dark ? NSColor.systemBlue : NSColor.systemBlue.withAlphaComponent(0.5)).setFill()
+                NSBezierPath.smooth(rect, radius: rect.height / 2).fill()
+            } : canvas(30) { _ in
+                let core = CGRect(x: 5, y: 7, width: 20, height: 16)
+                NSBezierPath.smooth(core, radius: core.height / 2).addClip()
+                NSGradient(colors: [
+                    NSColor.systemTeal.withAlphaComponent(0.8),
+                    NSColor.systemCyan.withAlphaComponent(0.8),
+                ])!.draw(
+                    from: NSPoint(x: core.midX, y: core.maxY),
+                    to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
+                    options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
+                )
+            }
+        }
+        let soft = blurred(sharp, radius: halo ? 3 : 1.5)
+        let made = dimmed ? greyed(soft) : soft
+        plates[key] = made
+        return made
+    }
 
     /// The glyph, `arrow.up` at 9 heavy, white, with the system-blue shadow
     /// Sketch puts under it: down 2, blur 6, baked into the canvas so
@@ -913,9 +921,15 @@ final class UpdateBadgeHost: NSView {
     func followWindow(_ active: Bool) {
         guard dimmed == active else { return }
         dimmed = !active
-        halo.image = active ? Self.haloImage : Self.greyHalo
-        core.image = active ? Self.coreImage : Self.greyCore
+        refreshPlates()
         arrow.alphaValue = UpdateStatus.busy ? 0 : (active ? 1 : 0.6)
+    }
+
+    /// Puts the plates up for the theme and the window's attention.
+    func refreshPlates() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        halo.image = Self.plate(halo: true, dark: dark, dimmed: dimmed)
+        core.image = Self.plate(halo: false, dark: dark, dimmed: dimmed)
     }
 
     override func viewDidMoveToWindow() {
@@ -924,6 +938,7 @@ final class UpdateBadgeHost: NSView {
         signObservers = []
         guard let window else { return }
         followWindow(window.isKeyWindow)
+        refreshPlates()
         let center = NotificationCenter.default
         signObservers.append(center.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
@@ -931,5 +946,10 @@ final class UpdateBadgeHost: NSView {
         signObservers.append(center.addObserver(
             forName: NSWindow.didResignKeyNotification, object: window, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.followWindow(false) } })
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshPlates()
     }
 }
