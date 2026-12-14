@@ -1270,10 +1270,11 @@ private final class BadgeView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Room for the sign to shrink and grow, about the face's middle.
+    /// Room for the sign to shrink and grow, about the face's middle; the
+    /// sign sits half a point high — padding bottom 0.5 (owner 2026-12-15).
     override func layout() {
         super.layout()
-        subviews.first?.frame = bounds.insetBy(dx: -4, dy: -4)
+        subviews.first?.frame = bounds.insetBy(dx: -4, dy: -4).offsetBy(dx: 0, dy: 0.5)
     }
 
     private func showGlyph() {
