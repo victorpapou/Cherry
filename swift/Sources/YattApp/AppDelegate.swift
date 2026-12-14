@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 import YattFFIBindings
 import YattUI
 
@@ -28,12 +29,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// not re-synced from the settings window afterwards).
     private var durationsPopover: (menu: GlassMenu, picker: DurationPicker)?
     private var settingsWindow: SettingsWindow?
+    /// Sparkle's standard updater. Retained for the app's lifetime; the
+    /// "Проверить обновления…" menu item targets it, and it schedules the
+    /// daily background check from `SUScheduledCheckInterval`.
+    private var updaterController: SPUStandardUpdaterController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSCursor.guardPointer()
         // Light and dark themes follow the system (owner decision 2026-12-11,
         // part 3); every color is a semantic system color, no forced look.
         AppTheme.current.apply()
+        // Start Sparkle before the menu exists, so the app menu can point its
+        // "Проверить обновления…" item at the controller.
+        updaterController = SPUStandardUpdaterController(
+            startingUpdater: true,
+            updaterDelegate: nil,
+            userDriverDelegate: nil
+        )
         installMainMenu()
         PicturePreview.shared.install()
 
@@ -243,6 +255,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["YATT_PICKER"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.showDurationsPopover()
+            }
+        }
+
+        // Dev aid: open Sparkle's standard "check for updates" window without
+        // a menu click (acceptance tests and screen recordings). A manual
+        // check is user-initiated, so Sparkle shows it immediately.
+        if ProcessInfo.processInfo.environment["YATT_CHECK_UPDATES_ON_LAUNCH"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.updaterController?.checkForUpdates(nil)
             }
         }
     }
@@ -469,6 +490,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
+        // Sparkle's standard action. The controller is the target because the
+        // app menu is built in code and has no responder-chain route to it.
+        let updatesItem = NSMenuItem(
+            title: "Проверить обновления…",
+            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+            keyEquivalent: ""
+        )
+        updatesItem.target = updaterController
+        appMenu.addItem(updatesItem)
         appMenu.addItem(.separator())
         // Phase 4c: the settings window (the pomodoro tab). The target is
         // the delegate — the app menu item has no responder-chain route.

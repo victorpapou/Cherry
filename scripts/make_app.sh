@@ -1,21 +1,40 @@
 #!/bin/sh
 # Packs the release-built Yatt executable into a real .app bundle.
 #
-#   scripts/make_app.sh             # build dist/Yatt.app
+#   scripts/make_app.sh             # build dist/Yatt.app (0.2.1 by default)
 #   scripts/make_app.sh --install   # and put it in /Applications, relaunched
 #
+# Versioning (used by `scripts/release.sh`):
+#   YATT_VERSION=0.2.2 YATT_BUILD=20202 scripts/make_app.sh
+# `YATT_BUILD` defaults to the semver as a monotonic integer: 0.2.2 -> 20202.
+# Sparkle compares CFBundleVersion as a version, so every release must raise it.
+#
 # Result: dist/Yatt.app (arm64, release, ad-hoc signed). The bundle is
-# required for UNUserNotificationCenter (menu-bar notifications, phase 4c)
-# and for a stable bundle id.
+# required for UNUserNotificationCenter (menu-bar notifications, phase 4c),
+# for a stable bundle id, and for Sparkle auto-updates.
 set -e
 cd "$(dirname "$0")/.."
 
 APP_NAME="Yatt"
 BUNDLE_ID="com.viktor.yatt"
-VERSION="0.2.1"
+VERSION="${YATT_VERSION:-0.2.1}"
+BUILD="${YATT_BUILD:-$(echo "$VERSION" | awk -F. '{ printf "%d", ($1 + 0) * 10000 + ($2 + 0) * 100 + ($3 + 0) }')}"
 APP="dist/${APP_NAME}.app"
 
-echo "==> swift build -c release"
+# Sparkle (https://sparkle-project.org). The EdDSA public key is safe to
+# commit; the private key lives in the developer's login Keychain and is used
+# only by `generate_appcast` / `sign_update` from `scripts/release.sh`.
+SPARKLE_PUBLIC_KEY="8JWXpTfocFcQXdZdkd2Bjzsc8LPc8+VMfdSXmlW1WDI="
+SPARKLE_FEED_URL="https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml"
+SPARKLE_FRAMEWORK="swift/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
+
+if [ ! -d "$SPARKLE_FRAMEWORK" ]; then
+  echo "==> resolving Sparkle"
+  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+    swift package --package-path swift resolve
+fi
+
+echo "==> swift build -c release (${VERSION}, build ${BUILD})"
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   swift build --package-path swift -c release \
   -Xlinker -dead_strip
@@ -24,7 +43,7 @@ BIN="swift/.build/release/${APP_NAME}"
 
 echo "==> assembling ${APP}"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -48,7 +67,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>CFBundleShortVersionString</key>
 	<string>${VERSION}</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>${BUILD}</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSPrincipalClass</key>
@@ -57,22 +76,46 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<true/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<key>SUFeedURL</key>
+	<string>${SPARKLE_FEED_URL}</string>
+	<key>SUPublicEDKey</key>
+	<string>${SPARKLE_PUBLIC_KEY}</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>
 PLIST
 
 cp assets/Yatt.icns assets/Assets.car "$APP/Contents/Resources/"
 
+# Preserve the framework's symlinks: a followed symlink breaks its signature.
+ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"
+
 echo "==> stripping local symbols"
 cp "$BIN" "$APP/Contents/MacOS/${APP_NAME}"
 strip -x "$APP/Contents/MacOS/${APP_NAME}"
 
-# A steady certificate keeps macOS remembering the permissions given to the
-# app; without it the signature is ad-hoc and new on every build.
-IDENTITY="${YATT_SIGN_IDENTITY:-No Ink Inc.}"
-security find-certificate -c "$IDENTITY" >/dev/null 2>&1 || IDENTITY="-"
+# Ad-hoc signing (there is no Developer ID certificate). Sparkle 2 accepts an
+# ad-hoc-signed update as long as the archive's EdDSA signature matches the
+# old app's SUPublicEDKey; see Sparkle's SUUpdateValidator.
+IDENTITY="${YATT_SIGN_IDENTITY:--}"
 echo "==> signing ($IDENTITY)"
-codesign --force --sign "$IDENTITY" "$APP"
+# Inside-out: the XPC services and helpers first, then the framework and app.
+# `--deep` on the app repeats this for safety, but signing nested code first
+# keeps the framework's own seal valid.
+SPARKLE_B="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+if [ -d "$SPARKLE_B" ]; then
+  for xpc in "$SPARKLE_B/XPCServices/"*.xpc; do
+    [ -e "$xpc" ] && codesign --force --sign "$IDENTITY" "$xpc"
+  done
+  [ -e "$SPARKLE_B/Autoupdate" ] && codesign --force --sign "$IDENTITY" "$SPARKLE_B/Autoupdate"
+  [ -e "$SPARKLE_B/Updater.app" ] && codesign --force --deep --sign "$IDENTITY" "$SPARKLE_B/Updater.app"
+  codesign --force --sign "$IDENTITY" "$APP/Contents/Frameworks/Sparkle.framework"
+fi
+codesign --force --deep --sign "$IDENTITY" "$APP"
+codesign --verify --deep --strict "$APP"
 
 echo "==> sizes"
 du -sh "$APP" | awk '{print "app:  " $1}'

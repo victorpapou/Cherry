@@ -10,6 +10,12 @@ let package = Package(
     products: [
         .executable(name: "Yatt", targets: ["YattApp"]),
     ],
+    dependencies: [
+        // Auto-updates: the appcast lives on GitHub Releases. Sparkle's
+        // private EdDSA key stays in the developer's Keychain; only the
+        // public key ships in Info.plist.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
+    ],
     targets: [
         // Rust core via UniFFI: static library + generated C header.
         .binaryTarget(
@@ -44,7 +50,11 @@ let package = Package(
         ),
         .executableTarget(
             name: "YattApp",
-            dependencies: ["YattUI", "YattFFIBindings"],
+            dependencies: [
+                "YattUI",
+                "YattFFIBindings",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
             // Frameworks the Rust static library needs (gpui-pre-macos
             // `#[link]` attributes do not travel inside the .a).
             linkerSettings: [
@@ -54,6 +64,12 @@ let package = Package(
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("CoreVideo"),
                 .linkedFramework("UserNotifications"),
+                // `make_app.sh` copies Sparkle.framework into the bundle's
+                // Contents/Frameworks, so the executable must look there.
+                .unsafeFlags([
+                    "-Xlinker", "-rpath",
+                    "-Xlinker", "@executable_path/../Frameworks",
+                ]),
             ]
         ),
     ]

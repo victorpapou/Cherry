@@ -10,6 +10,21 @@
 `dist/yatt-import-v1`, инструкция — README крейта. В настоящую папку ещё не
 запускалась.
 
+Обновлено: 2026-12-14 — автообновление Sparkle 2 (GitHub Releases, без
+Developer ID): `Sparkle.framework` в `Contents/Frameworks` и rpath
+`@executable_path/../Frameworks`; в Info.plist — `SUFeedURL`
+(`releases/latest/download/appcast.xml`), `SUPublicEDKey`, ежедневная
+автопроверка; в `AppDelegate` — `SPUStandardUpdaterController` и пункт
+«Проверить обновления…». Сборка `make_app.sh` версионируется
+(`YATT_VERSION`/`YATT_BUILD`) и подписывает вложенный Sparkle ad-hoc;
+`release.sh` собирает zip/dmg/appcast и публикует релиз,
+`make_dmg.sh` — первый установочный образ, `fetch_sparkle_tools.sh` —
+инструменты Sparkle. Инструкция — `docs/RELEASING.md`. QA-хук
+`YATT_CHECK_UPDATES_ON_LAUNCH` открывает окно проверки без клика. Локально
+пройдено 0.2.1 → 0.2.2: окно обновления, тихая установка при выходе,
+отказ по испорченной EdDSA-подписи, «You're up to date» на 0.2.2, данные на
+месте.
+
 Обновлено: 2026-12-13 — Quick Look картинок как в Finder (`PicturePreview`):
 клик или Пробел (наведённая картинка в колонке/заметке, выделенная в
 заметке), зум из картинки и обратно, панель
