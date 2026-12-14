@@ -29,6 +29,18 @@ final class SwipeScrollView: NSScrollView {
     required init?(coder: NSCoder) { fatalError() }
 
     private var over: CGFloat = 0
+    private var swiped = false
+
+    /// The sideways scroll, done by hand. The scroll view's own keeps what it
+    /// was given and could not use, and spends it on a later click: the page
+    /// travelled by itself (owner 2026-12-14). It is never handed an event.
+    private func pan(_ event: NSEvent) {
+        let line: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+        let dx = event.scrollingDeltaX * line
+        guard dx != 0, abs(dx) > abs(event.scrollingDeltaY * line) else { return }
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX - dx, y: contentView.bounds.minY))
+        reflectScrolledClipView(contentView)
+    }
     private var armed = false
     private var sign = SwipeSign()
     private var watch: [Any] = []
@@ -94,22 +106,27 @@ final class SwipeScrollView: NSScrollView {
     override func scrollWheel(with event: NSEvent) {
         ScrollTrace.note("wheel phase=\(event.phase.rawValue) glide=\(event.momentumPhase.rawValue) "
             + "dx=\(event.scrollingDeltaX) over=\(over) \(ScrollTrace.board(self))")
-        guard Self.enabled else { return super.scrollWheel(with: event) }
+        guard Self.enabled else { return pan(event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
-        if event.phase.contains(.began) { over = 0 }
-        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
-            letGo(cancelled: event.phase.contains(.cancelled))
-            return super.scrollWheel(with: event)
+        if event.phase.contains(.began) {
+            over = 0
+            swiped = false
         }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            return letGo(cancelled: event.phase.contains(.cancelled))
+        }
+        // The glide of a pull is spent: it must not carry the next space off.
+        if swiped, !event.momentumPhase.isEmpty { return }
         let dx = event.scrollingDeltaX
         guard event.phase.contains(.changed), event.hasPreciseScrollingDeltas,
               over != 0 || abs(dx) > abs(event.scrollingDeltaY) * 1.5
-        else { return super.scrollWheel(with: event) }
+        else { return pan(event) }
         let x = contentView.bounds.minX
         let end = max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width)
         // Positive: fingers to the right, towards what stands before.
         let pulling = over != 0 || (dx > 0 && x <= 0.5) || (dx < 0 && x >= end - 0.5)
-        guard pulling else { return super.scrollWheel(with: event) }
+        guard pulling else { return pan(event) }
+        swiped = true
         let next = over + dx
         // Pulled back past the start: the scroll is its own again.
         over = over != 0 && next * over <= 0 ? 0 : next
@@ -189,30 +206,10 @@ final class SwipeScrollView: NSScrollView {
     }
 }
 
-/// Never past either side. The scroll view's rubber band moved the board
-/// under the pull: every such move dropped the pull's shift for a frame (the
-/// board shook), and what was left of the stretch was let out at the next
-/// click, the page travelling on its own (owner 2026-12-14).
+/// Never past either side.
 final class PinnedClipView: NSClipView {
-    /// The board goes sideways for the fingers, the keys and a drag, never
-    /// for a click: what a swipe left unfinished in the scroll view was let
-    /// out by the next click (owner 2026-12-14).
     private func pinned(_ x: CGFloat) -> CGFloat {
-        let end = max(0, (documentView?.frame.width ?? 0) - bounds.width)
-        let within = min(max(x, 0), end)
-        guard within != bounds.minX, bounds.minX >= 0, bounds.minX <= end, let event = NSApp?.currentEvent
-        else { return within }
-        switch event.type {
-        case .scrollWheel, .keyDown, .keyUp, .leftMouseDragged: return within
-        default:
-            ScrollTrace.note("held x=\(bounds.minX) against \(x) after event \(event.type.rawValue)")
-            return bounds.minX
-        }
-    }
-
-    /// Back to the first column, whatever asked.
-    func rewind() {
-        super.setBoundsOrigin(NSPoint(x: 0, y: bounds.minY))
+        min(max(x, 0), max(0, (documentView?.frame.width ?? 0) - bounds.width))
     }
 
     override func setBoundsOrigin(_ origin: NSPoint) {
