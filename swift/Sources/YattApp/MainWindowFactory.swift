@@ -808,8 +808,7 @@ final class UpdateBadgeHost: NSView {
 
     override func layout() {
         super.layout()
-        // The hover fill repeats the halo's own 24 × 20, not the host box.
-        plate.frame = bounds.insetBy(dx: 3, dy: 5)
+        plate.frame = bounds
         // The halo's canvas is bigger than the host, for its blur; the rest
         // sit on the host's own bounds.
         halo.frame = bounds.insetBy(dx: -7, dy: -7)
