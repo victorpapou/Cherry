@@ -192,7 +192,7 @@ final class SwipeSign: NSView {
         pose()
         face.target = target
         face.part = part
-        face.needsDisplay = true
+        face.redraw()
     }
 
     /// Armed: the disc pops lightly, its icon with it.
@@ -250,6 +250,8 @@ final class SwipeFace: NSView {
     private let over = NSView()
     private let cut = CALayer()
     private var shownIcon = ""
+    /// The disc under it all, and what the colour covers of it.
+    private let plate = CAShapeLayer(), band = CAShapeLayer()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -264,6 +266,10 @@ final class SwipeFace: NSView {
         addSubview(over)
         cut.frame = bounds
         over.layer?.mask = cut
+        wantsLayer = true
+        plate.path = CGPath(ellipseIn: bounds, transform: nil)
+        layer?.insertSublayer(plate, at: 0)
+        layer?.insertSublayer(band, above: plate)
     }
 
     @available(*, unavailable)
@@ -277,14 +283,15 @@ final class SwipeFace: NSView {
     /// Where the ring has gone all the way round and starts to thicken.
     private static let round: CGFloat = 0.7
 
-    override func draw(_ dirtyRect: NSRect) {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        redraw()
+    }
+
+    /// Puts the layers where the pull has got to.
+    func redraw() {
         let radius = bounds.width / 2
         let middle = NSPoint(x: bounds.midX, y: bounds.midY)
-        func disc(_ r: CGFloat) -> NSBezierPath {
-            NSBezierPath(ovalIn: NSRect(x: middle.x - r, y: middle.y - r, width: 2 * r, height: 2 * r))
-        }
-        NSColor.windowBackgroundColor.setFill()
-        disc(radius).fill()
         // First the doughnut fills round, its ends rounded, then it closes
         // in on the middle.
         let thin: CGFloat = 3.5
@@ -302,10 +309,14 @@ final class SwipeFace: NSView {
         } else {
             ring.addEllipse(in: bounds)
         }
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(target.color.cgColor)
-        context.addPath(ring)
-        context.fillPath()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            plate.fillColor = NSColor.windowBackgroundColor.cgColor
+            band.fillColor = target.color.cgColor
+        }
+        band.path = ring
         // White on the colour; off it, where white would be lost, as text.
         // The change from one to the other is blurred, not cut.
         if shownIcon != target.icon {
@@ -318,10 +329,7 @@ final class SwipeFace: NSView {
             dark.contentTintColor = .labelColor
             light.contentTintColor = .white
         }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         cut.contents = Self.soft(ring, in: bounds)
-        CATransaction.commit()
     }
 
     /// `path` as a blurred mask: white where covered.

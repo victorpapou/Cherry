@@ -400,7 +400,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let iconSize = Layout.columnIconBox
         iconSlot.frame = CGRect(
             x: Layout.columnHeaderPadX,
-            y: 18,
+            y: (Layout.columnHeaderHeight - 16) / 2,
             width: iconSize,
             height: iconSize
         )
@@ -2824,11 +2824,23 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             // A box first seen under the caret was just typed into being.
             frame = checkboxMotion.frame(
                 for: rows[rowIndex].taskId, state: state,
-                born: isCaretLine(index), redraw: self
+                born: isCaretLine(index)
             )
         }
         if rowIndex >= 0, rows[rowIndex].id == liftedRow {
             // Its handle stands here while it is dragged.
+        } else if frame.began != nil, !veiled, let overlay {
+            checkboxMotion.play(rows[rowIndex].taskId, frame, at: rect, over: overlay) { pose, context, box in
+                let scale = isTitleRow(rowIndex) ? box.width / Layout.checkboxSize : 1
+                context.saveGState()
+                context.translateBy(x: box.minX, y: box.minY)
+                context.scaleBy(x: scale, y: scale)
+                drawCheckbox(
+                    CGRect(x: 0, y: 0, width: box.width / scale, height: box.height / scale),
+                    frame: pose, in: context
+                )
+                context.restoreGState()
+            }
         } else if rowIndex >= 0, isTitleRow(rowIndex) {
             // The same checkbox, enlarged as a whole.
             let scale = rect.width / Layout.checkboxSize
@@ -2843,6 +2855,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         } else {
             drawCheckbox(rect, frame: frame, in: context)
         }
+        if frame.began != nil, veiled { checkboxMotion.run(redraw: self) }
         if rowIndex >= 0 {
             drawNoteBadge(rowIndex)
             drawAgentMark(rowIndex)
@@ -3459,6 +3472,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private let checkboxMotion = CheckboxMotion()
+
+    /// Something is painted over the rows (focus, search, a cut).
+    private var veiled: Bool {
+        focusOne || !isPage && (!BlockClipboard.cut.isEmpty
+            || store.filterText?.trimmingCharacters(in: .whitespaces).isEmpty == false)
+    }
 
     private func drawDecorations(in dirtyRect: NSRect, context: CGContext) {
         guard let layoutManager = textLayoutManager,
