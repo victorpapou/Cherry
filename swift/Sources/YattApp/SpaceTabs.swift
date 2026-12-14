@@ -1959,7 +1959,17 @@ final class TabScroller: NSScrollView {
 
     override func layout() {
         super.layout()
+        rest()
         melt()
+    }
+
+    /// Scrolled while the row was still narrower than its tabs, it stayed
+    /// there once given its width: the tabs stood 8 pt left, by the lights.
+    private func rest() {
+        let at = contentView.constrainBoundsRect(contentView.bounds).origin
+        guard at != contentView.bounds.origin else { return }
+        contentView.scroll(to: at)
+        reflectScrolledClipView(contentView)
     }
 
     @objc private func melt() {
@@ -2000,6 +2010,9 @@ private final class LevelClip: NSClipView {
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
         rect.origin.y = -TabScroller.spill
+        // A row that fits has one place; a longer one stays within its ends.
+        let end = (documentView?.frame.width ?? 0) - rect.width + TabScroller.spill
+        rect.origin.x = min(max(proposed.origin.x, -TabScroller.spill), max(-TabScroller.spill, end))
         return rect
     }
 }
