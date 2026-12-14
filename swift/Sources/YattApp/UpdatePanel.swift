@@ -91,54 +91,55 @@ final class UpdatePanelModel: ObservableObject {
     }
 }
 
-/// The update window: the help sheet's form (owner request 2026-12-14) —
-/// the app's icon and a heading over a quiet plate, capsules across the foot.
+/// The update window, laid out as the help sheet is (owner 2026-12-14): the
+/// app's icon beside the heading, text on the same line as the icon, the
+/// capsules across the foot, the sheet's own margins. One size in every state.
 /// Sparkle's own driver draws a system alert; this one is drawn by the app,
 /// over its dimmed window.
-private struct UpdateForm: View {
+struct UpdateForm: View {
     @ObservedObject var model: UpdatePanelModel
 
-    private static let width: CGFloat = 280
-    private static let height: CGFloat = 240
-    /// The text's room does not change between phases: the plate stands
-    /// still while the driver moves through checking, download and install.
-    private static let textHeight: CGFloat = 76
+    /// The help sheet's: its width, the text's inset and the buttons'.
+    private static let width: CGFloat = 420
+    private static let textInset: CGFloat = 30
+    private static let buttonInset: CGFloat = 20
 
     var body: some View {
-        VStack(spacing: 0) {
-            topIcon
-            Text(model.heading)
-                .font(.system(size: 15, weight: .bold))
-                .lineLimit(1)
-                .padding(.top, 10)
-            VStack(spacing: 8) {
-                Text(model.detail)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                progress
-                    .frame(height: 12, alignment: .center)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 32, height: 32)
+                Text(model.heading)
+                    .font(.system(size: 15, weight: .bold))
+                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.textHeight, alignment: .top)
-            .padding(.top, 8)
-            Spacer(minLength: 0)
+            // The icon's picture has 3 of clear room round its tile.
+            .padding(.leading, Self.textInset - 3)
+            .padding(.top, Self.textInset - 3)
+            Text(model.detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: 34, alignment: .topLeading)
+                .padding(.horizontal, Self.textInset)
+                .padding(.top, 12)
+            // Its room stays when a state has no bar.
+            ZStack(alignment: .leading) {
+                Color.clear
+                progress
+            }
+            .frame(height: 16)
+                .padding(.horizontal, Self.textInset)
+                .padding(.top, 8)
             buttons
+                .frame(height: 32)
+                .padding(.horizontal, Self.buttonInset)
+                .padding(.top, 16)
+                .padding(.bottom, Self.buttonInset)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 22)
-        .padding(.bottom, 20)
-        .frame(width: Self.width, height: Self.height)
-    }
-
-    /// The space modal's icon: the app icon, sized as the space modal's.
-    /// All states share it, so the panel looks the same in every state.
-    private var topIcon: some View {
-        Image(nsImage: NSApp.applicationIconImage)
-            .resizable()
-            .frame(width: 60, height: 60)
+        .frame(width: Self.width, alignment: .leading)
     }
 
     @ViewBuilder private var progress: some View {
@@ -162,31 +163,58 @@ private struct UpdateForm: View {
     private var buttons: some View {
         HStack(spacing: 8) {
             if let title = model.secondaryTitle {
-                capsule(title, strong: false, action: model.secondaryAction)
+                button(title, action: model.secondaryAction)
                     .keyboardShortcut(.cancelAction)
             }
             if let title = model.primaryTitle {
-                capsule(title, strong: true, action: model.primaryAction)
+                button(title, action: model.primaryAction)
                     .keyboardShortcut(.defaultAction)
+            }
+        }
+        // A lone button answers ⎋ as well as ⏎.
+        .background {
+            if model.secondaryTitle == nil, model.primaryTitle != nil {
+                Button("", action: model.primaryAction)
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .accessibilityHidden(true)
             }
         }
     }
 
-    /// The help sheet's «Понятно»: a light solid capsule with a hairline.
-    private func capsule(_ title: String, strong: Bool, action: @escaping () -> Void) -> some View {
-        let shape = Capsule()
-        return Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 12)
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+        }
+        .buttonStyle(SheetCapsule())
+    }
+}
+
+/// The help sheet's «Понятно» (`SheetButton`) for SwiftUI forms: the same
+/// fills at rest, under the pointer and pressed.
+private struct SheetCapsule: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Plate(label: configuration.label, pressed: configuration.isPressed)
+    }
+
+    private struct Plate<Label: View>: View {
+        let label: Label
+        let pressed: Bool
+        @State private var hovered = false
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            label
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-                .background(shape.fill(Color.primary.opacity(strong ? 0.1 : 0.04)))
-                .overlay(shape.strokeBorder(Color.primary.opacity(strong ? 0.12 : 0.08)))
-                .contentShape(shape)
+                .background(Capsule().fill(Color.white.opacity(
+                    SheetButton.fill(dark: scheme == .dark, hovered: hovered, pressed: pressed)
+                )))
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+                .contentShape(Capsule())
+                .onHover { hovered = $0 }
+                .animation(.easeOut(duration: 0.15), value: hovered)
         }
-        .buttonStyle(.plain)
     }
 }
 

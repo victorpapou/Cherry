@@ -34,11 +34,32 @@ final class SheetButton: NSButton {
         didSet { needsDisplay = true }
     }
 
+    private var hovered = false {
+        didSet { needsDisplay = true }
+    }
+
+    /// The white wash of the capsule, by theme and state.
+    static func fill(dark: Bool, hovered: Bool, pressed: Bool) -> CGFloat {
+        if dark { return pressed ? 0.2 : hovered ? 0.15 : 0.1 }
+        return pressed ? 0.45 : hovered ? 0.65 : 0.85
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
     override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let plate = bounds.insetBy(dx: 0.5, dy: 0.5)
         let shape = NSBezierPath(roundedRect: plate, xRadius: plate.height / 2, yRadius: plate.height / 2)
-        NSColor(white: 1, alpha: dark ? (isHighlighted ? 0.18 : 0.1) : (isHighlighted ? 0.45 : 0.85)).setFill()
+        NSColor(white: 1, alpha: Self.fill(dark: dark, hovered: hovered, pressed: isHighlighted)).setFill()
         shape.fill()
         NSColor.labelColor.withAlphaComponent(0.12).setStroke()
         shape.stroke()

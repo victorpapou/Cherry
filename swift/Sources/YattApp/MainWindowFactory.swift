@@ -715,11 +715,12 @@ private final class UpdateBadgeHost: NSView {
         dot.addSubview(arrow)
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
-        let configuration = NSImage.SymbolConfiguration(pointSize: 9, weight: .black)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor.black]))
+        let configuration = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .heavy)
+            // As see-through as the lights' own signs under the pointer.
+            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor.black.withAlphaComponent(0.5)]))
         arrow.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration)
-        arrow.imageScaling = .scaleProportionallyUpOrDown
+        arrow.imageScaling = .scaleNone
         // The lights' glyphs take their colour through a blending mode, not
         // as flat ink.
         arrow.wantsLayer = true
@@ -757,7 +758,13 @@ private final class UpdateBadgeHost: NSView {
             context.duration = 0.15
             plate.animator().alphaValue = 1
         }
-        arrow.addSymbolEffect(.drawOn.byLayer)
+        // SF Symbols draws on only what is drawn off: taken off at once,
+        // then drawn.
+        arrow.removeAllSymbolEffects(animated: false)
+        arrow.addSymbolEffect(.drawOff.byLayer, options: .nonRepeating, animated: false)
+        DispatchQueue.main.async { [arrow] in
+            arrow.addSymbolEffect(.drawOn.byLayer, options: .nonRepeating)
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
