@@ -26,6 +26,8 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     var onTaskTap: ((String) -> Void)?
     var onTaskDone: ((String) -> Void)?
     var onUndo: ((_ redo: Bool) -> Void)?
+    /// The panel is about to show: its tasks must be the board's of now.
+    var onOpen: (() -> Void)?
     private var keys: Any?
 
     private static let modeKey = "yatt.menuTimer"
@@ -150,10 +152,16 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
             return
         }
         if popover.isShown { return popover.close() }
+        onOpen?()
         model.state = engine.readState()
         if let state = model.state, state.phase != .idle { model.stopwatch = state.mode == .stopwatch }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        // Over another app's full screen too.
+        if let window = popover.contentViewController?.view.window {
+            window.collectionBehavior.formUnion([.canJoinAllSpaces, .fullScreenAuxiliary])
+            window.level = .statusBar
+            window.makeKey()
+        }
         // ⌘Z and ⇧⌘Z in the panel: by the key itself, whatever the layout.
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
