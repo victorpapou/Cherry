@@ -15,7 +15,7 @@ struct SyncedSettings: Codable, Equatable {
     var autoStartBreaks, autoStartWork: Bool
     var spaceIcons: [String: String]? = nil
     var phaseSoundName: String? = nil
-    var spaceAccent: [String]? = nil
+    var spaceAccentOn: Bool? = nil
 }
 
 /// Which way to carry a change: the file's, if it moved since the last look,
@@ -120,7 +120,7 @@ final class SettingsSync {
             autoStartBreaks: timer.autoStartBreaks, autoStartWork: timer.autoStartWork,
             spaceIcons: SpaceIcons.chosen.isEmpty ? nil : SpaceIcons.chosen,
             phaseSoundName: PomodoroNotifications.soundName,
-            spaceAccent: SpaceAccent.chosen.isEmpty ? nil : SpaceAccent.chosen
+            spaceAccentOn: SpaceAccent.isOn
         )
     }
 
@@ -150,7 +150,7 @@ final class SettingsSync {
         defaults.set(new.accent, forKey: AccentChoice.key)
         defaults.set(new.treeStyle, forKey: TreeStyle.key)
         defaults.set(new.phaseSound, forKey: PomodoroNotifications.soundKey)
-        if let ids = new.spaceAccent { defaults.set(ids, forKey: SpaceAccent.key) }
+        if let on = new.spaceAccentOn { SpaceAccent.isOn = on }
         SpaceAccent.apply(store.spaces, current: store.currentSpace)
         if let name = new.phaseSoundName { defaults.set(name, forKey: PomodoroNotifications.soundNameKey) }
         if let icons = new.spaceIcons { defaults.set(icons, forKey: SpaceIcons.key) }

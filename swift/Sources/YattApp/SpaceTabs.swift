@@ -1591,23 +1591,19 @@ enum SpaceIcons {
     }
 }
 
-/// The spaces whose plate colour is the accent of everything opened from them;
-/// the others keep the one picked in the settings.
+/// Whether a space's plate colour is the accent of everything opened from it;
+/// off, the one picked in the settings stays.
 @MainActor
 enum SpaceAccent {
-    static let key = "yatt.spaceAccent"
-    static var chosen: [String] { UserDefaults.standard.stringArray(forKey: key) ?? [] }
-    static func isOn(_ id: String) -> Bool { chosen.contains(id) }
-
-    static func set(_ on: Bool, for id: String) {
-        var ids = chosen.filter { $0 != id }
-        if on { ids.append(id) }
-        UserDefaults.standard.set(ids, forKey: key)
+    static let key = "yatt.spaceAccentOn"
+    static var isOn: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 
     /// Paints the open space's accent; redraws only when it changes.
     static func apply(_ spaces: [SpaceInfo], current: String) {
-        let color = spaces.first { $0.id == current && isOn($0.id) }
+        let color = spaces.first { $0.id == current && isOn }
             .map { SpacePalette.color($0.color) ?? .systemGray }
         guard color != Palette.spaceAccent else { return }
         Palette.spaceAccent = color

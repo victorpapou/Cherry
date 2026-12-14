@@ -415,7 +415,7 @@ final class BoardView: NSView {
         }
     }
 
-    func setIcon(_ icon: String, for id: String) {
+    private func setIcon(_ icon: String, for id: String) {
         SpaceIcons.set(icon, for: id)
         spaceTabs.showIcon(icon, for: id)
     }

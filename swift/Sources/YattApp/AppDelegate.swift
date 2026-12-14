@@ -264,17 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.onWorkingColumn = { [weak self] column in
             self?.dispatchTimer(.setWorkingColumn(column: column))
         }
-        settingsWindow?.model.onSpaceName = { [weak self] id, name in
-            do { try self?.store?.renameSpace(id, name: name) } catch { NSSound.beep() }
-        }
-        settingsWindow?.model.onSpaceColor = { [weak self] id, color in
-            do { try self?.store?.setSpaceColor(id, color) } catch { NSSound.beep() }
-        }
-        settingsWindow?.model.onSpaceIcon = { [weak self] id, icon in
-            self?.scene?.board.setIcon(icon, for: id)
-        }
-        settingsWindow?.model.onSpaceAccent = { [weak self] id, on in
-            SpaceAccent.set(on, for: id)
+        settingsWindow?.model.onSpaceAccent = { [weak self] in
             guard let store = self?.store else { return }
             SpaceAccent.apply(store.spaces, current: store.currentSpace)
         }
@@ -445,9 +435,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showSettings() {
         guard let store else { return }
-        settingsWindow?.model.spaces = store.spaces.map {
-            .init(id: $0.id, name: $0.name, color: $0.color, icon: SpaceIcons.of($0.id), accent: SpaceAccent.isOn($0.id))
-        }
         settingsWindow?.show(
             settings: store.settings.timer,
             // The open space's own counted column: the general setting may

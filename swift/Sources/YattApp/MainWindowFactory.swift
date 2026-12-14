@@ -660,7 +660,7 @@ final class BareButton: NSButton {
 /// indigo while the window is key, the lights' gray when it is not — with
 /// the black up arrow on it. Under the mouse a soft gray capsule of a
 /// tab's height (30 pt) fades in behind and the arrow draws itself on.
-private final class UpdateBadgeHost: NSView {
+final class UpdateBadgeHost: NSView {
     var action: (() -> Void)?
 
     /// The soft gray hover fill: labelColor at a whisper of alpha.
@@ -675,22 +675,46 @@ private final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    /// A real traffic light, so the glass, the rim and the flat grey of a
-    /// window out of focus are the system's own; its yellow is turned to
-    /// indigo. Grey has no hue to turn.
+    /// The window out of focus: a real traffic light, so its flat grey is the
+    /// system's own.
     private let dot: NSView = {
         let styles: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let light = NSWindow.standardWindowButton(.miniaturizeButton, for: styles) ?? NSButton()
         light.setAccessibilityElement(false)
-        light.wantsLayer = true
-        light.layerUsesCoreImageFilters = true
-        // Turned yellow alone comes out a pale lavender: deepened to indigo.
-        light.contentFilters = [
-            CIFilter(name: "CIHueAdjust", parameters: ["inputAngle": 3.6]),
-            CIFilter(name: "CIColorControls", parameters: ["inputSaturation": 1.35, "inputBrightness": -0.1]),
-        ].compactMap { $0 }
+        light.isHidden = true
         return light
     }()
+    /// In focus: the owner's glowing disc (Sketch, 2026-12-14).
+    private let glow = NSImageView(image: UpdateBadgeHost.glowImage)
+
+    /// Two 16 pt discs, each blurred: a wide blue halo under a teal core.
+    static let glowImage: NSImage = {
+        let side: CGFloat = 30, scale: CGFloat = 3
+        let extent = CGRect(x: 0, y: 0, width: side * scale, height: side * scale)
+        let disc = extent.insetBy(dx: 7 * scale, dy: 7 * scale)
+        func layer(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, blur: CGFloat) -> CIImage {
+            let color = CIColor(red: red / 255, green: green / 255, blue: blue / 255)
+            let radius = disc.width / 2
+            let circle = CIFilter(name: "CIRadialGradient", parameters: [
+                "inputCenter": CIVector(x: disc.midX, y: disc.midY),
+                "inputRadius0": radius - 0.5, "inputRadius1": radius + 0.5,
+                "inputColor0": color, "inputColor1": CIColor.clear,
+            ])!.outputImage!.cropped(to: extent)
+            return circle.applyingGaussianBlur(sigma: blur * scale).cropped(to: extent)
+        }
+        let both = layer(0, 171, 207, blur: 1).composited(over: layer(0, 120, 240, blur: 3))
+        let image = CIContext().createCGImage(both, from: extent)!
+        return NSImage(cgImage: image, size: NSSize(width: side, height: side))
+    }()
+    private static func arrowImage(_ color: NSColor) -> NSImage? {
+        NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?.withSymbolConfiguration(
+            NSImage.SymbolConfiguration(pointSize: 9.5, weight: .heavy)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color])))
+    }
+    private var hovered = false
+    private var drawing = false
+    /// Rounds of the arrow's drawing, for the tests.
+    private(set) var rounds = 0
     private let arrow = NSImageView(frame: .zero)
     private var signObservers: [NSObjectProtocol] = []
     private var dimmed = false
@@ -699,20 +723,16 @@ private final class UpdateBadgeHost: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         plate.alphaValue = 0
         addSubview(plate)
+        addSubview(glow)
         addSubview(dot)
         addSubview(arrow)
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
-        let configuration = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .heavy)
-            // As see-through as the lights' own signs under the pointer.
-            .applying(NSImage.SymbolConfiguration(paletteColors: [NSColor.black.withAlphaComponent(0.5)]))
-        arrow.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)
+        arrow.image = Self.arrowImage(.white.withAlphaComponent(0.8))
         arrow.imageScaling = .scaleNone
-        // The lights' glyphs take their colour through a blending mode, not
-        // as flat ink.
+        // Added to the disc under it, as drawn.
         arrow.wantsLayer = true
-        arrow.layer?.compositingFilter = "multiplyBlendMode"
+        arrow.layer?.compositingFilter = "linearDodgeBlendMode"
         arrow.setAccessibilityElement(false)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
@@ -734,6 +754,7 @@ private final class UpdateBadgeHost: NSView {
             height: Self.dotSize
         )
         arrow.frame = dot.frame
+        glow.frame = bounds
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -751,14 +772,35 @@ private final class UpdateBadgeHost: NSView {
         }
         // SF Symbols draws on only what is drawn off: taken off at once,
         // then drawn.
-        arrow.removeAllSymbolEffects(animated: false)
-        arrow.addSymbolEffect(.drawOff.byLayer, options: .nonRepeating, animated: false)
-        DispatchQueue.main.async { [arrow] in
-            arrow.addSymbolEffect(.drawOn.byLayer, options: .nonRepeating)
+        hovered = true
+        if !drawing { drawRound() }
+    }
+
+    /// Off and on again, round after round while the pointer stays; the round
+    /// under way is always finished, so the arrow ends drawn.
+    private func drawRound() {
+        drawing = true
+        arrow.addSymbolEffect(.drawOff.byLayer, options: .nonRepeating)
+        // AppKit tells nothing of an effect's end: each half is given its time.
+        after(0.55) { badge in
+            badge.arrow.addSymbolEffect(.drawOn.byLayer, options: .nonRepeating)
+            badge.after(0.75) { badge in
+                badge.arrow.removeAllSymbolEffects(animated: false)
+                badge.rounds += 1
+                badge.drawing = false
+                if badge.hovered, badge.window != nil { badge.drawRound() }
+            }
+        }
+    }
+
+    private func after(_ seconds: Double, _ step: @escaping (UpdateBadgeHost) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            if let self { step(self) }
         }
     }
 
     override func mouseExited(with event: NSEvent) {
+        hovered = false
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.25
             plate.animator().alphaValue = 0
@@ -767,13 +809,17 @@ private final class UpdateBadgeHost: NSView {
 
     /// The lights follow the window's keyness: gray sphere, dimmed glyph.
     /// (Their glyphs hide; ours only fade — the owner asked for no hiding.)
-    private func followWindow(_ active: Bool) {
+    func followWindow(_ active: Bool) {
         guard dimmed == active else { return }
         dimmed = !active
+        dot.isHidden = active
+        glow.isHidden = !active
         dot.needsDisplay = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
-            arrow.animator().alphaValue = active ? 1 : 0.5
+        // On the grey disc the sign is the label's grey, in either theme.
+        arrow.image = Self.arrowImage(active ? .white.withAlphaComponent(0.8) : .tertiaryLabelColor)
+        arrow.layer?.compositingFilter = active ? "linearDodgeBlendMode" : nil
         }
     }
 
