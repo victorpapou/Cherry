@@ -678,24 +678,40 @@ final class UpdateBadgeHost: NSView {
     private var shown = false
     private var statusObserver: NSObjectProtocol?
 
-    /// Two 16 pt discs, each blurred: a wide blue halo under a teal core.
+    /// The plate as the owner drew it in Sketch («App Update Button»,
+    /// `1E36A514-…`): a blue plate 24 × 20 under a teal-to-cyan one 20 × 16
+    /// at 0.8, both rects on continuous corners at the full radius —
+    /// concentric on the 14 × 14 dot.
     static let glowImage: NSImage = {
         let side: CGFloat = 30, scale: CGFloat = 3
-        let extent = CGRect(x: 0, y: 0, width: side * scale, height: side * scale)
-        let disc = extent.insetBy(dx: 7 * scale, dy: 7 * scale)
-        func layer(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, blur: CGFloat) -> CIImage {
-            let color = CIColor(red: red / 255, green: green / 255, blue: blue / 255)
-            let radius = disc.width / 2
-            let circle = CIFilter(name: "CIRadialGradient", parameters: [
-                "inputCenter": CIVector(x: disc.midX, y: disc.midY),
-                "inputRadius0": radius - 0.5, "inputRadius1": radius + 0.5,
-                "inputColor0": color, "inputColor1": CIColor.clear,
-            ])!.outputImage!.cropped(to: extent)
-            return circle.applyingGaussianBlur(sigma: blur * scale).cropped(to: extent)
-        }
-        let both = layer(0, 171, 207, blur: 1).composited(over: layer(0, 120, 240, blur: 3))
-        let image = CIContext().createCGImage(both, from: extent)!
-        return NSImage(cgImage: image, size: NSSize(width: side, height: side))
+        let context = CGContext(
+            data: nil, width: Int(side * scale), height: Int(side * scale),
+            bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        context.scaleBy(x: scale, y: scale)
+        let centre = CGPoint(x: side / 2, y: side / 2)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        // «Frame 3»: the halo, solid `#0078F0`.
+        let halo = CGRect(x: centre.x - 12, y: centre.y - 10, width: 24, height: 20)
+        NSColor(srgbRed: 0, green: 120 / 255, blue: 240 / 255, alpha: 1).setFill()
+        NSBezierPath.smooth(halo, radius: halo.height / 2).fill()
+        // «Frame 2»: the core, Teal `#00D2E0` at the top edge running into
+        // Cyan `#3CD3FE` a third of the way down, Cyan the rest of the way.
+        let core = CGRect(x: centre.x - 10, y: centre.y - 8, width: 20, height: 16)
+        NSBezierPath.smooth(core, radius: core.height / 2).addClip()
+        NSGradient(colors: [
+            NSColor(srgbRed: 0, green: 210 / 255, blue: 224 / 255, alpha: 0.8),
+            NSColor(srgbRed: 60 / 255, green: 211 / 255, blue: 254 / 255, alpha: 0.8),
+        ])!.draw(
+            from: NSPoint(x: core.midX, y: core.maxY),
+            to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
+            options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
+        )
+        NSGraphicsContext.restoreGraphicsState()
+        return NSImage(cgImage: context.makeImage()!, size: NSSize(width: side, height: side))
     }()
     private static func arrowImage(_ color: NSColor) -> NSImage? {
         NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?.withSymbolConfiguration(
@@ -736,11 +752,8 @@ final class UpdateBadgeHost: NSView {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
-        arrow.image = Self.arrowImage(.white.withAlphaComponent(0.8))
+        arrow.image = Self.arrowImage(.white)
         arrow.imageScaling = .scaleNone
-        // Added to the disc under it, as drawn.
-        arrow.wantsLayer = true
-        arrow.layer?.compositingFilter = "linearDodgeBlendMode"
         arrow.setAccessibilityElement(false)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
