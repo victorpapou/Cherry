@@ -50,15 +50,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hostBundle: Bundle.main,
             applicationBundle: Bundle.main,
             userDriver: updateDriver,
-            delegate: nil
+            delegate: updateDriver
         )
         self.updater = updater
         do {
             try updater.start()
+            // The badge learns of a new version at launch and every hour after.
+            let probe: @MainActor () -> Void = { [weak updater] in
+                guard let updater, !updater.sessionInProgress else { return }
+                updater.checkForUpdateInformation()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { probe() }
+            Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+                MainActor.assumeIsolated { probe() }
+            }
         } catch {
             // A bare executable has no feed or key in Info.plist; the app
             // bundle always starts.
             NSLog("Yatt: Sparkle did not start — %@", error.localizedDescription)
+        }
+        // Dev aid: the badge as if a newer version were out.
+        if ProcessInfo.processInfo.environment["YATT_UPDATE_BADGE"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { UpdateStatus.available = true }
         }
         installMainMenu()
         PicturePreview.shared.install()

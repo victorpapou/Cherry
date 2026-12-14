@@ -814,11 +814,6 @@ private struct SettingsView: View {
                     .opacity(swipeSpaces ? 1 : 0.4)
                 Card {
                     toggle("Листать спейсы свайпом за край", $swipeSpaces)
-                    toggle("Акцент цветом спейса", Binding(get: { model.spaceAccent }, set: {
-                        model.spaceAccent = $0
-                        SpaceAccent.isOn = $0
-                        model.onSpaceAccent()
-                    }))
                 }
             }
             Titled("Фокус (ADHD)") {
@@ -926,6 +921,15 @@ private struct SettingsView: View {
                     $0.apply()
                 }), AppTheme.allCases) { $0.title }
                 Row("Акцент") { swatches }
+            }
+        }
+        Titled("Стилизация") {
+            Card {
+                toggle("Акцент цветом спейса", Binding(get: { model.spaceAccent }, set: {
+                    model.spaceAccent = $0
+                    SpaceAccent.isOn = $0
+                    model.onSpaceAccent()
+                }))
             }
         }
         Titled("Вложенные") {

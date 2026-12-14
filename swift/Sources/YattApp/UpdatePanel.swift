@@ -27,6 +27,19 @@ enum AppVersion {
 }
 
 
+/// What the badge by the traffic lights shows: it stands there only while a
+/// newer version is known, and turns a ring while the updater is at work.
+@MainActor
+enum UpdateStatus {
+    static let changed = Notification.Name("yatt.updateStatus")
+    static var available = false {
+        didSet { if oldValue != available { NotificationCenter.default.post(name: changed, object: nil) } }
+    }
+    static var busy = false {
+        didSet { if oldValue != busy { NotificationCenter.default.post(name: changed, object: nil) } }
+    }
+}
+
 /// What the update panel shows now. The driver moves it from checking to a
 /// found update, through the download, to the install; the form only reads it.
 @MainActor
@@ -44,7 +57,14 @@ final class UpdatePanelModel: ObservableObject {
         case failed(String)
     }
 
-    @Published var phase: Phase = .checking
+    @Published var phase: Phase = .checking {
+        didSet {
+            switch phase {
+            case .checking, .downloading, .extracting, .installing: UpdateStatus.busy = true
+            case .found, .ready, .upToDate, .failed: UpdateStatus.busy = false
+            }
+        }
+    }
     /// The capsules under the text. `nil` hides one.
     @Published var primaryTitle: String?
     @Published var secondaryTitle: String?
@@ -219,14 +239,14 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         reply: @escaping (SPUUserUpdateChoice) -> Void
     ) {
         newVersion = appcastItem.displayVersionString
-        self.reply = reply
-        // A scheduled check does not pull the window from under the user:
-        // with no visible window the update waits for the next check.
-        guard state.userInitiated || hostWindow() != nil else {
+        UpdateStatus.available = true
+        // Found by a check nobody asked for: the badge is the whole notice.
+        guard state.userInitiated || state.stage == .installing else {
+            UpdateStatus.busy = false
             reply(.dismiss)
-            self.reply = nil
             return
         }
+        self.reply = reply
         switch state.stage {
         case .installing:
             // An update already installing: keep it going, the panel only
@@ -276,6 +296,8 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 
     func showUpdateNotFoundWithError(_ error: any Error, acknowledgement: @escaping () -> Void) {
+        UpdateStatus.available = false
+        UpdateStatus.busy = false
         guard userInitiated || presented else {
             acknowledgement()
             return
@@ -346,6 +368,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 
     func dismissUpdateInstallation() {
+        UpdateStatus.busy = false
         reply = nil
         cancellation = nil
         acknowledgement = nil
@@ -455,6 +478,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         let cancellation = self.cancellation
         self.cancellation = nil
         presented = false
+        UpdateStatus.busy = false
         PanelSheet.close()
         cancellation?()
     }
@@ -474,5 +498,17 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         presented = false
         PanelSheet.close()
         acknowledgement?()
+    }
+}
+
+/// The silent probe's answers (`checkForUpdateInformation`): no window, only
+/// the badge.
+extension UpdateDriver: SPUUpdaterDelegate {
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        MainActor.assumeIsolated { UpdateStatus.available = true }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { UpdateStatus.available = false }
     }
 }

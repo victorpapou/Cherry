@@ -369,47 +369,40 @@ final class MainWindowFactory {
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
-            // The badge's place is measured, not guessed: right of the green
-            // light with the same gap as between the lights themselves, so
-            // the dot reads as a fourth light (owner 2026-12-14). The host
-            // carries 8 pt of hover room round the dot, so both anchors
-            // give it back.
+            // As in the sketch (owner 2026-12-14): the badge's centre 32 pt
+            // right of the green light's.
             let zoom = window.standardWindowButton(.zoomButton)
-            let minimize = window.standardWindowButton(.miniaturizeButton)
             titlebar.layoutSubtreeIfNeeded()
-            let lightGap: CGFloat
-            if let zoom, let minimize, zoom.frame.minX > minimize.frame.maxX {
-                lightGap = zoom.frame.minX - minimize.frame.maxX
-            } else {
-                lightGap = 8
-            }
-            let hoverRoom: CGFloat = 8
             titlebar.addSubview(updateBadge, positioned: .above, relativeTo: nil)
             updateBadge.translatesAutoresizingMaskIntoConstraints = false
-            let leading: NSLayoutConstraint
-            if let zoom {
-                leading = updateBadge.leadingAnchor.constraint(
-                    equalTo: zoom.trailingAnchor, constant: lightGap - hoverRoom
-                )
-            } else {
-                leading = updateBadge.leadingAnchor.constraint(
-                    equalTo: titlebar.leadingAnchor, constant: 78 + lightGap - hoverRoom
-                )
-            }
+            let centre = updateBadge.centerXAnchor.constraint(
+                equalTo: zoom?.centerXAnchor ?? titlebar.leadingAnchor, constant: zoom == nil ? 104 : 32)
+            // The row of tabs stands by the lights, and gives way to the badge
+            // when there is one: its disc, then the lights' own gap.
+            let alone = 92 - TabScroller.spill
+            let tabs = board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: alone)
+            titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
-                leading,
+                centre,
+                tabs,
                 updateBadge.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
                 updateBadge.widthAnchor.constraint(equalToConstant: 30),
                 updateBadge.heightAnchor.constraint(equalToConstant: 30),
-            ])
-            titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
-            NSLayoutConstraint.activate([
-                board.tabScroller.leadingAnchor.constraint(
-                    equalTo: updateBadge.trailingAnchor,
-                    constant: lightGap - hoverRoom - TabScroller.spill
-                ),
                 board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
             ])
+            updateBadge.onShown = { [weak titlebar, weak updateBadge] shown, animated in
+                guard let titlebar, let updateBadge else { return }
+                titlebar.layoutSubtreeIfNeeded()
+                let beside = updateBadge.frame.midX + 16 - TabScroller.spill
+                let target = shown ? beside : alone
+                guard animated else { return tabs.constant = target }
+                Glide.value(tabs, "leading", from: tabs.constant, to: target,
+                            law: PointSpring(spring: Motion.slow.bouncy1)) {
+                    tabs.constant = $0
+                    titlebar.layoutSubtreeIfNeeded()
+                }
+            }
+            updateBadge.follow()
             let pin = board.tabScroller.pin
             titlebar.addSubview(pin, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
@@ -654,12 +647,9 @@ final class BareButton: NSButton {
     override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
 }
 
-/// The update badge: a replica of the traffic lights' own behaviour. The
-/// lights are private hand-drawn widgets with no material of their own, so
-/// «1 in 1» means drawing the same thing they draw: a glossy sphere —
-/// indigo while the window is key, the lights' gray when it is not — with
-/// the black up arrow on it. Under the mouse a soft gray capsule of a
-/// tab's height (30 pt) fades in behind and the arrow draws itself on.
+/// The update badge (owner's sketch, 2026-12-14): a glowing disc with a white
+/// arrow, there only while a newer version is known. Out of focus it is the
+/// same in greys; at work the arrow gives way to a turning ring.
 final class UpdateBadgeHost: NSView {
     var action: (() -> Void)?
 
@@ -675,17 +665,18 @@ final class UpdateBadgeHost: NSView {
 
     private static let dotSize: CGFloat = 14
     private let plate = HoverFill(frame: .zero)
-    /// The window out of focus: a real traffic light, so its flat grey is the
-    /// system's own.
-    private let dot: NSView = {
-        let styles: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
-        let light = NSWindow.standardWindowButton(.miniaturizeButton, for: styles) ?? NSButton()
-        light.setAccessibilityElement(false)
-        light.isHidden = true
-        return light
-    }()
-    /// In focus: the owner's glowing disc (Sketch, 2026-12-14).
     private let glow = NSImageView(image: UpdateBadgeHost.glowImage)
+    private static let greyGlow: NSImage = {
+        let source = CIImage(data: glowImage.tiffRepresentation!)!
+        let grey = source.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0])
+        let image = CIContext().createCGImage(grey, from: source.extent)!
+        return NSImage(cgImage: image, size: glowImage.size)
+    }()
+    private let ring = CAShapeLayer()
+    /// Told when the badge comes or goes, and whether to travel there.
+    var onShown: ((Bool, Bool) -> Void)?
+    private var shown = false
+    private var statusObserver: NSObjectProtocol?
 
     /// Two 16 pt discs, each blurred: a wide blue halo under a teal core.
     static let glowImage: NSImage = {
@@ -724,8 +715,25 @@ final class UpdateBadgeHost: NSView {
         plate.alphaValue = 0
         addSubview(plate)
         addSubview(glow)
-        addSubview(dot)
         addSubview(arrow)
+        wantsLayer = true
+        ring.path = {
+            let path = CGMutablePath()
+            path.addArc(center: .zero, radius: 4, startAngle: 0, endAngle: .pi * 1.5, clockwise: false)
+            return path
+        }()
+        ring.fillColor = nil
+        ring.strokeColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        ring.lineWidth = 1.75
+        ring.lineCap = .round
+        ring.opacity = 0
+        ring.zPosition = 1
+        layer?.addSublayer(ring)
+        isHidden = true
+        alphaValue = 0
+        statusObserver = NotificationCenter.default.addObserver(
+            forName: UpdateStatus.changed, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
         // The symbol scaled into the dot's own box: the canvas is square and
         // symmetric, so the ink lands exactly in the centre.
         arrow.image = Self.arrowImage(.white.withAlphaComponent(0.8))
@@ -747,19 +755,47 @@ final class UpdateBadgeHost: NSView {
     override func layout() {
         super.layout()
         plate.frame = bounds
-        dot.frame = NSRect(
-            x: (bounds.width - Self.dotSize) / 2,
-            y: (bounds.height - Self.dotSize) / 2,
-            width: Self.dotSize,
-            height: Self.dotSize
-        )
-        arrow.frame = dot.frame
+        arrow.frame = NSRect(
+            x: (bounds.width - Self.dotSize) / 2, y: (bounds.height - Self.dotSize) / 2,
+            width: Self.dotSize, height: Self.dotSize)
         glow.frame = bounds
+        ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    /// Takes up the updater's word: there or not, at work or not.
+    func follow() {
+        let busy = UpdateStatus.busy
+        arrow.alphaValue = busy ? 0 : (dimmed ? 0.6 : 1)
+        ring.opacity = busy ? 1 : 0
+        if busy, ring.animation(forKey: "turn") == nil {
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.byValue = -2 * Double.pi
+            turn.duration = 0.8
+            turn.repeatCount = .infinity
+            turn.isRemovedOnCompletion = false
+            ring.add(turn, forKey: "turn")
+        } else if !busy {
+            ring.removeAnimation(forKey: "turn")
+        }
+        let wanted = UpdateStatus.available
+        let changed = wanted != shown
+        shown = wanted
+        let animated = changed && window?.isVisible == true
+        onShown?(wanted, animated)
+        guard changed else { return }
+        if wanted { isHidden = false }
+        let gone = { [weak self] in if let self, !self.shown { self.isHidden = true } }
+        if animated {
+            Glide.alpha(self, to: wanted ? 1 : 0, law: Motion.slow.eased, done: gone)
+        } else {
+            alphaValue = wanted ? 1 : 0
+            gone()
+        }
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
-    // The light is only a picture here: the clicks are the badge's.
+    // The clicks are the badge's, not its pictures'.
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     override func mouseDown(with event: NSEvent) { action?() }
@@ -807,20 +843,12 @@ final class UpdateBadgeHost: NSView {
         }
     }
 
-    /// The lights follow the window's keyness: gray sphere, dimmed glyph.
-    /// (Their glyphs hide; ours only fade — the owner asked for no hiding.)
+    /// Out of focus only the colour goes, as on the lights.
     func followWindow(_ active: Bool) {
         guard dimmed == active else { return }
         dimmed = !active
-        dot.isHidden = active
-        glow.isHidden = !active
-        dot.needsDisplay = true
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.2
-        // On the grey disc the sign is the label's grey, in either theme.
-        arrow.image = Self.arrowImage(active ? .white.withAlphaComponent(0.8) : .tertiaryLabelColor)
-        arrow.layer?.compositingFilter = active ? "linearDodgeBlendMode" : nil
-        }
+        glow.image = active ? Self.glowImage : Self.greyGlow
+        arrow.alphaValue = UpdateStatus.busy ? 0 : (active ? 1 : 0.6)
     }
 
     override func viewDidMoveToWindow() {
