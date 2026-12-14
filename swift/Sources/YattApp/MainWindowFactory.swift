@@ -684,9 +684,11 @@ private final class UpdateBadgeHost: NSView {
         light.setAccessibilityElement(false)
         light.wantsLayer = true
         light.layerUsesCoreImageFilters = true
-        if let turn = CIFilter(name: "CIHueAdjust", parameters: ["inputAngle": 3.6]) {
-            light.contentFilters = [turn]
-        }
+        // Turned yellow alone comes out a pale lavender: deepened to indigo.
+        light.contentFilters = [
+            CIFilter(name: "CIHueAdjust", parameters: ["inputAngle": 3.6]),
+            CIFilter(name: "CIColorControls", parameters: ["inputSaturation": 1.35, "inputBrightness": -0.1]),
+        ].compactMap { $0 }
         return light
     }()
     private let arrow = NSImageView(frame: .zero)
