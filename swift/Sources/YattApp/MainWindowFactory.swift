@@ -674,11 +674,13 @@ final class UpdateBadgeHost: NSView {
     private var statusObserver: NSObjectProtocol?
 
     // MARK: The plate, layer for layer as in Sketch («App Update Button»,
-    // `1E36A514-…`): «Frame 3» the halo — `#0078F0`, 24 × 20, continuous
-    // corners at the full radius, glass blur 3, blended Difference over
-    // what is beneath; «Frame 2» the core — teal→cyan, 20 × 16, the layer
-    // at 0.8, glass blur 1.5; over both the white glyph with the blue
-    // shadow Sketch puts on it. Sketch's glass blur is drawn here as a
+    // `1E36A514-…`) with the owner's colours: «Frame 3» the halo —
+    // systemBlue, 24 × 20, continuous corners at the full radius, glass
+    // blur 3; «Frame 2» the core — systemTeal→systemCyan, 20 × 16, the
+    // layer at 0.8, glass blur 1.5; over both the white glyph with the
+    // blue shadow. The Difference blend the Sketch layer carries is
+    // dropped (owner 2026-12-15: on the light theme it inverts), the halo
+    // is just the blurred plate. Sketch's glass blur is drawn here as a
     // gaussian of the same radius.
 
     private static func canvas(_ side: CGFloat, _ draw: (CGContext) -> Void) -> NSImage {
@@ -716,19 +718,19 @@ final class UpdateBadgeHost: NSView {
     /// «Frame 3», sharp; the canvas is roomy enough for its blur.
     static let sharpHalo: NSImage = canvas(44) { _ in
         let halo = CGRect(x: 10, y: 12, width: 24, height: 20)
-        NSColor(srgbRed: 0, green: 120 / 255, blue: 240 / 255, alpha: 1).setFill()
+        NSColor.systemBlue.setFill()
         NSBezierPath.smooth(halo, radius: halo.height / 2).fill()
     }
 
-    /// «Frame 2», sharp: Teal `#00D2E0` at the top edge running into Cyan
-    /// `#3CD3FE` a third of the way down, Cyan the rest of the way, at 0.8
-    /// as the layer is.
+    /// «Frame 2», sharp: systemTeal at the top edge running into systemCyan
+    /// a third of the way down, Cyan the rest of the way, at 0.8 as the
+    /// layer is.
     static let sharpCore: NSImage = canvas(30) { _ in
         let core = CGRect(x: 5, y: 7, width: 20, height: 16)
         NSBezierPath.smooth(core, radius: core.height / 2).addClip()
         NSGradient(colors: [
-            NSColor(srgbRed: 0, green: 210 / 255, blue: 224 / 255, alpha: 0.8),
-            NSColor(srgbRed: 60 / 255, green: 211 / 255, blue: 254 / 255, alpha: 0.8),
+            NSColor.systemTeal.withAlphaComponent(0.8),
+            NSColor.systemCyan.withAlphaComponent(0.8),
         ])!.draw(
             from: NSPoint(x: core.midX, y: core.maxY),
             to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
@@ -741,17 +743,15 @@ final class UpdateBadgeHost: NSView {
     static let greyHalo = greyed(haloImage)
     static let greyCore = greyed(coreImage)
 
-    /// The glyph, `arrow.up` at 9 heavy, white, shadow down 2, blur 6,
-    /// `#6D7CFF`, all baked into the canvas so nothing clips.
+    /// The glyph, `arrow.up` at 9 heavy, white, with the system-blue shadow
+    /// Sketch puts under it: down 2, blur 6, baked into the canvas so
+    /// nothing clips.
     static let glyphImage: NSImage = canvas(30) { context in
         let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
             .withSymbolConfiguration(
                 NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
                     .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))!
-        context.setShadow(
-            offset: CGSize(width: 0, height: -2), blur: 6,
-            color: NSColor(srgbRed: 109 / 255, green: 124 / 255, blue: 255 / 255, alpha: 1).cgColor
-        )
+        context.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: NSColor.systemBlue.cgColor)
         symbol.draw(
             in: CGRect(
                 x: (30 - symbol.size.width) / 2, y: (30 - symbol.size.height) / 2,
@@ -772,9 +772,6 @@ final class UpdateBadgeHost: NSView {
         plate.alphaValue = 0
         addSubview(plate)
         addSubview(halo)
-        // «Frame 3» is blended Difference over what is beneath it, as drawn.
-        halo.wantsLayer = true
-        halo.layer?.compositingFilter = "differenceBlendMode"
         addSubview(core)
         addSubview(arrow)
         wantsLayer = true
