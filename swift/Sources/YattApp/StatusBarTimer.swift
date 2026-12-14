@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import YattFFIBindings
+import YattUI
 
 /// The timer in the system's menu bar: a pomodoro is a tomato whose pie runs
 /// out, the stopwatch its minutes. A click drops a small panel with the clock,
@@ -24,15 +25,20 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     var onSkip: (() -> Void)?
     var onTaskTap: ((String) -> Void)?
     var onTaskDone: ((String) -> Void)?
+    var onUndo: ((_ redo: Bool) -> Void)?
+    private var keys: Any?
 
     private static let modeKey = "yatt.menuTimer"
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let engine: TimerEngine
     private var lastKey: TimerLookKey?
-    private var fill: Double?
-    private var cut: CGFloat = 0
-    /// The stopwatch stands in the bar as text.
-    private var minutes = false
+    private var done: Double?
+    private var paused: CGFloat = 0
+    private var alarm = false
+    private var wantsAlarm = false
+    private var leaving = false
+    private var scale: CGFloat = 1
+    private var squash: CGFloat = 0
     private let popover = NSPopover()
     private var ticker: Timer?
     private let model = MenuModel()
@@ -49,11 +55,22 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(clicked)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        statusItem.button?.image = TomatoIcon.image(fill: nil, open: 0)
+        alarm = model.stopwatch
+        wantsAlarm = alarm
+        paint()
+    }
+
+    /// The column whose tasks the timer counts.
+    func show(column: ColumnPresentation) {
+        if model.column != column { model.column = column }
     }
 
     /// Publishes a new timer state and the tracked tasks.
     func update(state: TimerState, tasks: [TaskRow]) {
+        // A timer just started, here or in the window, is the one to show.
+        if state.phase != .idle, model.state?.phase ?? .idle == .idle || model.state?.mode != state.mode {
+            model.stopwatch = state.mode == .stopwatch
+        }
         model.state = state
         model.tasks = tasks
         let key = TimerLookKey(state)
@@ -65,41 +82,61 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
 
     // MARK: - Button
 
-    /// The tomato alone, with nothing to read beside it (owner 2026-12-14);
-    /// the stopwatch has no tomato and keeps its minutes.
+    /// A sign alone, nothing to read beside it (owner 2026-12-14): the tomato
+    /// for a pomodoro, the alarm clock for the stopwatch.
     private func redraw(_ state: TimerState) {
         guard let button = statusItem.button else { return }
         let look = TimerLook(state)
-        fill = state.phase == .idle ? nil : look.disc
-        minutes = look.disc == nil
-        if let label = look.label, minutes {
-            button.image = nil
-            button.appearsDisabled = look.dimmed
-            // Monospaced digits so «1 ч 05 мин» does not wiggle.
-            button.attributedTitle = NSAttributedString(
-                string: label,
-                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
-            )
-            return
-        }
-        button.attributedTitle = NSAttributedString(string: "")
+        // The tomato fills with what has passed.
+        done = state.phase == .idle ? nil : look.disc.map { 1 - $0 }
         button.appearsDisabled = false
-        let paused = state.phase != .idle && !state.isRunning
-        // The pause cuts the tomato open, and going on closes it.
+        let pause: CGFloat = state.phase != .idle && !state.isRunning ? 1 : 0
         Glide.value(
-            self, "cut", from: cut, to: paused ? 1 : 0, law: Motion.normal.eased,
+            self, "paused", from: paused, to: pause, law: Motion.normal.eased,
             apply: { [weak self] in
-                self?.cut = $0
+                self?.paused = $0
                 self?.paint()
             }
         )
+        swap(stopwatch: state.phase == .idle ? model.stopwatch : state.mode == .stopwatch)
         paint()
     }
 
+    /// As the mascot turns into a chevron in CustVPN: the old sign crouches
+    /// and shrinks to a point, the new one jumps out of it past its size.
+    private func swap(stopwatch: Bool) {
+        wantsAlarm = stopwatch
+        guard wantsAlarm != alarm, !leaving else { return }
+        leaving = true
+        Glide.value(
+            self, "leave", from: 0, to: 1, law: Motion.fast.eased,
+            apply: { [weak self] p in
+                self?.squash = min(p * 2, 1)
+                let shrink = max(p * 2 - 1, 0)
+                self?.scale = 1 - shrink * shrink
+                self?.paint()
+            },
+            done: { [weak self] in
+                guard let self else { return }
+                leaving = false
+                alarm = wantsAlarm
+                squash = 0
+                Glide.value(
+                    self, "arrive", from: 0, to: 1, law: Motion.normal.bouncy3,
+                    apply: { [weak self] in
+                        guard let self, !leaving else { return }
+                        scale = $0
+                        paint()
+                    }
+                )
+            }
+        )
+    }
+
     private func paint() {
-        // A frame of the cut may land after the stopwatch has taken over.
-        guard !minutes else { return }
-        statusItem.button?.image = TomatoIcon.image(fill: fill, open: Double(cut))
+        statusItem.button?.image = TomatoIcon.image(
+            alarm: alarm, done: done, paused: paused, scale: scale, squash: squash
+        )
     }
 
     // MARK: - Clicks
@@ -114,8 +151,16 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         }
         if popover.isShown { return popover.close() }
         model.state = engine.readState()
+        if let state = model.state, state.phase != .idle { model.stopwatch = state.mode == .stopwatch }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        // ⌘Z and ⇧⌘Z in the panel: by the key itself, whatever the layout.
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            guard event.keyCode == 6, flags == .command || flags == [.command, .shift] else { return event }
+            MainActor.assumeIsolated { self?.onUndo?(flags.contains(.shift)) }
+            return nil
+        }
         // The exact time ticks only while the panel is open.
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -130,6 +175,8 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         ticker?.invalidate()
         ticker = nil
+        keys.map(NSEvent.removeMonitor)
+        keys = nil
     }
 
     private func showMenu(on button: NSStatusBarButton) {
@@ -152,7 +199,11 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         }
         menu.addItem(.separator())
         add("Завершить Yatt", "q", #selector(quitClicked))
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+        // As the item's own menu the system places it under the bar; popped up
+        // from the button it ran off the screen's top and grew a scroll arrow.
+        statusItem.menu = menu
+        button.performClick(nil)
+        statusItem.menu = nil
     }
 
     fileprivate func start(_ mode: Mode) {
@@ -162,24 +213,24 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         model.state = engine.readState()
     }
 
-    /// The other timer chosen: a running one gives way to it.
+    /// The other tab is only a look at the other timer: whatever goes keeps
+    /// going (owner 2026-12-14). The sign follows the choice only at rest.
     fileprivate func choose(stopwatch: Bool) {
-        let mode: Mode = stopwatch ? .stopwatch : .pomodoro
-        if let state = model.state, state.phase != .idle, state.mode != mode {
-            onStop?()
-            start(mode)
-        } else {
-            model.stopwatch = stopwatch
-            UserDefaults.standard.set(stopwatch, forKey: Self.modeKey)
-        }
+        model.stopwatch = stopwatch
+        UserDefaults.standard.set(stopwatch, forKey: Self.modeKey)
+        if engine.readState().phase == .idle { swap(stopwatch: stopwatch) }
     }
 
     fileprivate func play() {
-        if model.state?.phase ?? .idle == .idle {
-            start(model.stopwatch ? .stopwatch : .pomodoro)
-        } else {
+        let state = engine.readState()
+        let mode: Mode = model.stopwatch ? .stopwatch : .pomodoro
+        if state.phase != .idle, state.mode == mode {
             onPauseResume?()
             model.state = engine.readState()
+        } else {
+            // There is one timer: starting the other ends the one that goes.
+            if state.phase != .idle { onStop?() }
+            start(mode)
         }
     }
 
@@ -193,14 +244,16 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         model.state = engine.readState()
     }
 
+    /// Active, so that ⌘Z that follows comes here and not to the app behind.
+    fileprivate func done(_ id: String) {
+        NSApp.activate()
+        popover.contentViewController?.view.window?.makeKey()
+        onTaskDone?(id)
+    }
+
     fileprivate func open(_ task: String) {
         popover.close()
         onTaskTap?(task)
-    }
-
-    fileprivate func openWindow() {
-        popover.close()
-        onOpenWindow?()
     }
 
     @objc private func openClicked() { onOpenWindow?() }
@@ -217,6 +270,7 @@ final class MenuModel: ObservableObject {
     @Published var state: TimerState?
     @Published var tasks: [StatusBarTimer.TaskRow] = []
     @Published var stopwatch = false
+    @Published var column: ColumnPresentation?
 }
 
 /// The panel under the menu bar button.
@@ -224,62 +278,66 @@ struct MenuPanel: View {
     @ObservedObject var model: MenuModel
     weak var owner: StatusBarTimer?
 
-    private var idle: Bool { model.state?.phase ?? .idle == .idle }
-    private var stopwatch: Bool { idle ? model.stopwatch : model.state?.mode == .stopwatch }
+    private static let inner = Layout.rowPadX + Layout.listInnerPadX
+
+    private var stopwatch: Bool { model.stopwatch }
+    /// Nothing goes on the tab shown: the other timer may.
+    private var idle: Bool {
+        guard let state = model.state, state.phase != .idle else { return true }
+        return (state.mode == .stopwatch) != stopwatch
+    }
 
     private var clock: String {
         guard let state = model.state, !idle else { return stopwatch ? "00:00" : "--:--" }
         return formatClock(state.mode == .stopwatch ? state.elapsedMs : state.remainingMs ?? 0)
     }
 
-    private var phase: String {
-        guard let state = model.state, !idle else { return "Готов" }
-        if !state.isRunning { return "Пауза" }
-        if state.mode == .stopwatch { return "Идёт таймер" }
-        return state.phase == .work ? "Работа" : "Перерыв"
-    }
-
     var body: some View {
         VStack(spacing: 12) {
             LensTabs(
                 labels: ["Помидор", "Таймер"], selected: stopwatch ? 1 : 0,
-                width: 252, select: { owner?.choose(stopwatch: $0 == 1) }
+                width: 280 - 2 * Layout.listPadX, select: { owner?.choose(stopwatch: $0 == 1) }
             )
             .fixedSize()
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(clock).font(.system(size: 30, weight: .semibold).monospacedDigit())
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(clock).font(.system(size: 24, weight: .semibold).monospacedDigit())
                         .contentTransition(.numericText())
-                    Text(phase).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .frame(height: 26)
+                    if let column = model.column { ColumnSign(column: column) }
                 }
+                // About as tall as the play button beside it.
+                .frame(height: 45)
                 Spacer()
                 if !idle {
                     round("stop.fill", "Стоп") { owner?.stop() }
                     if !stopwatch { round("forward.end.fill", "Пропустить") { owner?.skip() } }
                 }
-                round(model.state?.isRunning == true ? "pause.fill" : "play.fill", "Пуск и пауза", main: true) {
+                round(!idle && model.state?.isRunning == true ? "pause.fill" : "play.fill", "Пуск и пауза", main: true) {
                     owner?.play()
                 }
                 .keyboardShortcut(.space, modifiers: [])
             }
-            Divider()
+            .padding(.horizontal, Self.inner)
+            .padding(.vertical, 4)
+            // Edge to edge, past the panel's padding.
+            Divider().padding(.horizontal, -Layout.listPadX)
             if model.tasks.isEmpty {
                 Text("Нет задач в рабочей колонке").font(.system(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 28)
             } else {
                 ScrollView {
-                    VStack(spacing: 2) {
+                    VStack(spacing: Layout.rowGap) {
                         ForEach(model.tasks) { task in
-                            MenuTask(task: task, done: { owner?.onTaskDone?(task.id) }, open: { owner?.open(task.taskId) })
+                            MenuTask(task: task, done: { owner?.done(task.id) }, open: { owner?.open(task.taskId) })
                         }
                     }
                 }
-                .frame(height: min(CGFloat(model.tasks.count) * 30, 240))
+                .frame(height: min(CGFloat(model.tasks.count) * (MenuTask.height + Layout.rowGap) - Layout.rowGap, 240))
             }
-            Button("Открыть Yatt") { owner?.openWindow() }
-                .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
         }
-        .padding(14)
+        // As a column: plates 12 from the edges, what they hold 12 further in.
+        .padding(Layout.listPadX)
         .frame(width: 280)
     }
 
@@ -297,31 +355,78 @@ struct MenuPanel: View {
     }
 }
 
+/// The column's sign and name, as its header has them, a size down.
+private struct ColumnSign: View {
+    let column: ColumnPresentation
+
+    var body: some View {
+        HStack(spacing: 4) {
+            SwapIcon(symbol: column.symbol)
+                .font(.system(size: 11))
+                .frame(width: 14, height: 14)
+            Text(column.title).font(.system(size: 12)).lineLimit(1)
+        }
+        .foregroundStyle(Color(nsColor: Palette.textSecondary))
+        .frame(height: 14)
+    }
+}
+
+/// A task as a column shows it: the same checkbox, insets, type and the soft
+/// continuous plate under the pointer (owner 2026-12-14).
 private struct MenuTask: View {
     let task: StatusBarTimer.TaskRow
     let done: () -> Void
     let open: () -> Void
     @State private var over = false
+    @State private var pressed = false
+
+    /// One line of the column with its plate's 8 above and below.
+    static let height = Typography.taskLineHeight + 2 * Layout.rowPadY
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Layout.rowTextGap) {
             Button(action: done) {
-                Image(systemName: "square").font(.system(size: 13)).foregroundStyle(.secondary)
+                BoardCheckbox().frame(width: Layout.checkboxSize, height: Layout.checkboxSize)
+                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain).help("Готово")
             Button(action: open) {
                 HStack {
-                    Text(task.title).lineLimit(1)
-                    Spacer(minLength: 8)
+                    Text(task.title).font(.system(size: Typography.taskSize)).lineLimit(1)
+                    Spacer(minLength: Layout.rowTextGap)
                     Text(formatDuration(task.totalMs)).font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+                .frame(height: Self.height)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressReport(pressed: $pressed))
         }
-        .padding(.horizontal, 6).frame(height: 28)
-        .background(Color.primary.opacity(over ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, Layout.rowPadX + Layout.listInnerPadX)
+        .frame(height: Self.height)
+        .background(
+            Color.primary.opacity(pressed ? 0.09 : over ? 0.05 : 0),
+            in: RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous)
+        )
+        .animation(.easeOut(duration: Motion.Time.faster), value: over)
         .onHover { over = $0 }
     }
+}
+
+private struct PressReport: ButtonStyle {
+    @Binding var pressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, now in pressed = now }
+    }
+}
+
+/// The very checkbox the columns show.
+private struct BoardCheckbox: NSViewRepresentable {
+    func makeNSView(context: Context) -> CheckboxView {
+        CheckboxView(frame: .zero, state: .unchecked)
+    }
+
+    func updateNSView(_ view: CheckboxView, context: Context) {}
 }

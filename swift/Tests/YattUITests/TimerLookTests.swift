@@ -46,9 +46,9 @@ final class TimerLookTests: XCTestCase {
     // MARK: formatDuration (v1 `format_duration`)
 
     func testFormatDuration() {
-        XCTAssertEqual(formatDuration(500), "0:00:00")
-        XCTAssertEqual(formatDuration(1000), "0:00:01")
-        XCTAssertEqual(formatDuration(61_000), "0:01:01")
+        XCTAssertEqual(formatDuration(500), "0:00")
+        XCTAssertEqual(formatDuration(1000), "0:01")
+        XCTAssertEqual(formatDuration(61_000), "1:01")
         XCTAssertEqual(formatDuration(3906_000), "1:05:06")
     }
 

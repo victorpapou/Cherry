@@ -175,6 +175,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = try? store.dispatch([.setDone(id: id, done: true)])
             engine.refresh(force: true)
         }
+        statusBar.onUndo = { [weak self] redo in
+            guard let self else { return }
+            scene.board.performUndo(redo: redo)
+            engine.refresh(force: true)
+        }
         statusBar.onPauseResume = { [weak self] in self?.dispatchRunningTimer(.timerStartPause) }
         statusBar.onStop = { [weak self] in self?.dispatchRunningTimer(.timerStop) }
         statusBar.onSkip = { [weak self] in self?.dispatchRunningTimer(.timerSkip) }
@@ -259,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifications.requestAuthorizationIfNeeded()
         }
         let loaded = core?.loadedTimerState() ?? state
+        if let store { statusBar?.show(column: store.trackedColumn.presentation) }
         statusBar?.update(state: loaded, tasks: statusTasks(state: loaded))
     }
 

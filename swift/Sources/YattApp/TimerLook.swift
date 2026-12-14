@@ -25,6 +25,8 @@ func formatClock(_ ms: Int64) -> String {
 /// «h:mm:ss», so a few seconds of work show right away.
 func formatDuration(_ ms: Int64) -> String {
     let secs = max(ms, 0) / 1000
+    // No empty hours in front (owner 2026-12-14).
+    guard secs >= 3600 else { return String(format: "%d:%02d", secs / 60, secs % 60) }
     return String(format: "%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
