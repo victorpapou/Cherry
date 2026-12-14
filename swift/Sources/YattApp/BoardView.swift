@@ -362,6 +362,8 @@ final class BoardView: NSView {
             columnsContainer.onTaskTap = onTaskTap
             columnsContainer.tabs = spaceTabs
             columnsScroll.documentView = columnsContainer
+            // Another space starts at its first column.
+            if switched { columnsScroll.contentView.scroll(to: .zero) }
             needsLayout = true
             if let leaving, let from, let to { slide(leaving, forward: to > from) }
             if switched { onSpaceSwitch?() }

@@ -48,6 +48,26 @@ final class SwipeScrollView: NSScrollView {
     private var monitor: Any?
     private var pulled: CGFloat = 0
 
+    /// The gesture under way is a pull: the scroll view was told it had ended,
+    /// and hears no more of it, glide and all.
+    private var taken = false
+
+    /// The scroll view's own gesture, closed by hand. Left open when the
+    /// fingers turned to pulling, it was finished later, at the next click,
+    /// and the page travelled on its own (owner 2026-12-14).
+    private func closeOwnScroll(_ event: NSEvent) {
+        guard let end = event.cgEvent?.copy() else { return }
+        end.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(CGScrollPhase.ended.rawValue))
+        for field: CGEventField in [
+            .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2,
+            .scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2,
+            .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis2,
+        ] {
+            end.setIntegerValueField(field, value: 0)
+        }
+        if let ended = NSEvent(cgEvent: end) { super.scrollWheel(with: ended) }
+    }
+
     /// How far the fingers had the board when they turned it, once.
     func takePulled() -> CGFloat {
         defer { pulled = 0 }
@@ -57,11 +77,16 @@ final class SwipeScrollView: NSScrollView {
     override func scrollWheel(with event: NSEvent) {
         guard Self.enabled else { return super.scrollWheel(with: event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
-        if event.phase.contains(.began) { over = 0 }
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            over = 0
+            taken = false
+        }
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             letGo(cancelled: event.phase.contains(.cancelled))
+            if taken { return }
             return super.scrollWheel(with: event)
         }
+        if taken, !event.momentumPhase.isEmpty { return }
         let dx = event.scrollingDeltaX
         guard event.phase.contains(.changed), event.hasPreciseScrollingDeltas,
               over != 0 || abs(dx) > abs(event.scrollingDeltaY) * 1.5
@@ -70,7 +95,14 @@ final class SwipeScrollView: NSScrollView {
         let end = max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width)
         // Positive: fingers to the right, towards what stands before.
         let pulling = over != 0 || (dx > 0 && x <= 0.5) || (dx < 0 && x >= end - 0.5)
-        guard pulling else { return super.scrollWheel(with: event) }
+        guard pulling else {
+            if taken { return }
+            return super.scrollWheel(with: event)
+        }
+        if !taken {
+            taken = true
+            closeOwnScroll(event)
+        }
         let next = over + dx
         // Pulled back past the start: the scroll is its own again.
         over = over != 0 && next * over <= 0 ? 0 : next
