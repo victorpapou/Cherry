@@ -364,7 +364,7 @@ final class BoardView: NSView {
             columnsContainer.tabs = spaceTabs
             columnsScroll.documentView = columnsContainer
             // Another space starts at its first column.
-            if switched { columnsScroll.contentView.scroll(to: .zero) }
+            if switched { (columnsScroll.contentView as? PinnedClipView)?.rewind() }
             needsLayout = true
             if let leaving, let from, let to { slide(leaving, forward: to > from) }
             if switched { onSpaceSwitch?() }

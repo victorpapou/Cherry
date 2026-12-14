@@ -84,7 +84,7 @@ final class SwipeScrollView: NSScrollView {
             MainActor.assumeIsolated {
                 guard let self, self.contentView.bounds.minX != last else { return }
                 last = self.contentView.bounds.minX
-                let callers = Thread.callStackSymbols.dropFirst(3).prefix(9)
+                let callers = Thread.callStackSymbols.dropFirst(3).prefix(24)
                     .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
                 ScrollTrace.note("moved x=\(last) by \(callers.joined(separator: " < "))")
             }
@@ -194,8 +194,25 @@ final class SwipeScrollView: NSScrollView {
 /// board shook), and what was left of the stretch was let out at the next
 /// click, the page travelling on its own (owner 2026-12-14).
 final class PinnedClipView: NSClipView {
+    /// The board goes sideways for the fingers, the keys and a drag, never
+    /// for a click: what a swipe left unfinished in the scroll view was let
+    /// out by the next click (owner 2026-12-14).
     private func pinned(_ x: CGFloat) -> CGFloat {
-        min(max(x, 0), max(0, (documentView?.frame.width ?? 0) - bounds.width))
+        let end = max(0, (documentView?.frame.width ?? 0) - bounds.width)
+        let within = min(max(x, 0), end)
+        guard within != bounds.minX, bounds.minX >= 0, bounds.minX <= end, let event = NSApp?.currentEvent
+        else { return within }
+        switch event.type {
+        case .scrollWheel, .keyDown, .keyUp, .leftMouseDragged: return within
+        default:
+            ScrollTrace.note("held x=\(bounds.minX) against \(x) after event \(event.type.rawValue)")
+            return bounds.minX
+        }
+    }
+
+    /// Back to the first column, whatever asked.
+    func rewind() {
+        super.setBoundsOrigin(NSPoint(x: 0, y: bounds.minY))
     }
 
     override func setBoundsOrigin(_ origin: NSPoint) {
