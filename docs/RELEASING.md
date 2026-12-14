@@ -128,6 +128,16 @@ YATT_CHECK_UPDATES_ON_LAUNCH=1 YATT_UPDATE_AUTO_INSTALL=1 \
   /Applications/Yatt.app/Contents/MacOS/Yatt
 ```
 
+Чтобы на скриншоте было состояние скачивания и готового к установке без
+клика:
+
+```bash
+YATT_CHECK_UPDATES_ON_LAUNCH=1 YATT_UPDATE_SKIP_TO_DOWNLOADING=1 \
+  /Applications/Yatt.app/Contents/MacOS/Yatt
+YATT_CHECK_UPDATES_ON_LAUNCH=1 YATT_UPDATE_SKIP_TO_READY=1 \
+  /Applications/Yatt.app/Contents/MacOS/Yatt
+```
+
 Тихая установка (тот же установщик, что и по кнопке):
 
 ```bash

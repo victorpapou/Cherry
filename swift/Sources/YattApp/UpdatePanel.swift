@@ -25,6 +25,21 @@ enum AppVersion {
     }
 }
 
+/// The update icon: blue, traffic-light sized, with a black refresh arrow
+/// inside — the look of a system traffic light.
+private struct UpdateAlertIcon: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(nsColor: .systemBlue))
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.black)
+        }
+        .frame(width: 16, height: 16)
+    }
+}
+
 /// What the update panel shows now. The driver moves it from checking to a
 /// found update, through the download, to the install; the form only reads it.
 @MainActor
@@ -97,17 +112,15 @@ final class UpdatePanelModel: ObservableObject {
 private struct UpdateForm: View {
     @ObservedObject var model: UpdatePanelModel
 
-    private static let width: CGFloat = 360
-    private static let height: CGFloat = 220
+    private static let width: CGFloat = 280
+    private static let height: CGFloat = 200
     /// The text's room does not change between phases: the plate stands
     /// still while the driver moves through checking, download and install.
-    private static let textHeight: CGFloat = 76
+    private static let textHeight: CGFloat = 58
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 32, height: 32)
+            topIcon
             Text(model.heading)
                 .font(.system(size: 15, weight: .bold))
                 .lineLimit(1)
@@ -116,7 +129,7 @@ private struct UpdateForm: View {
                 Text(model.detail)
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
-                    .lineLimit(4)
+                    .lineLimit(3)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 progress
@@ -132,6 +145,18 @@ private struct UpdateForm: View {
         .padding(.top, 22)
         .padding(.bottom, 20)
         .frame(width: Self.width, height: Self.height)
+    }
+
+    /// The space modal's icon: the app icon, sized as the space modal's;
+    /// when an update is available, the update icon instead.
+    @ViewBuilder private var topIcon: some View {
+        if case .found = model.phase {
+            UpdateAlertIcon()
+        } else {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 60, height: 60)
+        }
     }
 
     @ViewBuilder private var progress: some View {
@@ -247,6 +272,30 @@ final class UpdateDriver: NSObject, SPUUserDriver {
             showFound()
         }
         present(creatingWindow: state.userInitiated)
+        maybeSkipToDownloading()
+        maybeSkipToReady()
+    }
+
+    /// Dev aids: jump to the downloading or the ready state without a
+    /// click, so those states can be screenshotted.
+    private func maybeSkipToDownloading() {
+        guard ProcessInfo.processInfo.environment["YATT_UPDATE_SKIP_TO_DOWNLOADING"] != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self else { return }
+            self.model.set(.downloading(nil), primary: "Отменить", secondary: nil)
+            self.model.primaryAction = { [weak self] in self?.cancelDownload() }
+            self.model.secondaryAction = { [weak self] in self?.cancelDownload() }
+        }
+    }
+
+    private func maybeSkipToReady() {
+        guard ProcessInfo.processInfo.environment["YATT_UPDATE_SKIP_TO_READY"] != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self else { return }
+            self.model.set(.ready(newVersion), primary: "Установить", secondary: "Позже")
+            self.model.primaryAction = { [weak self] in self?.choose(.install) }
+            self.model.secondaryAction = { [weak self] in self?.choose(.dismiss) }
+        }
     }
 
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {
@@ -385,7 +434,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 
     private func showReady() {
-        model.set(.ready(newVersion), primary: "Установить и перезапустить", secondary: "Позже")
+        model.set(.ready(newVersion), primary: "Установить", secondary: "Позже")
         model.primaryAction = { [weak self] in self?.choose(.install) }
         model.secondaryAction = { [weak self] in self?.choose(.dismiss) }
         autoInstallIfAsked()
