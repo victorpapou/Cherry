@@ -426,7 +426,7 @@ private struct BlockingSettings: View {
                         Toggle("", isOn: Binding(
                             get: { blocker.rules.enabled },
                             set: { on in change { $0.enabled = on } }
-                        )).labelsHidden().toggleStyle(.switch).controlSize(.small).switchTrack()
+                        )).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     }
                 }
             }
@@ -524,15 +524,6 @@ private struct BlockingSettings: View {
 }
 
 extension View {
-    /// The off switch's track. The system's is a vibrant wash, lost under
-    /// the page's soft-edge mask in the dark, so it is laid here, in the
-    /// colour Cust gives it.
-    fileprivate func switchTrack() -> some View {
-        background(Color(nsColor: NSColor(name: nil) {
-            NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.16 : 0)
-        }), in: Capsule())
-    }
-
     /// Every island of the settings: its wash, its clip, its hairline.
     fileprivate func island() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
@@ -775,7 +766,7 @@ private struct SettingsView: View {
 
     private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
         Row(title) {
-            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small).switchTrack()
+            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
     }
 
@@ -991,17 +982,22 @@ final class SettingsWindow {
         let host = NSHostingController(rootView: SettingsView(model: model).frame(width: 420, height: 580))
         // One size for every page.
         host.sizingOptions = []
-        // The glass is the window's own view, the pages lie on it: put
-        // behind them from SwiftUI it stayed a flat grey.
+        // The glass is the window's own view, the pages lie over it: put
+        // behind them from SwiftUI it stayed a flat grey. Beside them, not
+        // round them: inside it the controls turn vibrant, and under the
+        // page's soft-edge mask the off switch loses its track.
+        let ground = NSView()
         let glass = NSVisualEffectView()
         glass.material = .popover
         glass.blendingMode = .behindWindow
         glass.state = .active
-        host.view.frame = glass.bounds
-        host.view.autoresizingMask = [.width, .height]
-        glass.addSubview(host.view)
+        for view in [glass, host.view] {
+            view.frame = ground.bounds
+            view.autoresizingMask = [.width, .height]
+            ground.addSubview(view)
+        }
         let frame = NSViewController()
-        frame.view = glass
+        frame.view = ground
         frame.addChild(host)
         window.contentViewController = frame
         window.setContentSize(NSSize(width: 420, height: 580))
