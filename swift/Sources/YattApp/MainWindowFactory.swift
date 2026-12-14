@@ -716,8 +716,12 @@ final class UpdateBadgeHost: NSView {
     }
 
     /// «Frame 3», sharp; the canvas is roomy enough for its blur.
+    static let haloSize = CGSize(width: 24, height: 20)
     static let sharpHalo: NSImage = canvas(44) { _ in
-        let halo = CGRect(x: 10, y: 12, width: 24, height: 20)
+        let halo = CGRect(
+            x: 22 - haloSize.width / 2, y: 22 - haloSize.height / 2,
+            width: haloSize.width, height: haloSize.height
+        )
         NSColor.systemBlue.setFill()
         NSBezierPath.smooth(halo, radius: halo.height / 2).fill()
     }
@@ -808,7 +812,14 @@ final class UpdateBadgeHost: NSView {
 
     override func layout() {
         super.layout()
-        plate.frame = bounds
+        // The hover fill wraps the plates with one even padding and stands
+        // the height of the tab plates: all derived from the halo, nothing
+        // literal.
+        let pad = (bounds.height - Self.haloSize.height) / 2
+        plate.frame = CGRect(
+            x: bounds.midX - Self.haloSize.width / 2 - pad, y: bounds.minY,
+            width: Self.haloSize.width + 2 * pad, height: bounds.height
+        )
         // The halo's canvas is bigger than the host, for its blur; the rest
         // sit on the host's own bounds.
         halo.frame = bounds.insetBy(dx: -7, dy: -7)
