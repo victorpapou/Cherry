@@ -340,10 +340,11 @@ final class MainWindowFactory {
             glyphs: [
                 .init(
                     content: .symbol("arrow.up"),
-                    size: 7,
+                    size: 9,
                     color: NSColor.black,
-                    frame: CGRect(x: 3.5, y: 3.5, width: 7, height: 7),
-                    weight: .black
+                    frame: CGRect(x: 2.5, y: 2.5, width: 9, height: 9),
+                    weight: .black,
+                    compositing: "multiplyBlendMode"
                 ),
             ],
             style: .glass
