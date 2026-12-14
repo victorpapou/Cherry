@@ -9,7 +9,16 @@ final class HeaderControl: NSView {
     var onRightClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     /// A soft fill under the mouse, for a part that shows no other sign.
-    var fills = false
+    var fills = false {
+        didSet {
+            // The plate's right to stand is decided from outside (the
+            // column's tick count). The change must repaint even when the
+            // pointer sits still, or the painted plate hangs over a click
+            // that emptied the column and nobody draws over it again.
+            guard fills != oldValue else { return }
+            needsDisplay = true
+        }
+    }
     var round: CGFloat = 6
 
     private var hovered = false {
