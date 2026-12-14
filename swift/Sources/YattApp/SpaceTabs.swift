@@ -615,6 +615,16 @@ final class SpaceTabs: NSView {
         }
     }
 
+    /// Where the open tab stands.
+    var openFrame: NSRect {
+        var x: CGFloat = 0
+        for tab in tabs {
+            if tab.id == current { return NSRect(x: x, y: 0, width: tab.face.width, height: Self.height) }
+            x += tab.face.width + Self.gap
+        }
+        return .zero
+    }
+
     private func place(animated: Bool) {
         var x: CGFloat = 0
         var spots: [NSRect] = []
@@ -1963,12 +1973,16 @@ final class TabScroller: NSScrollView {
         melt()
     }
 
-    /// Scrolled while the row was still narrower than its tabs, it stayed
-    /// there once given its width: the tabs stood 8 pt left, by the lights.
+    private var rested: CGFloat = 0
+
+    /// At launch the row is scrolled while still a stub; given its width it
+    /// stayed there, the first tab under the fade. A new width starts the row
+    /// over: from its beginning, only as far as the open tab needs.
     private func rest() {
-        let at = contentView.constrainBoundsRect(contentView.bounds).origin
-        guard at != contentView.bounds.origin else { return }
-        contentView.scroll(to: at)
+        guard bounds.width != rested else { return }
+        rested = bounds.width
+        contentView.scroll(to: NSPoint(x: -Self.spill, y: -Self.spill))
+        tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0))
         reflectScrolledClipView(contentView)
     }
 
