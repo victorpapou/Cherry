@@ -347,7 +347,6 @@ final class BoardView: NSView {
 
     private func rebuildColumns() {
         let switched = columnsContainer.spaceId != store.currentSpace
-        ScrollTrace.note("rebuild switched=\(switched) \(ScrollTrace.board(columnsScroll))")
         // A new name or sign is repainted where it is: rebuilding the board
         // made every column's badge blink.
         if !switched, columnsContainer.columns != store.columns,
@@ -412,11 +411,7 @@ final class BoardView: NSView {
         travel.damping = law.damping
         travel.duration = travel.settlingDuration
         CATransaction.begin()
-        CATransaction.setCompletionBlock {
-            old.removeFromSuperview()
-            ScrollTrace.note("slide done")
-        }
-        ScrollTrace.note("slide from=\(travel.fromValue ?? 0) width=\(width)")
+        CATransaction.setCompletionBlock { old.removeFromSuperview() }
         columnsContainer.layer?.add(travel, forKey: "space")
         CATransaction.commit()
     }

@@ -54,18 +54,9 @@ final class SwipeScrollView: NSScrollView {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         guard let window else { return }
-        traceMoves()
         monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
         ) { [weak self] event in
-            if let self {
-                ScrollTrace.note("press type=\(event.type.rawValue) over=\(over) \(ScrollTrace.board(self))")
-                for delay in [0.05, 0.15, 0.4, 1.0] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                        if let self { ScrollTrace.note("after +\(delay) \(ScrollTrace.board(self))") }
-                    }
-                }
-            }
             self?.letGo(cancelled: true)
             return event
         }
@@ -83,29 +74,7 @@ final class SwipeScrollView: NSScrollView {
         return pulled
     }
 
-    private var boundsObserver: NSObjectProtocol?
-
-    /// Temporary: every sideways move of the board, and who asked for it.
-    private func traceMoves() {
-        guard boundsObserver == nil else { return }
-        contentView.postsBoundsChangedNotifications = true
-        var last: CGFloat = 0
-        boundsObserver = NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification, object: contentView, queue: nil
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.contentView.bounds.minX != last else { return }
-                last = self.contentView.bounds.minX
-                let callers = Thread.callStackSymbols.dropFirst(3).prefix(24)
-                    .map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
-                ScrollTrace.note("moved x=\(last) by \(callers.joined(separator: " < "))")
-            }
-        }
-    }
-
     override func scrollWheel(with event: NSEvent) {
-        ScrollTrace.note("wheel phase=\(event.phase.rawValue) glide=\(event.momentumPhase.rawValue) "
-            + "dx=\(event.scrollingDeltaX) over=\(over) \(ScrollTrace.board(self))")
         guard Self.enabled else { return pan(event) }
         // Only fingers on the pad pull: momentum and wheels scroll as ever.
         if event.phase.contains(.began) {
@@ -162,7 +131,6 @@ final class SwipeScrollView: NSScrollView {
 
     /// The fingers are off: turn, or spring back.
     func letGo(cancelled: Bool) {
-        ScrollTrace.note("letGo over=\(over) armed=\(armed) cancelled=\(cancelled)")
         guard over != 0 else { return }
         let forward = over < 0
         let go = armed && !cancelled
