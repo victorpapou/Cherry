@@ -35,8 +35,6 @@ final class SpaceTabs: NSView {
     var onMove: ((String, Int) -> Void)?
     /// The row's width or the open tab changed: the scroller follows.
     var onPlaced: ((NSRect?) -> Void)?
-    /// The toolbar's hover, passed on: the pinned «+» shows itself with it.
-    var onBandHover: ((Bool) -> Void)?
     private var lifted: String?
 
     private let plate = TabPlate()
@@ -371,7 +369,6 @@ final class SpaceTabs: NSView {
             } else {
                 Glide.alpha(addButton, to: 0)
             }
-            onBandHover?(inside)
         }
         let area = NSTrackingArea(
             rect: rect, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: band
@@ -2167,7 +2164,6 @@ final class TabScroller: NSScrollView {
         pin.addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
         ))
-        tabs.onBandHover = { [weak self] in self?.bandHovered = $0 }
         automaticallyAdjustsContentInsets = false
         contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
         contentView = LevelClip()
@@ -2195,26 +2191,37 @@ final class TabScroller: NSScrollView {
 
     @objc private func addPinned() { guard pin.grown else { return }; tabs.onAdd?() }
 
-    /// Whether the toolbar's hover is on the band: the «+» grows out of its
-    /// soft mask, and the row melts deeper under it (owner 2026-12-15).
-    var bandHovered = false {
-        didSet {
-            guard bandHovered != oldValue else { return }
-            pin.grown = pinned && bandHovered
-            if pinned { meltRow(animated: true) }
-        }
-    }
-    /// The row has outgrown its room: the pin stands in for its «+».
+    /// While the row overflows, the «+» stands beside the search: it grows
+    /// out of its soft mask when the row stops fitting and folds back when
+    /// it fits again. It does not answer the hover — it is sticky (owner
+    /// 2026-12-15).
     private var pinned = false
+    /// How deep the edge has melted to take the pin in, 0…1: glided when the
+    /// row takes the pin in or lets it go (owner 2026-12-15).
+    private var meltDeep: CGFloat = 0
 
     override func mouseEntered(with event: NSEvent) { pin.contentTintColor = Palette.textPrimary }
     override func mouseExited(with event: NSEvent) { pin.contentTintColor = Palette.textSecondary }
 
     private func fit() {
         let most = max(80, room - headroom)
+        let was = pinned
         pinned = tabs.fullWidth > most
         tabs.pinsAdd = pinned
-        pin.grown = pinned && bandHovered
+        pin.grown = pinned
+        // The edge melts a «+» deeper to take the pin in, and gives it back
+        // when the row fits again (owner 2026-12-15).
+        if pinned != was {
+            if window?.isVisible == true {
+                Glide.value(self, "meltDeep", from: meltDeep, to: pinned ? 1 : 0, law: Motion.fast.eased) {
+                    [weak self] value in
+                    self?.meltDeep = value
+                    self?.meltRow()
+                }
+            } else {
+                meltDeep = pinned ? 1 : 0
+            }
+        }
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
         wide?.constant = min(size.width, pinned ? most - SpaceTabs.height : most) + 2 * Self.spill
@@ -2254,14 +2261,12 @@ final class TabScroller: NSScrollView {
         if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
     }
 
-    @objc private func melt() { meltRow(animated: false) }
+    @objc private func melt() { meltRow() }
 
-    /// The row's ends are soft. On the band's hover the trailing edge melts
-    /// deeper — a full «+» wider — so the sticky «+» stands in melted glass,
-    /// as the tab's name melts under its dots (owner 2026-12-15). The melt
-    /// plays wherever the row is scrolled, at its end too: there the tail
-    /// itself gives the «+» its room.
-    private func meltRow(animated: Bool) {
+    /// The row's ends are soft. While the pin stands at its end the edge
+    /// melts a «+» deeper to take it in, as the tab's name melts under its
+    /// dots — wherever the row is scrolled, at its end too (owner 2026-12-15).
+    private func meltRow() {
         let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
         // Where the hand holds the row while it overflows: a resize that
         // made it fit and took the room away brings it back there (owner
@@ -2270,18 +2275,21 @@ final class TabScroller: NSScrollView {
         guard over > 0.5, bounds.width > 64 else { layer?.mask = nil; return }
         let x = contentView.bounds.minX + Self.spill
         let edge = Self.fadeLength / bounds.width
-        let deep = bandHovered && pinned
-        let trailing = 1 - (deep ? Self.fadeLength + SpaceTabs.height : Self.fadeLength) / bounds.width
+        let zone = Self.fadeLength + SpaceTabs.height * meltDeep
+        let trailing = 1 - zone / bounds.width
         let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
         CATransaction.begin()
-        CATransaction.setDisableActions(!animated || window == nil)
-        CATransaction.setAnimationDuration(Motion.Time.fast)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        CATransaction.setDisableActions(true)
         fade.frame = bounds
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
-        // At the end the row ends flush; under the hover its tail melts too.
-        fade.colors = [x > 0.5 ? clear : black, black, black, x < over - 0.5 || deep ? clear : black]
+        // Mid-row the cut fades full; at the end the tail melts as deep as
+        // the edge has taken the pin in.
+        let ink = x < over - 0.5 ? 0 : 1 - meltDeep
+        fade.colors = [
+            x > 0.5 ? clear : black, black, black,
+            NSColor.black.withAlphaComponent(ink).cgColor,
+        ]
         fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(trailing)), 1]
         layer?.mask = fade
         CATransaction.commit()
