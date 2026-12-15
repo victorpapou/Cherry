@@ -92,18 +92,43 @@ final class IconGrid: NSView {
     /// A light wash of the chosen colour behind the chosen icon.
     private let wash = WashView()
     /// What the chosen sign is painted with.
+    /// The colour stands as it is painted now: the glide reads it to start
+    /// from where the last one stopped.
+    private var shownTint = Palette.accent
+    /// The ends of the running blend; the apply closure reads them, so a
+    /// retarget mid-flight turns from where the colour is.
+    private var blendFrom = Palette.accent
+    private var blendTo = Palette.accent
+
     var tint = Palette.accent {
         didSet {
             guard tint != oldValue else { return }
-            // Straight assignments, no transitions: the wash is a 12% film
-            // and the tint swap reads at once (owner 2026-12-15). A fade on
-            // the chosen sign's own layer crossfaded over the bounce's
-            // rebuilt symbol layers and left ghosts on the cell.
-            wash.tint = tint
-            if let index = names.firstIndex(of: current), icons.indices.contains(index) {
-                icons[index].contentTintColor = tint
+            // The colour glides over, as the swatch's hover does (owner
+            // 2026-12-15). Carried per tick, not by a transition: a fade on
+            // the sign's own layer crossfaded over the bounce's rebuilt
+            // layers and left ghosts on the cell.
+            blendFrom = shownTint
+            blendTo = tint
+            Glide.value(self, "tint", from: 0, to: 1, law: Motion.fast.eased) { [weak self] t in
+                guard let self else { return }
+                let now = Self.blend(self.blendFrom, t, self.blendTo)
+                self.shownTint = now
+                // Per-tick changes on a layer-backed view must not queue
+                // implicit animations (the plate's lesson).
+                CATransaction.setDisableActions(true)
+                self.wash.tint = now
+                if let index = self.names.firstIndex(of: self.current), self.icons.indices.contains(index) {
+                    self.icons[index].contentTintColor = now
+                }
             }
         }
+    }
+
+    /// `t` of the way from one colour to the next, in one colourspace.
+    private static func blend(_ from: NSColor, _ t: CGFloat, _ to: NSColor) -> NSColor {
+        guard t > 0 else { return from }
+        let light = from.usingColorSpace(.sRGB) ?? from
+        return light.blended(withFraction: t, of: to.usingColorSpace(.sRGB) ?? to) ?? to
     }
 
     /// The bounce plays out: a hover that returns mid-flight waits for the
