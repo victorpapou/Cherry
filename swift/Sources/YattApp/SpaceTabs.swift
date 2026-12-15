@@ -2197,53 +2197,15 @@ final class TabScroller: NSScrollView {
 
     @objc private func addPinned() { guard pinOn else { return }; tabs.onAdd?() }
 
-    /// Whether the toolbar's hover is on the band: the pin shows with it.
-    var bandHovered = false { didSet { showPin() } }
+    /// Whether the toolbar's hover is on the band: the row melts deeper
+    /// under the sticky «+» (owner 2026-12-15).
+    var bandHovered = false {
+        didSet { if bandHovered != oldValue, pinned { meltRow(animated: true) } }
+    }
     /// The row has outgrown its room: the pin stands in for its «+».
     private var pinned = false
     /// The pin is standing now; its click works only while it is.
     private var pinOn = false
-    private var pinGeneration = 0
-
-    /// The pin follows the row's own «+»: it is on the band's hover only,
-    /// and it slides out of the row's soft edge, as the tab's name melts
-    /// under its dots (owner 2026-12-15).
-    private func showPin() {
-        let on = pinned && bandHovered
-        guard on != pinOn else { return }
-        pinOn = on
-        pinGeneration += 1
-        if on { pin.isHidden = false }
-        dressPin(on: on, animated: pin.window != nil)
-        guard !on else { return }
-        let generation = pinGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.fast) { [weak self] in
-            guard let self, self.pinGeneration == generation, !self.pinOn else { return }
-            self.pin.isHidden = true
-        }
-    }
-
-    /// The mask is always on: black over the sign, its soft edge parked past
-    /// the end. The reveal is the mask's own width: the sign grows out of
-    /// its beginning with a soft tip, as the dots do (owner 2026-12-15).
-    private func dressPin(on: Bool, animated: Bool) {
-        let side = pin.bounds.width, height = pin.bounds.height
-        guard side > 1 else { return }
-        let wide = side + Self.fadeLength
-        let mask = pin.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
-        CATransaction.begin()
-        CATransaction.setDisableActions(!animated || pin.window == nil)
-        CATransaction.setAnimationDuration(Motion.Time.fast)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        mask.startPoint = CGPoint(x: 0, y: 0.5)
-        mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-        mask.locations = [0, NSNumber(value: Double(side / wide)), 1]
-        mask.anchorPoint = .zero
-        mask.frame = CGRect(x: 0, y: 0, width: on ? wide : 0, height: height)
-        pin.layer?.mask = mask
-        CATransaction.commit()
-    }
 
     override func mouseEntered(with event: NSEvent) { pin.contentTintColor = Palette.textPrimary }
     override func mouseExited(with event: NSEvent) { pin.contentTintColor = Palette.textSecondary }
@@ -2252,7 +2214,10 @@ final class TabScroller: NSScrollView {
         let most = max(80, room - headroom)
         pinned = tabs.fullWidth > most
         tabs.pinsAdd = pinned
-        showPin()
+        // The «+» is sticky: it stands while the row overflows, and on hover
+        // the gradient under it does the talking.
+        pinOn = pinned
+        pin.isHidden = !pinned
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
         wide?.constant = min(size.width, pinned ? most - SpaceTabs.height : most) + 2 * Self.spill
@@ -2263,9 +2228,6 @@ final class TabScroller: NSScrollView {
         super.layout()
         rest()
         melt()
-        // The pin's bounds arrive with the titlebar's layout: its mask
-        // follows them.
-        dressPin(on: pinOn, animated: true)
     }
 
     private var rested: CGFloat = 0
@@ -2286,19 +2248,28 @@ final class TabScroller: NSScrollView {
         if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
     }
 
-    @objc private func melt() {
+    @objc private func melt() { meltRow(animated: false) }
+
+    /// The row's ends are soft. On the band's hover the trailing edge melts
+    /// deeper — a full «+» wider — so the sticky «+» stands in melted glass,
+    /// as the tab's name melts under its dots (owner 2026-12-15).
+    private func meltRow(animated: Bool) {
         let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
         guard over > 0.5, bounds.width > 64 else { layer?.mask = nil; return }
         let x = contentView.bounds.minX + Self.spill
-        let edge = 32 / bounds.width
+        let edge = Self.fadeLength / bounds.width
+        let deep = Self.fadeLength + SpaceTabs.height
+        let trailing = 1 - (bandHovered && pinned ? deep : Self.fadeLength) / bounds.width
         let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
         CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        CATransaction.setDisableActions(!animated || window == nil)
+        CATransaction.setAnimationDuration(Motion.Time.fast)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         fade.frame = bounds
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
         fade.colors = [x > 0.5 ? clear : black, black, black, x < over - 0.5 ? clear : black]
-        fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
+        fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(trailing)), 1]
         layer?.mask = fade
         CATransaction.commit()
     }
