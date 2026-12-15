@@ -1,10 +1,10 @@
 import AppKit
-import CoreImage
 
-/// «Что нового» (owner 2026-12-15): слой поверх окна настроек без стекла —
-/// сами страницы уходят под блюр (снимок контента, CIGaussianBlur), а текст
-/// лежит поверх прямо. Список — с GitHub Releases (owner 2026-12-15: сеть,
-/// как у обновлений).
+/// «Что нового» (owner 2026-12-15): слой поверх окна настроек — плашка с
+/// backdrop-blur (NSVisualEffectView `.withinWindow`: она живьём размывает
+/// страницы под собой, без снимка и без своего стекла), без рамки и
+/// затемнения, углы режет само окно. Список — с GitHub Releases
+/// (owner 2026-12-15: сеть, как у обновлений).
 @MainActor
 final class ReleaseHistoryController: NSViewController {
     /// One release as GitHub tells it.
@@ -35,9 +35,6 @@ final class ReleaseHistoryController: NSViewController {
         static let buttonMargin: CGFloat = 20
         /// The list ends over the button, not under it.
         static let listBottom: CGFloat = 72
-        /// How much the pages melt under the layer (owner 2026-12-15: the
-        /// headings stay readable, tune on sight).
-        static let blur: CGFloat = 8
     }
 
     private static let feed = URL(
@@ -92,9 +89,6 @@ final class ReleaseHistoryController: NSViewController {
 
     /// The window the layer lies over; nil while away.
     private weak var host: NSWindow?
-    /// The pages that stand melted under the layer; they come back on
-    /// close.
-    private weak var covered: NSView?
     private(set) var isShown = false
     private let stack = NSStackView()
     private var loaded = false
@@ -102,57 +96,15 @@ final class ReleaseHistoryController: NSViewController {
     /// The layer with everything on it.
     private(set) var plate = NSView()
 
-    /// The pages' own picture, melted: the islands blur under the text
-    /// (owner 2026-12-15). The snapshot keeps the pages' alpha — the
-    /// window's own glass shows through, so the tone stays the live one. A
-    /// whole-window snapshot was lighter: its vibrancy view renders flat
-    /// offscreen, not as the desk shows it. The blur eats past the edges,
-    /// so the picture is taken with room all around.
-    private func meltedPages(of pages: NSView) -> NSImageView? {
-        let margin: CGFloat = Metrics.blur
-        let room = pages.bounds.insetBy(dx: -margin, dy: -margin)
-        guard let rep = pages.bitmapImageRepForCachingDisplay(in: room) else { return nil }
-        pages.cacheDisplay(in: room, to: rep)
-        guard let taken = rep.cgImage else { return nil }
-        let melted = CIImage(cgImage: taken)
-            .clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: Metrics.blur])
-        let context = CIContext()
-        guard let image = context.createCGImage(melted, from: CIImage(cgImage: taken).extent) else {
-            return nil
-        }
-        let picture = NSImageView(image: NSImage(cgImage: image, size: room.size))
-        picture.frame = room
-        picture.autoresizingMask = [.width, .height]
-        picture.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(picture)
-        NSLayoutConstraint.activate([
-            picture.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -margin),
-            picture.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: margin),
-            picture.topAnchor.constraint(equalTo: view.topAnchor, constant: -margin),
-            picture.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: margin),
-        ])
-        return picture
-    }
-
-    /// The layer over the window's content: the islands blur under the text,
-    /// no glass of its own (owner 2026-12-15). The crisp pages step away —
-    /// only their melted copy stands over the window's own glass.
-    func present(over parent: NSWindow, pages: NSView) {
+    /// The layer over the window's content: a backdrop-blur plate — the
+    /// pages blur live under it, no snapshot, no glass of its own
+    /// (owner 2026-12-15).
+    func present(over parent: NSWindow) {
         guard !isShown, let content = parent.contentView else { return }
         host = parent
         isShown = true
         view.frame = content.bounds
         view.autoresizingMask = [.width, .height]
-        // The pages first, then the text: the layer has no ground of its own.
-        let melted = meltedPages(of: pages)
-        if let melted {
-            view.addSubview(melted)
-            // Only with a melt to show: otherwise the window would stand
-            // empty.
-            pages.isHidden = true
-            covered = pages
-        }
         content.addSubview(view, positioned: .above, relativeTo: nil)
         pose(0)
         Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.bouncy2, apply: { [weak self] in
@@ -170,8 +122,6 @@ final class ReleaseHistoryController: NSViewController {
             pose($0)
         }, done: { [weak self] in
             self?.view.removeFromSuperview()
-            self?.covered?.isHidden = false
-            self?.covered = nil
         })
     }
 
@@ -191,6 +141,22 @@ final class ReleaseHistoryController: NSViewController {
     override func loadView() {
         let root = NSView()
         root.wantsLayer = true
+
+        // The backdrop-blur plate: it blurs the pages live where they stand
+        // (owner 2026-12-15), the same material the window's own ground
+        // wears, so the tone stays of a kind with it.
+        let blur = NSVisualEffectView()
+        blur.material = .popover
+        blur.blendingMode = .withinWindow
+        blur.state = .active
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(blur)
+        NSLayoutConstraint.activate([
+            blur.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            blur.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            blur.topAnchor.constraint(equalTo: root.topAnchor),
+            blur.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
 
         let title = NSTextField(labelWithString: "Что нового")
         title.font = .systemFont(ofSize: 15, weight: .bold)

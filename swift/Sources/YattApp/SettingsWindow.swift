@@ -1070,7 +1070,7 @@ final class SettingsWindow {
         guard releaseHistory?.isShown != true else { return }
         let controller = ReleaseHistoryController()
         releaseHistory = controller
-        controller.present(over: window, pages: host.view)
+        controller.present(over: window)
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
