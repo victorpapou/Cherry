@@ -1089,14 +1089,13 @@ final class TabFace: NSView {
     /// Static text: the colour never changes, only the opacity — 0.8 the
     /// idle tab, 1 under the mouse and on the open one; the плашка goes
     /// with it (owner 2026-12-15).
+    /// Static text, always primary: the open tab and the one under the
+    /// mouse stand at full ink; the idle ones go by opacity — the name a
+    /// touch quieter than its плашка (owner 2026-12-15). Nothing depends
+    /// on the window's key state.
     private func tint() {
-        let idle = window?.isKeyWindow == false
-        let color = isHovered ? Palette.textPrimary : idle ? Palette.textSecondary : rest
         if label.textColor != Palette.textPrimary { label.textColor = Palette.textPrimary }
-        // The open tab and the one under the mouse stand at full ink; the
-        // idle ones go by opacity — the name a touch quieter than its
-        // плашка (owner 2026-12-15).
-        let on = color == Palette.textPrimary
+        let on = isHovered || rest == Palette.textPrimary
         label.alphaValue = on ? 1 : 0.6
         badge.alphaValue = on ? 1 : 0.9
     }
