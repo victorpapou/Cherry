@@ -413,8 +413,8 @@ final class MainWindowFactory {
             NSLayoutConstraint.activate([
                 pin.leadingAnchor.constraint(equalTo: board.tabScroller.trailingAnchor, constant: -TabScroller.spill),
                 pin.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
-                pin.widthAnchor.constraint(equalToConstant: 28),
-                pin.heightAnchor.constraint(equalToConstant: 28),
+                pin.widthAnchor.constraint(equalToConstant: SpaceTabs.height),
+                pin.heightAnchor.constraint(equalToConstant: SpaceTabs.height),
             ])
         }
         window.toolbarStyle = .unified

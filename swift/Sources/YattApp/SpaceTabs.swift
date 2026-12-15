@@ -34,6 +34,8 @@ final class SpaceTabs: NSView {
     var onMove: ((String, Int) -> Void)?
     /// The row's width or the open tab changed: the scroller follows.
     var onPlaced: ((NSRect?) -> Void)?
+    /// The toolbar's hover, passed on: the pinned «+» shows itself with it.
+    var onBandHover: ((Bool) -> Void)?
     private var lifted: String?
 
     private let plate = TabPlate()
@@ -47,7 +49,7 @@ final class SpaceTabs: NSView {
     private let addButton = NSButton()
 
     /// Rex's row (measured 2026-12-13).
-    private static let height: CGFloat = 30
+    static let height: CGFloat = 30
     /// The time to take a deletion back.
     static let grace: TimeInterval = 5
     /// Spaces on their way out, and when they go.
@@ -368,6 +370,7 @@ final class SpaceTabs: NSView {
             } else {
                 Glide.alpha(addButton, to: 0)
             }
+            onBandHover?(inside)
         }
         let area = NSTrackingArea(
             rect: rect, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: band
@@ -2120,8 +2123,10 @@ final class TabScroller: NSScrollView {
     let tabs: SpaceTabs
     private let fade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
-    /// The «+» that stays put beside the search while the row scrolls.
-    let pin: NSButton = BareButton(symbol: "plus")
+    /// The «+» that stays put beside the search while the row scrolls: the
+    /// row's own «+», standing in for it, in its size and its ink (owner
+    /// 2026-12-15).
+    let pin = NSButton()
     private var sideways: Bool?
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
@@ -2151,8 +2156,16 @@ final class TabScroller: NSScrollView {
         pin.toolTip = "Новый спейс"
         pin.translatesAutoresizingMaskIntoConstraints = false
         pin.isHidden = true
+        pin.alphaValue = 0
+        pin.contentTintColor = Palette.textSecondary
+        pin.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
+        pin.isBordered = false
         pin.target = self
         pin.action = #selector(addPinned)
+        pin.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
+        tabs.onBandHover = { [weak self] in self?.bandHovered = $0 }
         automaticallyAdjustsContentInsets = false
         contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
         contentView = LevelClip()
@@ -2180,13 +2193,33 @@ final class TabScroller: NSScrollView {
 
     @objc private func addPinned() { tabs.onAdd?() }
 
+    /// Whether the toolbar's hover is on the band: the pin shows with it.
+    var bandHovered = false { didSet { showPin() } }
+    /// The row has outgrown its room: the pin stands in for its «+».
+    private var pinned = false
+
+    /// The pin follows the row's own «+»: it is on the band's hover only,
+    /// quick to come, softer to go (owner 2026-12-15).
+    private func showPin() {
+        if pinned, bandHovered {
+            pin.isHidden = false
+            Glide.alpha(pin, to: 1, law: Motion.faster.eased)
+        } else if !pin.isHidden {
+            Glide.alpha(pin, to: 0, law: Motion.faster.eased) { [pin] in pin.isHidden = true }
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { pin.contentTintColor = Palette.textPrimary }
+    override func mouseExited(with event: NSEvent) { pin.contentTintColor = Palette.textSecondary }
+
     private func fit() {
         let most = max(80, room - headroom)
-        tabs.pinsAdd = tabs.fullWidth > most
-        pin.isHidden = !tabs.pinsAdd
+        pinned = tabs.fullWidth > most
+        tabs.pinsAdd = pinned
+        showPin()
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
-        wide?.constant = min(size.width, tabs.pinsAdd ? most - 28 : most) + 2 * Self.spill
+        wide?.constant = min(size.width, pinned ? most - SpaceTabs.height : most) + 2 * Self.spill
         melt()
     }
 
@@ -2228,28 +2261,79 @@ final class TabScroller: NSScrollView {
 
     /// A plain wheel turns the row too. The whole gesture is moved here, by
     /// one axis chosen as it starts: handing it back and forth to the system
-    /// made it jerk (owner 2026-12-14).
+    /// made it jerk (owner 2026-12-14). Past an ends a precise pull meets
+    /// growing resistance, and springs home when the hand is off (owner
+    /// 2026-12-15).
     override func scrollWheel(with event: NSEvent) {
-        if event.phase.contains(.began) { sideways = nil }
+        if event.phase.contains(.began) {
+            sideways = nil
+            // A new hand takes the row: the spring home is off.
+            banding = false
+        }
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
         let across = sideways ?? (abs(dx) >= abs(dy))
         if dx != 0 || dy != 0, !event.phase.isEmpty || !event.momentumPhase.isEmpty { sideways = across }
         let step = (across ? dx : dy) * (event.hasPreciseScrollingDeltas ? 1 : 10)
+        guard step != 0 else { return }
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
+        let natural = contentView.bounds.minX - step
+        let over = natural < -Self.spill ? -Self.spill - natural : natural > end ? natural - end : 0
+        let x: CGFloat
+        if over > 0, event.hasPreciseScrollingDeltas {
+            // The farther the hand pulls, the harder the end holds.
+            let dim = bounds.width * 0.55
+            let give = dim * (1 - 1 / (over / dim + 1))
+            clip.give = give + 1
+            x = natural < -Self.spill ? -Self.spill - give : end + give
+        } else {
+            clip.give = 0
+            x = min(max(natural, -Self.spill), end)
+        }
+        scroll(to: x)
+        if over > 0, event.hasPreciseScrollingDeltas,
+           event.phase.contains(.ended) || event.momentumPhase == .ended
+            || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
+            springHome()
+        }
+    }
+
+    private var banding = false
+
+    private func scroll(to x: CGFloat) {
         contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
     }
+
+    /// The row springs home from wherever the band left it.
+    private func springHome() {
+        let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
+        banding = true
+        Glide.value(self, "band", from: 0, to: min(max(contentView.bounds.minX, -Self.spill), end),
+                    law: PointSpring(spring: Motion.slow.bouncy1)) { [weak self] x in
+            guard let self, self.banding else { return }
+            self.clip.give = 0
+            self.scroll(to: x)
+        }
+    }
+
+    private var clip: LevelClip { contentView as! LevelClip }
 }
 
 /// The row goes sideways only: it cannot be pulled up or down.
 private final class LevelClip: NSClipView {
+    /// How far the rubber band may pull past the ends while it is loose.
+    var give: CGFloat = 0
+
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
         rect.origin.y = -TabScroller.spill
-        // A row that fits has one place; a longer one stays within its ends.
+        // A row that fits has one place; a longer one stays within its ends —
+        // plus whatever the band is holding it past them.
         let end = (documentView?.frame.width ?? 0) - rect.width + TabScroller.spill
-        rect.origin.x = min(max(proposed.origin.x, -TabScroller.spill), max(-TabScroller.spill, end))
+        rect.origin.x = min(
+            max(proposed.origin.x, -TabScroller.spill - give),
+            max(-TabScroller.spill, end + give)
+        )
         return rect
     }
 }
