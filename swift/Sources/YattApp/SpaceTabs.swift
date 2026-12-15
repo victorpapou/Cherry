@@ -812,12 +812,37 @@ final class TabFace: NSView {
     private var rest = Palette.textPrimary
 
     private var plateColor: UInt8?
+    /// A swap is let finish: a change on top of it waits for the last of
+    /// them, as the icons do (`SwapIcon`), and the last colour wins
+    /// (owner 2026-12-15). The transition then runs from the colour the
+    /// pointer left, not from the space's own.
+    private static let settle: TimeInterval = 0.28
+    private var pendingColor: UInt8?
+    private var swapped = Date.distantPast
+    private var colorTimer: Timer?
 
     func timer(_ look: PlateTimer?) { badge.timer = look }
 
     func plateIcon(_ name: String) { badge.icon = name }
 
     func tintPlate(_ color: UInt8) {
+        guard color != pendingColor else { return }
+        pendingColor = color
+        colorTimer?.invalidate()
+        let wait = max(0, Self.settle - Date().timeIntervalSince(swapped))
+        guard wait > 0 else { return showPlate() }
+        let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showPlate() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        colorTimer = timer
+    }
+
+    private func showPlate() {
+        guard let color = pendingColor else { return }
+        pendingColor = nil
+        colorTimer = nil
+        swapped = Date()
         if plateColor != nil, plateColor != color { badge.wipe() }
         plateColor = color
         badge.tint = SpacePalette.color(color)
@@ -1499,6 +1524,18 @@ final class TabMenu: NSView {
     private var restore: () -> Void = {}
     private var picked: UInt8 = 0
     private var swatches: [Swatch] = []
+    /// The held return to the space's own colour, cancelled when another
+    /// swatch takes the pointer.
+    private var revert: DispatchWorkItem?
+
+    /// A light log of the palette's doings, on `YATT_MENU_DEBUG=1`
+    /// (owner 2026-12-15).
+    private static let debug = ProcessInfo.processInfo.environment["YATT_MENU_DEBUG"] == "1"
+
+    private static func log(_ line: String) {
+        guard debug else { return }
+        NSLog("palette: \(line)")
+    }
 
     init(
         _ rows: [Row], color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
@@ -1550,6 +1587,8 @@ final class TabMenu: NSView {
         let step = (size.width - 2 * left - side) / CGFloat(count - 1)
         for number in 0..<count {
             let swatch = Swatch(number) { [weak self, weak grid] in
+                self?.revert?.cancel()
+                self?.revert = nil
                 grid?.tint = SpacePalette.color(number) ?? .systemGray
                 self?.swatches.forEach { $0.chosen = $0.number == number }
                 self?.picked = number
@@ -1557,8 +1596,26 @@ final class TabMenu: NSView {
             }
             swatch.onHover = { [weak self, weak grid] inside in
                 guard let self else { return }
-                grid?.tint = SpacePalette.color(inside ? number : picked) ?? .systemGray
-                self.tryColor(inside ? number : nil)
+                Self.log("swatch \(number) \(inside ? "in" : "out"), picked \(self.picked)")
+                if inside {
+                    // Another swatch took the pointer: the return is off.
+                    self.revert?.cancel()
+                    self.revert = nil
+                    grid?.tint = SpacePalette.color(number) ?? .systemGray
+                    self.tryColor(number)
+                } else {
+                    // Crossing a gap lands on the next swatch before this
+                    // runs, so the own colour never flashes through
+                    // (owner 2026-12-15).
+                    let step = DispatchWorkItem { [weak self, weak grid] in
+                        guard let self else { return }
+                        Self.log("revert to \(self.picked)")
+                        grid?.tint = SpacePalette.color(self.picked) ?? .systemGray
+                        self.tryColor(nil)
+                    }
+                    self.revert = step
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.faster, execute: step)
+                }
             }
             swatch.frame = NSRect(
                 x: left + CGFloat(number) * step, y: top + Self.rule + (Self.paletteRow - side) / 2,
@@ -1579,6 +1636,8 @@ final class TabMenu: NSView {
     override func viewWillMove(toWindow window: NSWindow?) {
         super.viewWillMove(toWindow: window)
         guard window == nil, self.window != nil else { return }
+        revert?.cancel()
+        revert = nil
         tryColor(nil)
         restore()
     }
