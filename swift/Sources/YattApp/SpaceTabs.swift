@@ -1097,7 +1097,7 @@ final class TabFace: NSView {
         // idle ones go by opacity — the name a touch quieter than its
         // плашка (owner 2026-12-15).
         let on = color == Palette.textPrimary
-        label.alphaValue = on ? 1 : 0.8
+        label.alphaValue = on ? 1 : 0.6
         badge.alphaValue = on ? 1 : 0.9
     }
 
