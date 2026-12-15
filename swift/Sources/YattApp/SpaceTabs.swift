@@ -195,11 +195,7 @@ final class SpaceTabs: NSView {
             let tab = tabs[index]
             let name = note?.space == space.id && space.id != current
                 ? "\(space.name) · \(note?.text ?? "")" : space.name
-            let left = moved && tab.button.isCurrent && space.id != current
-            tab.face.show(
-                name, space.id == current ? Palette.textPrimary : Palette.textSecondary,
-                over: left ? Motion.Time.slower : nil
-            )
+            tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
             tab.twin.show(name, Palette.textPrimary)
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
@@ -1043,25 +1039,24 @@ final class TabFace: NSView {
         }
     }
 
-    func show(_ name: String, _ color: NSColor, over time: CFTimeInterval? = nil) {
+    func show(_ name: String, _ color: NSColor) {
         label.stringValue = name
         rest = color
-        tint(over: time)
+        tint()
         needsLayout = true
     }
 
-    /// Under the mouse the name lights up, crossfading as Rex's does.
-    private func tint(over time: CFTimeInterval? = nil) {
-        // An inactive window hushes even the open tab's name.
+    /// Static text: the colour never changes, only the opacity — 0.8 the
+    /// idle tab, 1 under the mouse and on the open one; the плашка goes
+    /// with it (owner 2026-12-15).
+    private func tint() {
         let idle = window?.isKeyWindow == false
         let color = isHovered ? Palette.textPrimary : idle ? Palette.textSecondary : rest
-        guard color != label.textColor else { return }
-        if window != nil {
-            let transition = CATransition()
-            transition.duration = time ?? Self.glide
-            label.layer?.add(transition, forKey: "tint")
-        }
-        label.textColor = color
+        if label.textColor != Palette.textPrimary { label.textColor = Palette.textPrimary }
+        let target: CGFloat = color == Palette.textPrimary ? 1 : 0.8
+        guard label.alphaValue != target || badge.alphaValue != target else { return }
+        label.alphaValue = target
+        badge.alphaValue = target
     }
 
     /// Slides in from the right edge to end just short of the button's
