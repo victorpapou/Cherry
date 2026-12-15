@@ -727,8 +727,9 @@ final class SpaceTabs: NSView {
                 self?.faces(of: id).forEach { $0.plateIcon(name) }
             },
             chosen: { [weak self] in
-                // A pick lands: the plate is tossed (owner 2026-12-15).
-                self?.faces(of: id).forEach { $0.toss() }
+                // An icon pick lands: the plate pops and the sign bounces
+                // with it, as the space disc (owner 2026-12-15).
+                self?.faces(of: id).forEach { $0.toss(iconBounces: true) }
             }
         )) {
             [weak self] in self?.dropdown?.close()
@@ -834,8 +835,9 @@ final class TabFace: NSView {
 
     func plateIcon(_ name: String) { badge.icon = name }
 
-    /// The plate is tossed when a pick lands (owner 2026-12-15).
-    func toss() { badge.bounce() }
+    /// The plate pops when a pick lands (owner 2026-12-15); with an icon
+    /// pick the sign bounces with it.
+    func toss(iconBounces: Bool = false) { badge.bounce(iconBounces: iconBounces) }
 
     func tintPlate(_ color: UInt8) {
         guard color != pendingColor else { return }
@@ -1207,6 +1209,8 @@ private enum Dust {
 
 private final class BadgeSign: ObservableObject {
     @Published var symbol = SpaceIcons.standard
+    /// Bumped when an icon pick lands; the bump drives the system bounce.
+    @Published var bounce = 0
 }
 
 private struct BadgeSignView: View {
@@ -1214,6 +1218,7 @@ private struct BadgeSignView: View {
 
     var body: some View {
         SwapIcon(symbol: sign.symbol)
+            .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1270,41 +1275,31 @@ private final class BadgeView: NSView {
         CATransaction.commit()
     }
 
-    /// Where the plate rests; the toss moves it about this centre.
+    /// Where the plate rests; the pop grows it about this centre.
     private var resting: NSRect = .zero
-    private var swell: CGFloat = 1
-    private var lift: CGFloat = 0 {
-        didSet { pose() }
+    private var swell: CGFloat = 1 {
+        didSet {
+            guard resting.width > 0 else { return }
+            let width = resting.width * swell, height = resting.height * swell
+            frame = NSRect(
+                x: resting.midX - width / 2, y: resting.midY - height / 2,
+                width: width, height: height
+            )
+        }
     }
 
-    private func pose() {
-        guard resting.width > 0 else { return }
-        let width = resting.width * swell, height = resting.height * swell
-        frame = NSRect(
-            x: resting.midX - width / 2, y: resting.midY - height / 2 + lift,
-            width: width, height: height
-        )
-    }
-
-    /// Tossed when a pick lands (owner 2026-12-15): the whole plate flies —
-    /// up on the fast ease, swelling, and back down on the bouncy spring.
-    /// The sign rides inside it, nothing hops apart.
-    func bounce() {
+    /// Popped when a pick lands (owner 2026-12-15): the plate swells and
+    /// falls back on the bouncy spring. With an icon pick the sign bounces
+    /// inside it too, as the space disc's does.
+    func bounce(iconBounces: Bool = false) {
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         resting = frame
-        let rise: (CGFloat) -> Void = { [weak self] in self?.lift = $0 }
-        Glide.value(self, "lift", from: lift, to: 4, law: Motion.fast.eased, apply: rise, done: { [weak self] in
-            guard let self else { return }
-            Glide.value(self, "lift", from: lift, to: 0, law: Motion.slow.bouncy1, apply: rise)
-        })
-        let grow: (CGFloat) -> Void = { [weak self] in
-            self?.swell = $0
-            self?.pose()
-        }
+        let grow: (CGFloat) -> Void = { [weak self] in self?.swell = $0 }
         Glide.value(self, "swell", from: swell, to: 1.22, law: Motion.fast.eased, apply: grow, done: { [weak self] in
             guard let self else { return }
             Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
+        if iconBounces { sign.bounce += 1 }
     }
 
     var pulses = false {
