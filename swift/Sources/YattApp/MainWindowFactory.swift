@@ -718,13 +718,6 @@ final class UpdateBadgeHost: NSView {
         return NSImage(cgImage: output, size: image.size)
     }
 
-    /// Out of focus only the colour goes, as on the lights.
-    private static func greyed(_ image: NSImage) -> NSImage {
-        let source = CIImage(data: image.tiffRepresentation!)!
-        let grey = source.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0])
-        return NSImage(cgImage: CIContext().createCGImage(grey, from: source.extent)!, size: image.size)
-    }
-
     /// «Frame 3», sharp; the canvas is roomy enough for its blur.
     static let haloSize = CGSize(width: 24, height: 20)
 
@@ -732,9 +725,8 @@ final class UpdateBadgeHost: NSView {
     /// between them — then blurred. On the light theme the halo stands
     /// back at half opacity (owner 2026-12-15). Built once per kind.
     private static var plates: [String: NSImage] = [:]
-
-    private static func plate(halo: Bool, dark: Bool, dimmed: Bool) -> NSImage {
-        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light") \(dimmed ? "grey" : "full")"
+    private static func plate(halo: Bool, dark: Bool) -> NSImage {
+        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light")"
         if let made = plates[key] { return made }
         var sharp: NSImage!
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
@@ -759,9 +751,8 @@ final class UpdateBadgeHost: NSView {
             }
         }
         let soft = blurred(sharp, radius: halo ? 3 : 1.5)
-        let made = dimmed ? greyed(soft) : soft
-        plates[key] = made
-        return made
+        plates[key] = soft
+        return soft
     }
 
     /// The glyph, `arrow.up` at 9 heavy, white, with the system-blue shadow
@@ -785,8 +776,6 @@ final class UpdateBadgeHost: NSView {
     /// Rounds of the arrow's drawing, for the tests.
     private(set) var rounds = 0
     private let arrow = NSImageView(frame: .zero)
-    private var signObservers: [NSObjectProtocol] = []
-    private var dimmed = false
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
@@ -848,7 +837,7 @@ final class UpdateBadgeHost: NSView {
     /// Takes up the updater's word: there or not, at work or not.
     func follow() {
         let busy = UpdateStatus.busy
-        arrow.alphaValue = busy ? 0 : (dimmed ? 0.6 : 1)
+        arrow.alphaValue = busy ? 0 : 1
         ring.opacity = busy ? 1 : 0
         if busy, ring.animation(forKey: "turn") == nil {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -926,40 +915,18 @@ final class UpdateBadgeHost: NSView {
         }
     }
 
-    /// Out of focus only the colour goes, as on the lights.
-    func followWindow(_ active: Bool) {
-        guard dimmed == active else { return }
-        dimmed = !active
-        refreshPlates()
-        arrow.alphaValue = UpdateStatus.busy ? 0 : (active ? 1 : 0.6)
-    }
-
-    /// Out of focus only the colour goes, as on the lights: the shadow
-    /// baked into the glyph greys with the plates.
-    static let greyGlyph = greyed(glyphImage)
-
-    /// Puts the plates up for the theme and the window's attention.
+    /// Puts the plates up for the theme.
     func refreshPlates() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        halo.image = Self.plate(halo: true, dark: dark, dimmed: dimmed)
-        core.image = Self.plate(halo: false, dark: dark, dimmed: dimmed)
-        arrow.image = dimmed ? Self.greyGlyph : Self.glyphImage
+        halo.image = Self.plate(halo: true, dark: dark)
+        core.image = Self.plate(halo: false, dark: dark)
+        arrow.image = Self.glyphImage
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        signObservers.forEach(NotificationCenter.default.removeObserver)
-        signObservers = []
         guard let window else { return }
-        followWindow(window.isKeyWindow)
         refreshPlates()
-        let center = NotificationCenter.default
-        signObservers.append(center.addObserver(
-            forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.followWindow(true) } })
-        signObservers.append(center.addObserver(
-            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.followWindow(false) } })
     }
 
     override func viewDidChangeEffectiveAppearance() {
