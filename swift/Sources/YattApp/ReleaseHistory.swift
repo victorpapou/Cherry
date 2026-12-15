@@ -1,9 +1,10 @@
 import AppKit
+import CoreImage
 
-/// «Что нового» (owner 2026-12-15, было «История релизов»): не модальная
-/// панель, а слой поверх окна настроек — стекло блюрит страницы под ним,
-/// без рамки и затемнения, углы режет само окно. Список — с GitHub Releases
-/// (owner 2026-12-15: сеть, как у обновлений).
+/// «Что нового» (owner 2026-12-15): слой поверх окна настроек без стекла —
+/// сами страницы уходят под блюр (снимок контента, CIGaussianBlur), а текст
+/// лежит поверх прямо. Список — с GitHub Releases (owner 2026-12-15: сеть,
+/// как у обновлений).
 @MainActor
 final class ReleaseHistoryController: NSViewController {
     /// One release as GitHub tells it.
@@ -32,8 +33,10 @@ final class ReleaseHistoryController: NSViewController {
         static let footFade: CGFloat = 88
         static let buttonHeight: CGFloat = 32
         static let buttonMargin: CGFloat = 20
-        /// The glass swells past the list at the foot, under the button.
+        /// The list ends over the button, not under it.
         static let listBottom: CGFloat = 72
+        /// How much the pages melt under the layer.
+        static let blur: CGFloat = 28
     }
 
     private static let feed = URL(
@@ -95,14 +98,48 @@ final class ReleaseHistoryController: NSViewController {
     /// The layer with everything on it.
     private(set) var plate = NSView()
 
-    /// The layer over the window's content: the pages blur under it and the
-    /// window cuts its corners itself (owner 2026-12-15).
+    /// The pages' own picture, melted: the islands blur under the text
+    /// (owner 2026-12-15). The blur eats past the edges, so the picture is
+    /// taken with room all around.
+    private func meltedPages(of content: NSView) -> NSImageView? {
+        let margin: CGFloat = Metrics.blur
+        let room = content.bounds.insetBy(dx: -margin, dy: -margin)
+        guard let rep = content.bitmapImageRepForCachingDisplay(in: room) else { return nil }
+        content.cacheDisplay(in: room, to: rep)
+        guard let taken = rep.cgImage else { return nil }
+        let melted = CIImage(cgImage: taken)
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: Metrics.blur])
+        let context = CIContext()
+        guard let image = context.createCGImage(melted, from: CIImage(cgImage: taken).extent) else {
+            return nil
+        }
+        let picture = NSImageView(image: NSImage(cgImage: image, size: room.size))
+        picture.frame = room
+        picture.autoresizingMask = [.width, .height]
+        picture.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(picture)
+        NSLayoutConstraint.activate([
+            picture.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -margin),
+            picture.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: margin),
+            picture.topAnchor.constraint(equalTo: view.topAnchor, constant: -margin),
+            picture.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: margin),
+        ])
+        return picture
+    }
+
+    /// The layer over the window's content: the islands blur under the text,
+    /// no glass of its own (owner 2026-12-15).
     func present(over parent: NSWindow) {
         guard !isShown, let content = parent.contentView else { return }
         host = parent
         isShown = true
         view.frame = content.bounds
         view.autoresizingMask = [.width, .height]
+        // The pages first, then the text: the layer has no ground of its own.
+        if let picture = meltedPages(of: content) {
+            view.addSubview(picture)
+        }
         content.addSubview(view, positioned: .above, relativeTo: nil)
         pose(0)
         Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.bouncy2, apply: { [weak self] in
@@ -112,7 +149,7 @@ final class ReleaseHistoryController: NSViewController {
     }
 
     @objc func close() {
-        guard isShown, let layer = view.superview else { return }
+        guard isShown else { return }
         host = nil
         isShown = false
         // It goes the way it came, quicker and without the bounce.
@@ -121,7 +158,6 @@ final class ReleaseHistoryController: NSViewController {
         }, done: { [weak self] in
             self?.view.removeFromSuperview()
         })
-        _ = layer
     }
 
     /// 0 is away, 1 in place: it comes up a few points and settles, as the
@@ -140,32 +176,6 @@ final class ReleaseHistoryController: NSViewController {
     override func loadView() {
         let root = NSView()
         root.wantsLayer = true
-
-        // The glass blurs the pages under it; the window cuts the corners.
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.style = .regular
-            glass.cornerRadius = 0
-            glass.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(glass)
-            NSLayoutConstraint.activate([
-                glass.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                glass.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                glass.topAnchor.constraint(equalTo: root.topAnchor),
-                glass.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            ])
-        } else {
-            let frost = Frost()
-            frost.radius = 0
-            frost.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(frost)
-            NSLayoutConstraint.activate([
-                frost.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                frost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                frost.topAnchor.constraint(equalTo: root.topAnchor),
-                frost.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            ])
-        }
 
         let title = NSTextField(labelWithString: "Что нового")
         title.font = .systemFont(ofSize: 15, weight: .bold)

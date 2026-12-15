@@ -24,7 +24,7 @@ private final class StripedRow: NSTableRowView {
     }
 }
 
-final class PanelWindow: NSWindow {
+private final class PanelWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
@@ -70,7 +70,7 @@ final class SheetButton: NSButton {
     }
 }
 
-final class Frost: NSView {
+private final class Frost: NSView {
     var radius: CGFloat = 0
 
     override func draw(_ dirtyRect: NSRect) {
@@ -79,7 +79,7 @@ final class Frost: NSView {
     }
 }
 
-final class Scrim: NSView, PointerZones {
+private final class Scrim: NSView, PointerZones {
     var onClick: (() -> Void)?
     var passes = false
 
@@ -101,7 +101,7 @@ final class Scrim: NSView, PointerZones {
 
 /// The clear room around the plate, where the shadow is: a click there is a
 /// click outside.
-final class Room: NSView {
+private final class Room: NSView {
     var plate: NSView?
     var onClickOutside: (() -> Void)?
 
@@ -240,7 +240,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     private var entries: [Entry] = []
 
     /// The stripes and the button share their edges.
-    nonisolated static let stripeInset: CGFloat = 20
+    nonisolated fileprivate static let stripeInset: CGFloat = 20
 
     private enum Metrics {
         static let width: CGFloat = 420
