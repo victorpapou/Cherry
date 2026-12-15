@@ -54,6 +54,8 @@ final class SpaceTabs: NSView {
     private var doomed: [String: (timer: Timer, end: Date)] = [:]
     /// A space just made, waiting for its place to pop into.
     private var born: String?
+    /// The open tab's face waiting for its glass to land under it.
+    private var pendingFace: TabFace?
     private static let gap: CGFloat = 2
 
     override init(frame: NSRect) {
@@ -231,6 +233,7 @@ final class SpaceTabs: NSView {
         dropdown?.close()
         tabs.forEach { $0.button.removeFromSuperview() }
         hovered = nil
+        pendingFace = nil
         tabs = spaces.enumerated().map { index, space in
             let button = TabButton(title: "", target: self, action: #selector(select(_:)))
             button.isBordered = false
@@ -257,7 +260,7 @@ final class SpaceTabs: NSView {
             guard let self else { return }
             popUp(current)
         }
-        hostOpenFace()
+        hostOpenFace(flying: false)
         timer(clock?.look, on: clock?.space)
         for (id, doom) in doomed {
             faces(of: id).forEach { $0.doom(for: max(0, doom.end.timeIntervalSinceNow), of: Self.grace) }
@@ -629,25 +632,38 @@ final class SpaceTabs: NSView {
             x += frame.width + Self.gap
         }
         plate.place(spots)
-        hostOpenFace()
-        guard lifted == nil, let open = tabs.firstIndex(where: { $0.id == current }) else { return }
+        guard lifted == nil, let open = tabs.firstIndex(where: { $0.id == current }) else {
+            hostOpenFace(flying: false)
+            return
+        }
         let frame = spots[open]
+        hostOpenFace(flying: animated && window != nil && current != born)
         onPlaced?(animated ? frame : nil)
         // Under a new space the glass doesn't travel: it pops with the tab.
         if animated, window != nil, current != born {
-            Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.fast.eased)
+            Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.fast.eased) { [weak self] in
+                self?.admitFace()
+            }
         } else if current == born || !Glide.isMoving(plate) {
             plate.frame = frame
         }
     }
 
-    /// The open tab's face lives inside the glass: one view per tab, no
-    /// copies — nothing fades on a switch, the glass reveals the arriving
-    /// name by its own clipping and keeps it sharp inside (owner 2026-12-15).
-    private func hostOpenFace() {
+    /// The open tab's face lives inside the glass. On a switch it stays in
+    /// its button — the name never leaves — and steps into the glass the
+    /// instant the glass stands under it: the move is pixel for pixel, so
+    /// nothing is seen to change (owner 2026-12-15).
+    private func hostOpenFace(flying: Bool) {
         guard let open = tabs.firstIndex(where: { $0.id == current }) else { return }
         let tab = tabs[open]
         guard plate.hosted !== tab.face else { return }
+        // The glass was to land under this face; a carry that began meanwhile
+        // threw the landing away. Once the glass stands still, let it in here.
+        if pendingFace === tab.face {
+            guard !Glide.isMoving(plate) else { return }
+            admitFace()
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let previous = plate.hosted, let old = tabs.first(where: { $0.face === previous }) {
@@ -655,8 +671,26 @@ final class SpaceTabs: NSView {
             old.button.addSubview(previous)
             previous.frame = old.button.bounds
         }
-        plate.host(tab.face, at: open)
-        // Only a real carry rides the glass; a switch stands at its own place.
+        if flying {
+            pendingFace = tab.face
+            plate.host(nil, at: open)
+        } else {
+            pendingFace = nil
+            plate.host(tab.face, at: open)
+            plate.held = pull?.moving == true ? open : nil
+        }
+        CATransaction.commit()
+    }
+
+    /// The glass has landed under the waiting face; it steps in, unseen.
+    private func admitFace() {
+        guard let face = pendingFace, face.window != nil,
+              let open = tabs.firstIndex(where: { $0.id == current }), tabs[open].face === face
+        else { return }
+        pendingFace = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        plate.host(face, at: open)
         plate.held = pull?.moving == true ? open : nil
         CATransaction.commit()
     }
@@ -1861,12 +1895,13 @@ private final class TabPlate: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Takes the face in: its previous owner is returned to its button by
-    /// the caller, in the same instant, so nothing is seen to move.
-    func host(_ face: TabFace, at index: Int) {
+    /// Takes the face in — `nil` empties the glass. The face's previous
+    /// owner is returned to its button by the caller, in the same instant,
+    /// so nothing is seen to move.
+    func host(_ face: TabFace?, at index: Int) {
         hosted = face
         hostedAt = index
-        content.addSubview(face)
+        if let face { content.addSubview(face) }
         pin()
     }
 
