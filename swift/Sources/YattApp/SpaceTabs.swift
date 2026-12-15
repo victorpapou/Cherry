@@ -1275,16 +1275,22 @@ private final class BadgeView: NSView {
         CATransaction.commit()
     }
 
-    /// Where the plate rests; the pop grows it about this centre.
-    private var resting: NSRect = .zero
+    /// The pop: the plate swells about its centre and settles, as the
+    /// space disc does (owner 2026-12-15). The scale rides the layer's
+    /// transform with the actions off — through the frame it would chase
+    /// itself through the layer's own animation and never be seen.
     private var swell: CGFloat = 1 {
         didSet {
-            guard resting.width > 0 else { return }
-            let width = resting.width * swell, height = resting.height * swell
-            frame = NSRect(
-                x: resting.midX - width / 2, y: resting.midY - height / 2,
-                width: width, height: height
-            )
+            guard let layer = layer, swell != oldValue else { return }
+            // About the middle, wherever AppKit keeps the anchor.
+            let dx = bounds.width * (0.5 - layer.anchorPoint.x)
+            let dy = bounds.height * (0.5 - layer.anchorPoint.y)
+            var shape = CATransform3DMakeTranslation(dx, dy, 0)
+            shape = CATransform3DScale(shape, swell, swell, 1)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.transform = CATransform3DTranslate(shape, -dx, -dy, 0)
+            CATransaction.commit()
         }
     }
 
@@ -1293,11 +1299,11 @@ private final class BadgeView: NSView {
     /// inside it too, as the space disc's does.
     func bounce(iconBounces: Bool = false) {
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        resting = frame
+        wantsLayer = true
         let grow: (CGFloat) -> Void = { [weak self] in self?.swell = $0 }
-        Glide.value(self, "swell", from: swell, to: 1.22, law: Motion.fast.eased, apply: grow, done: { [weak self] in
+        Glide.value(self, "pop", from: swell, to: 1.22, law: Motion.fast.eased, apply: grow, done: { [weak self] in
             guard let self else { return }
-            Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
+            Glide.value(self, "pop", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
         if iconBounces { sign.bounce += 1 }
     }
