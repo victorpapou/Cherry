@@ -2127,7 +2127,7 @@ final class TabScroller: NSScrollView {
     /// The «+» that stays put beside the search while the row scrolls: the
     /// row's own «+», standing in for it, in its size and its ink (owner
     /// 2026-12-15).
-    let pin = NSButton()
+    let pin = PinButton()
     private var sideways: Bool?
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
@@ -2159,8 +2159,6 @@ final class TabScroller: NSScrollView {
         pin.setAccessibilityLabel("Новый спейс")
         pin.toolTip = "Новый спейс"
         pin.translatesAutoresizingMaskIntoConstraints = false
-        pin.isHidden = true
-        pin.wantsLayer = true
         pin.contentTintColor = Palette.textSecondary
         pin.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         pin.isBordered = false
@@ -2195,17 +2193,19 @@ final class TabScroller: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func addPinned() { guard pinOn else { return }; tabs.onAdd?() }
+    @objc private func addPinned() { guard pin.grown else { return }; tabs.onAdd?() }
 
-    /// Whether the toolbar's hover is on the band: the row melts deeper
-    /// under the sticky «+» (owner 2026-12-15).
+    /// Whether the toolbar's hover is on the band: the «+» grows out of its
+    /// soft mask, and the row melts deeper under it (owner 2026-12-15).
     var bandHovered = false {
-        didSet { if bandHovered != oldValue, pinned { meltRow(animated: true) } }
+        didSet {
+            guard bandHovered != oldValue else { return }
+            pin.grown = pinned && bandHovered
+            if pinned { meltRow(animated: true) }
+        }
     }
     /// The row has outgrown its room: the pin stands in for its «+».
     private var pinned = false
-    /// The pin is standing now; its click works only while it is.
-    private var pinOn = false
 
     override func mouseEntered(with event: NSEvent) { pin.contentTintColor = Palette.textPrimary }
     override func mouseExited(with event: NSEvent) { pin.contentTintColor = Palette.textSecondary }
@@ -2214,10 +2214,7 @@ final class TabScroller: NSScrollView {
         let most = max(80, room - headroom)
         pinned = tabs.fullWidth > most
         tabs.pinsAdd = pinned
-        // The «+» is sticky: it stands while the row overflows, and on hover
-        // the gradient under it does the talking.
-        pinOn = pinned
-        pin.isHidden = !pinned
+        pin.grown = pinned && bandHovered
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
         wide?.constant = min(size.width, pinned ? most - SpaceTabs.height : most) + 2 * Self.spill
@@ -2330,6 +2327,52 @@ final class TabScroller: NSScrollView {
         else { momentum = 0 }
         cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
         return NSEvent(cgEvent: cg)
+    }
+}
+
+/// The «+» that stands beside the search while the row scrolls. It shows
+/// itself by its own soft mask: the mask's width carries the transition, the
+/// sign grows out of its left edge with a soft tip — as the tab's name melts
+/// under its dots (owner 2026-12-15). The mask is dressed here, in its own
+/// layout, where the bounds are true; a mask dressed from outside saw a stub
+/// and never came.
+final class PinButton: NSButton {
+    private let fade = CAGradientLayer()
+    /// How far the soft tip runs past the sign, as the tab's fade does.
+    private static let tip: CGFloat = 32
+    /// Out or folded back; the mask's width does the talking.
+    var grown = false { didSet { needsLayout = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let side = bounds.width, height = bounds.height
+        guard side > 1 else { return }
+        // From here the mask holds the visibility; hidden was only for the
+        // stub before the first layout.
+        isHidden = false
+        let wide = side + Self.tip
+        let fresh = layer?.mask !== fade
+        CATransaction.begin()
+        CATransaction.setDisableActions(fresh || window == nil)
+        CATransaction.setAnimationDuration(Motion.Time.fast)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        fade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        fade.locations = [0, NSNumber(value: Double(side / wide)), 1]
+        fade.anchorPoint = .zero
+        fade.frame = CGRect(x: 0, y: 0, width: grown ? wide : 0, height: height)
+        layer?.mask = fade
+        CATransaction.commit()
     }
 }
 
