@@ -2224,7 +2224,8 @@ final class TabScroller: NSScrollView {
     }
 
     /// The mask is always on: black over the sign, its soft edge parked past
-    /// the end, so it slides out and in instead of jumping.
+    /// the end. The reveal is the mask's own width: the sign grows out of
+    /// its beginning with a soft tip, as the dots do (owner 2026-12-15).
     private func dressPin(on: Bool, animated: Bool) {
         let side = pin.bounds.width, height = pin.bounds.height
         guard side > 1 else { return }
@@ -2236,13 +2237,10 @@ final class TabScroller: NSScrollView {
         CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         mask.startPoint = CGPoint(x: 0, y: 0.5)
         mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
-        mask.locations = [0, NSNumber(value: Double(Self.fadeLength / wide)), 1]
+        mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        mask.locations = [0, NSNumber(value: Double(side / wide)), 1]
         mask.anchorPoint = .zero
-        mask.bounds = CGRect(x: 0, y: 0, width: wide, height: height)
-        mask.frame = CGRect(
-            x: on ? -Self.fadeLength : -Self.fadeLength - wide, y: 0, width: wide, height: height
-        )
+        mask.frame = CGRect(x: 0, y: 0, width: on ? wide : 0, height: height)
         pin.layer?.mask = mask
         CATransaction.commit()
     }
@@ -2273,14 +2271,19 @@ final class TabScroller: NSScrollView {
     private var rested: CGFloat = 0
 
     /// At launch the row is scrolled while still a stub; given its width it
-    /// stayed there, the first tab under the fade. A new width starts the row
-    /// over: from its beginning, only as far as the open tab needs.
+    /// stayed there, the first tab under the fade — the first layout starts
+    /// it from its beginning, as far as the open tab needs. A width change
+    /// later keeps the row where the hand left it (owner 2026-12-15).
     private func rest() {
         guard bounds.width != rested else { return }
+        let first = rested == 0
+        let was = contentView.bounds.minX
         rested = bounds.width
-        contentView.scroll(to: NSPoint(x: -Self.spill, y: -Self.spill))
-        tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0))
+        let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
+        let x = first ? -Self.spill : min(max(was, -Self.spill), end)
+        contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
+        if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
     }
 
     @objc private func melt() {
