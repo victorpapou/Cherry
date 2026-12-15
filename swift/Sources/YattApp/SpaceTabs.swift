@@ -1093,10 +1093,12 @@ final class TabFace: NSView {
         let idle = window?.isKeyWindow == false
         let color = isHovered ? Palette.textPrimary : idle ? Palette.textSecondary : rest
         if label.textColor != Palette.textPrimary { label.textColor = Palette.textPrimary }
-        let target: CGFloat = color == Palette.textPrimary ? 1 : 0.8
-        guard label.alphaValue != target || badge.alphaValue != target else { return }
-        label.alphaValue = target
-        badge.alphaValue = target
+        // The open tab and the one under the mouse stand at full ink; the
+        // idle ones go by opacity — the name a touch quieter than its
+        // плашка (owner 2026-12-15).
+        let on = color == Palette.textPrimary
+        label.alphaValue = on ? 1 : 0.8
+        badge.alphaValue = on ? 1 : 0.9
     }
 
     /// Slides in from the right edge to end just short of the button's
