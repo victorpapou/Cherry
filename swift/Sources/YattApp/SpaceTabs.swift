@@ -2132,6 +2132,13 @@ final class TabScroller: NSScrollView {
         didSet { if room != oldValue { fit() } }
     }
 
+    /// Room taken away at the head — the update badge stands there, and the
+    /// row's end must not push into the search by the same step (owner
+    /// 2026-12-15).
+    var headroom: CGFloat = 0 {
+        didSet { if headroom != oldValue { fit() } }
+    }
+
     init(_ tabs: SpaceTabs) {
         self.tabs = tabs
         super.init(frame: .zero)
@@ -2174,7 +2181,7 @@ final class TabScroller: NSScrollView {
     @objc private func addPinned() { tabs.onAdd?() }
 
     private func fit() {
-        let most = max(80, room)
+        let most = max(80, room - headroom)
         tabs.pinsAdd = tabs.fullWidth > most
         pin.isHidden = !tabs.pinsAdd
         let size = tabs.intrinsicContentSize

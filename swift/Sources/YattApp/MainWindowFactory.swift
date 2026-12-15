@@ -391,10 +391,14 @@ final class MainWindowFactory {
                 updateBadge.heightAnchor.constraint(equalToConstant: 30),
                 board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
             ])
-            updateBadge.onShown = { [weak titlebar, weak updateBadge] shown, animated in
+            updateBadge.onShown = { [weak titlebar, weak updateBadge, weak board] shown, animated in
                 guard let titlebar, let updateBadge else { return }
                 titlebar.layoutSubtreeIfNeeded()
                 let beside = updateBadge.frame.midX + 25.5 - TabScroller.spill
+                // The row's room shrinks by the step the row moved right, or
+                // the pinned «+» at its tail ends over the search (owner
+                // 2026-12-15).
+                board?.tabScroller.headroom = shown ? beside - alone : 0
                 let target = shown ? beside : alone
                 guard animated else { return tabs.constant = target }
                 Glide.value(tabs, "leading", from: tabs.constant, to: target,
