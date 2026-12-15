@@ -2231,18 +2231,27 @@ final class TabScroller: NSScrollView {
     }
 
     private var rested: CGFloat = 0
+    /// Where the hand held the row the last time it overflowed. A resize
+    /// that makes the row fit resets its offset; when the room is taken
+    /// away again, the row comes back there, not to its beginning (owner
+    /// 2026-12-15).
+    private var keptOffset: CGFloat = -TabScroller.spill
 
     /// At launch the row is scrolled while still a stub; given its width it
     /// stayed there, the first tab under the fade — the first layout starts
     /// it from its beginning, as far as the open tab needs. A width change
-    /// later keeps the row where the hand left it (owner 2026-12-15).
+    /// later keeps the row where the hand left it; a row that had been made
+    /// to fit comes back to where the hand held it before (owner 2026-12-15).
     private func rest() {
         guard bounds.width != rested else { return }
         let first = rested == 0
         let was = contentView.bounds.minX
         rested = bounds.width
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        let x = first ? -Self.spill : min(max(was, -Self.spill), end)
+        // An offset at the row's start means either the hand rested there or
+        // the row was made to fit; the memory tells these apart.
+        let keep = was <= -Self.spill + 0.5 ? keptOffset : was
+        let x = first ? -Self.spill : min(max(keep, -Self.spill), end)
         contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
         if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
@@ -2252,14 +2261,20 @@ final class TabScroller: NSScrollView {
 
     /// The row's ends are soft. On the band's hover the trailing edge melts
     /// deeper — a full «+» wider — so the sticky «+» stands in melted glass,
-    /// as the tab's name melts under its dots (owner 2026-12-15).
+    /// as the tab's name melts under its dots (owner 2026-12-15). The melt
+    /// plays wherever the row is scrolled, at its end too: there the tail
+    /// itself gives the «+» its room.
     private func meltRow(animated: Bool) {
         let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
+        // Where the hand holds the row while it overflows: a resize that
+        // made it fit and took the room away brings it back there (owner
+        // 2026-12-15).
+        if over > 0.5 { keptOffset = contentView.bounds.minX }
         guard over > 0.5, bounds.width > 64 else { layer?.mask = nil; return }
         let x = contentView.bounds.minX + Self.spill
         let edge = Self.fadeLength / bounds.width
-        let deep = Self.fadeLength + SpaceTabs.height
-        let trailing = 1 - (bandHovered && pinned ? deep : Self.fadeLength) / bounds.width
+        let deep = bandHovered && pinned
+        let trailing = 1 - (deep ? Self.fadeLength + SpaceTabs.height : Self.fadeLength) / bounds.width
         let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
         CATransaction.begin()
         CATransaction.setDisableActions(!animated || window == nil)
@@ -2268,7 +2283,8 @@ final class TabScroller: NSScrollView {
         fade.frame = bounds
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
-        fade.colors = [x > 0.5 ? clear : black, black, black, x < over - 0.5 ? clear : black]
+        // At the end the row ends flush; under the hover its tail melts too.
+        fade.colors = [x > 0.5 ? clear : black, black, black, x < over - 0.5 || deep ? clear : black]
         fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(trailing)), 1]
         layer?.mask = fade
         CATransaction.commit()
