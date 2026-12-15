@@ -95,23 +95,13 @@ final class IconGrid: NSView {
     var tint = Palette.accent {
         didSet {
             guard tint != oldValue else { return }
-            // The colour flows at the plate's speed (owner 2026-12-15).
-            if window != nil {
-                let fade = CATransition()
-                fade.duration = Motion.Time.fast
-                wash.wantsLayer = true
-                wash.layer?.add(fade, forKey: "tint")
-            }
+            // Straight assignments, no transitions: the wash is a 12% film
+            // and the tint swap reads at once (owner 2026-12-15). A fade on
+            // the chosen sign's own layer crossfaded over the bounce's
+            // rebuilt symbol layers and left ghosts on the cell.
             wash.tint = tint
             if let index = names.firstIndex(of: current), icons.indices.contains(index) {
-                let icon = icons[index]
-                if window != nil {
-                    let fade = CATransition()
-                    fade.duration = Motion.Time.fast
-                    icon.wantsLayer = true
-                    icon.layer?.add(fade, forKey: "tint")
-                }
-                icon.contentTintColor = tint
+                icons[index].contentTintColor = tint
             }
         }
     }
