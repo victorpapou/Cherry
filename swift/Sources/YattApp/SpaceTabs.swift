@@ -2124,7 +2124,7 @@ final class TabScroller: NSScrollView {
     /// The «+» that stays put beside the search while the row scrolls: the
     /// row's own «+», standing in for it, in its size and its ink (owner
     /// 2026-12-15).
-    let pin = PinButton()
+    let pin = NSButton()
     private var sideways: Bool?
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
@@ -2156,6 +2156,8 @@ final class TabScroller: NSScrollView {
         pin.setAccessibilityLabel("Новый спейс")
         pin.toolTip = "Новый спейс"
         pin.translatesAutoresizingMaskIntoConstraints = false
+        pin.isHidden = true
+        pin.wantsLayer = true
         pin.contentTintColor = Palette.textSecondary
         pin.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         pin.isBordered = false
@@ -2177,51 +2179,34 @@ final class TabScroller: NSScrollView {
         wide?.isActive = true
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
-            self, selector: #selector(melt), name: NSView.boundsDidChangeNotification, object: contentView
+            self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: contentView
         )
         tabs.onPlaced = { [weak self] open in
             self?.fit()
             if let open { self?.tabs.scrollToVisible(open.insetBy(dx: -32, dy: 0)) }
         }
+        rememberedX = -Self.spill
         fit()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func addPinned() { guard pin.grown else { return }; tabs.onAdd?() }
+    @objc private func addPinned() { guard pinOn else { return }; tabs.onAdd?() }
 
-    /// While the row overflows, the «+» stands beside the search: it grows
-    /// out of its soft mask when the row stops fitting and folds back when
-    /// it fits again. It does not answer the hover — it is sticky (owner
-    /// 2026-12-15).
-    private var pinned = false
-    /// How deep the edge has melted to take the pin in, 0…1: glided when the
-    /// row takes the pin in or lets it go (owner 2026-12-15).
-    private var meltDeep: CGFloat = 0
+    /// The row has outgrown its room: the «+» is sticky at the row's head.
+    private var pinned = false { didSet { if pinned != oldValue { revealPin() } } }
+    /// The pin is standing now; its click works only while it is.
+    private var pinOn = false
+    private var pinGeneration = 0
 
     override func mouseEntered(with event: NSEvent) { pin.contentTintColor = Palette.textPrimary }
     override func mouseExited(with event: NSEvent) { pin.contentTintColor = Palette.textSecondary }
 
     private func fit() {
         let most = max(80, room - headroom)
-        let was = pinned
         pinned = tabs.fullWidth > most
         tabs.pinsAdd = pinned
-        pin.grown = pinned
-        // The edge melts a «+» deeper to take the pin in, and gives it back
-        // when the row fits again (owner 2026-12-15).
-        if pinned != was {
-            if window?.isVisible == true {
-                Glide.value(self, "meltDeep", from: meltDeep, to: pinned ? 1 : 0, law: Motion.fast.eased) {
-                    [weak self] value in
-                    self?.meltDeep = value
-                    self?.meltRow()
-                }
-            } else {
-                meltDeep = pinned ? 1 : 0
-            }
-        }
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
         wide?.constant = min(size.width, pinned ? most - SpaceTabs.height : most) + 2 * Self.spill
@@ -2232,65 +2217,88 @@ final class TabScroller: NSScrollView {
         super.layout()
         rest()
         melt()
+        // The pin's bounds arrive with the titlebar's layout: the first
+        // reveal may have come too early for them.
+        if pinned, pin.layer?.mask == nil { revealPin() }
+    }
+
+    /// The pin catches on with its own mask: a soft tip grows across the
+    /// sign, as the dots do over a melting name; letting go shrinks it back
+    /// (owner 2026-12-15).
+    private func revealPin() {
+        pinOn = pinned
+        pinGeneration += 1
+        if pinned { pin.isHidden = false }
+        let side = pin.bounds.width
+        guard side > 1 else { return }
+        let wide = side + Self.fadeLength
+        let mask = pin.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(pin.window == nil)
+        CATransaction.setAnimationDuration(Motion.Time.fast)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        mask.locations = [0, NSNumber(value: Double(side / wide)), 1]
+        mask.anchorPoint = .zero
+        mask.frame = CGRect(x: 0, y: 0, width: pinned ? wide : 0, height: pin.bounds.height)
+        pin.layer?.mask = mask
+        CATransaction.commit()
+        guard !pinned else { return }
+        let generation = pinGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.fast) { [weak self] in
+            guard let self, self.pinGeneration == generation, !self.pinOn else { return }
+            self.pin.isHidden = true
+        }
     }
 
     private var rested: CGFloat = 0
-    /// Where the hand held the row the last time it overflowed. A resize
-    /// that makes the row fit resets its offset; when the room is taken
-    /// away again, the row comes back there, not to its beginning (owner
-    /// 2026-12-15).
-    private var keptOffset: CGFloat = -TabScroller.spill
+    /// Where the hand last left the row. A resize takes its measure from
+    /// here, not from wherever the clamps dropped it: scrolled to the end,
+    /// grown wide and squeezed back, the row comes home to that same end
+    /// (owner 2026-12-15).
+    private var rememberedX: CGFloat = 0
+    /// The scroll being placed right now is the resize's own, not a hand's.
+    private var placingScroll = false
 
     /// At launch the row is scrolled while still a stub; given its width it
     /// stayed there, the first tab under the fade — the first layout starts
     /// it from its beginning, as far as the open tab needs. A width change
-    /// later keeps the row where the hand left it; a row that had been made
-    /// to fit comes back to where the hand held it before (owner 2026-12-15).
+    /// later keeps the row where the hand left it.
     private func rest() {
         guard bounds.width != rested else { return }
         let first = rested == 0
-        let was = contentView.bounds.minX
         rested = bounds.width
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        // An offset at the row's start means either the hand rested there or
-        // the row was made to fit; the memory tells these apart.
-        let keep = was <= -Self.spill + 0.5 ? keptOffset : was
-        let x = first ? -Self.spill : min(max(keep, -Self.spill), end)
+        let x = first ? -Self.spill : min(max(rememberedX, -Self.spill), end)
+        placingScroll = true
         contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
+        placingScroll = false
         if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
     }
 
-    @objc private func melt() { meltRow() }
+    /// Every move of the row that is not the resize's own is a hand's or a
+    /// fling's: that is where the row was left (owner 2026-12-15).
+    @objc private func scrolled() {
+        if !placingScroll { rememberedX = contentView.bounds.minX }
+        melt()
+    }
 
-    /// The row's ends are soft. While the pin stands at its end the edge
-    /// melts a «+» deeper to take it in, as the tab's name melts under its
-    /// dots — wherever the row is scrolled, at its end too (owner 2026-12-15).
-    private func meltRow() {
+    @objc private func melt() {
         let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
-        // Where the hand holds the row while it overflows: a resize that
-        // made it fit and took the room away brings it back there (owner
-        // 2026-12-15).
-        if over > 0.5 { keptOffset = contentView.bounds.minX }
         guard over > 0.5, bounds.width > 64 else { layer?.mask = nil; return }
         let x = contentView.bounds.minX + Self.spill
         let edge = Self.fadeLength / bounds.width
-        let zone = Self.fadeLength + SpaceTabs.height * meltDeep
-        let trailing = 1 - zone / bounds.width
         let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = bounds
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
-        // Mid-row the cut fades full; at the end the tail melts as deep as
-        // the edge has taken the pin in.
-        let ink = x < over - 0.5 ? 0 : 1 - meltDeep
-        fade.colors = [
-            x > 0.5 ? clear : black, black, black,
-            NSColor.black.withAlphaComponent(ink).cgColor,
-        ]
-        fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(trailing)), 1]
+        fade.colors = [x > 0.5 ? clear : black, black, black, x < over - 0.5 ? clear : black]
+        fade.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
         layer?.mask = fade
         CATransaction.commit()
     }
@@ -2335,52 +2343,6 @@ final class TabScroller: NSScrollView {
         else { momentum = 0 }
         cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
         return NSEvent(cgEvent: cg)
-    }
-}
-
-/// The «+» that stands beside the search while the row scrolls. It shows
-/// itself by its own soft mask: the mask's width carries the transition, the
-/// sign grows out of its left edge with a soft tip — as the tab's name melts
-/// under its dots (owner 2026-12-15). The mask is dressed here, in its own
-/// layout, where the bounds are true; a mask dressed from outside saw a stub
-/// and never came.
-final class PinButton: NSButton {
-    private let fade = CAGradientLayer()
-    /// How far the soft tip runs past the sign, as the tab's fade does.
-    private static let tip: CGFloat = 32
-    /// Out or folded back; the mask's width does the talking.
-    var grown = false { didSet { needsLayout = true } }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        isHidden = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layout() {
-        super.layout()
-        let side = bounds.width, height = bounds.height
-        guard side > 1 else { return }
-        // From here the mask holds the visibility; hidden was only for the
-        // stub before the first layout.
-        isHidden = false
-        let wide = side + Self.tip
-        let fresh = layer?.mask !== fade
-        CATransaction.begin()
-        CATransaction.setDisableActions(fresh || window == nil)
-        CATransaction.setAnimationDuration(Motion.Time.fast)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        fade.startPoint = CGPoint(x: 0, y: 0.5)
-        fade.endPoint = CGPoint(x: 1, y: 0.5)
-        fade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-        fade.locations = [0, NSNumber(value: Double(side / wide)), 1]
-        fade.anchorPoint = .zero
-        fade.frame = CGRect(x: 0, y: 0, width: grown ? wide : 0, height: height)
-        layer?.mask = fade
-        CATransaction.commit()
     }
 }
 
