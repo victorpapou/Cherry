@@ -1195,9 +1195,9 @@ private final class BadgeView: NSView {
         didSet { needsDisplay = true }
     }
 
-    /// The next colour comes across the face behind a soft edge, as quick
-    /// as the gleam over a name (owner 2026-12-14): the old face, as it
-    /// stands now, is wiped off over the new one.
+    /// The next colour comes across the face behind a soft edge, quick
+    /// enough to keep up with the swatches (owner 2026-12-15): the old
+    /// face, as it stands now, is wiped off over the new one.
     func wipe() {
         guard window != nil, bounds.width > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let shot = bitmapImageRepForCachingDisplay(in: bounds)
@@ -1223,7 +1223,7 @@ private final class BadgeView: NSView {
         let run = CABasicAnimation(keyPath: "position.x")
         run.fromValue = -wide * 0.4 + wide / 2
         run.toValue = bounds.width + wide / 2
-        run.duration = 0.65
+        run.duration = Motion.Time.fast
         run.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         CATransaction.begin()
         CATransaction.setCompletionBlock { old.removeFromSuperlayer() }
@@ -1564,6 +1564,8 @@ final class TabMenu: NSView {
                 x: left + CGFloat(number) * step, y: top + Self.rule + (Self.paletteRow - side) / 2,
                 width: side, height: side
             )
+            // Half a step over the gaps, the whole band over and under.
+            swatch.pad = NSSize(width: max(0, (step - side) / 2), height: (Self.paletteRow - side) / 2)
             swatch.chosen = number == color
             swatches.append(swatch)
             addSubview(swatch)
@@ -1644,8 +1646,21 @@ private final class Swatch: NSView {
     let number: UInt8
     var onHover: ((Bool) -> Void)?
     var chosen = false {
-        didSet { needsDisplay = true }
+        didSet {
+            guard chosen != oldValue else { return }
+            if window != nil {
+                let fade = CATransition()
+                fade.duration = Motion.Time.fast
+                wantsLayer = true
+                layer?.add(fade, forKey: "chosen")
+            }
+            needsDisplay = true
+        }
     }
+    /// How far the hover zone reaches past the circle: across the gaps, so
+    /// the preview never falls back to the space's own colour between the
+    /// swatches (owner 2026-12-15).
+    var pad: NSSize = .zero
     private let action: () -> Void
 
     init(_ number: UInt8, action: @escaping () -> Void) {
@@ -1660,11 +1675,12 @@ private final class Swatch: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
+    override func layout() {
+        super.layout()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self
+            rect: bounds.insetBy(dx: -pad.width, dy: -pad.height),
+            options: [.mouseEnteredAndExited, .activeAlways], owner: self
         ))
     }
 

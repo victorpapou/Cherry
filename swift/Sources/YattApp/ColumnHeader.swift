@@ -85,10 +85,42 @@ final class IconGrid: NSView {
     private let names: [String]
     private let current: String
     private var icons: [NSImageView] = []
+    /// A light wash of the chosen colour behind the chosen icon.
+    private let wash = WashView()
     /// What the chosen sign is painted with.
     var tint = Palette.accent {
         didSet {
-            for (name, icon) in zip(names, icons) where name == current { icon.contentTintColor = tint }
+            guard tint != oldValue else { return }
+            // The colour flows at the plate's speed (owner 2026-12-15).
+            if window != nil {
+                let fade = CATransition()
+                fade.duration = Motion.Time.fast
+                wash.wantsLayer = true
+                wash.layer?.add(fade, forKey: "tint")
+            }
+            wash.tint = tint
+            if let index = names.firstIndex(of: current), icons.indices.contains(index) {
+                let icon = icons[index]
+                if window != nil {
+                    let fade = CATransition()
+                    fade.duration = Motion.Time.fast
+                    icon.wantsLayer = true
+                    icon.layer?.add(fade, forKey: "tint")
+                }
+                icon.contentTintColor = tint
+            }
+        }
+    }
+
+    /// A light wash of a colour, rounded like the cells.
+    private final class WashView: NSView {
+        var tint: NSColor = .clear { didSet { needsDisplay = true } }
+        var round: CGFloat = 6
+
+        override func draw(_ dirtyRect: NSRect) {
+            // DESIGN-TODO: the wash's strength — no value in the layout.
+            tint.withAlphaComponent(0.12).setFill()
+            NSBezierPath.smooth(bounds, radius: round).fill()
         }
     }
 
@@ -105,6 +137,7 @@ final class IconGrid: NSView {
             width: CGFloat(Self.perRow) * Self.cell + 2 * Self.inset,
             height: CGFloat(rows) * Self.cell + 2 * Self.inset
         ))
+        wash.round = GlassMenu.radius - Self.inset
         for (index, name) in names.enumerated() {
             let control = HeaderControl(name)
             control.fills = true
@@ -120,11 +153,19 @@ final class IconGrid: NSView {
             let icon = NSImageView(frame: control.bounds)
             icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .heavy))
-            icon.contentTintColor = name == current ? Palette.accent : Palette.textPrimary
+            // The chosen one stands on its wash in the chosen colour; the
+            // rest go by opacity, as the idle tabs do (owner 2026-12-15).
+            icon.alphaValue = name == current ? 1 : 0.8
+            icon.contentTintColor = name == current ? tint : Palette.textPrimary
+            if name == current {
+                wash.frame = control.frame
+                wash.tint = tint
+            }
             control.addSubview(icon)
             icons.append(icon)
             addSubview(control)
         }
+        addSubview(wash, positioned: .below, relativeTo: nil)
     }
 
     @available(*, unavailable)
