@@ -226,6 +226,9 @@ private struct TimeLogView: View {
 @MainActor
 final class TimeLogWindow {
     private var window: NSWindow?
+
+    /// Whether the log stands open now.
+    var isOpen: Bool { window?.isVisible == true }
     private var model: TimeLogModel?
 
     func show(store: BoardStore, dataDir: URL) {
@@ -239,6 +242,8 @@ final class TimeLogWindow {
             made.title = "Лог времени"
             made.isReleasedWhenClosed = false
             made.center()
+            // Where it stood, it stands again (owner 2026-12-15).
+            made.setFrameAutosaveName("TimeLog")
             return made
         }()
         self.window = window

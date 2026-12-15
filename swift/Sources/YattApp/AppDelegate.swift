@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// not re-synced from the settings window afterwards).
     private var durationsPopover: (menu: GlassMenu, picker: DurationPicker)?
     private var settingsWindow: SettingsWindow?
+    /// The notes that stood open at the last quit, waiting for the tasks
+    /// to be in (owner 2026-12-15).
+    private var pendingNotes: [String] = []
     /// Sparkle's updater with the app's own panel (`UpdateDriver`), retained
     /// for the app's lifetime. The "Проверить обновления…" menu item and the
     /// settings button target the delegate; the daily background check comes
@@ -90,12 +93,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.noteWindows?.refresh()
             self?.refreshStatusTasks()
             self?.scheduleFlush()
+            // The notes that stood open come back once the tasks are in.
+            if let pending = self?.pendingNotes, !pending.isEmpty {
+                self?.noteWindows?.restore(pending)
+                self?.pendingNotes = []
+            }
         }
 
         self.core = core
         self.store = store
         dataURL = URL(fileURLWithPath: dataDir)
         noteWindows = NoteWindows(store: store)
+        // The windows that stood open at the last quit come back (owner
+        // 2026-12-15); the notes wait for the tasks to be in.
+        let openAtQuit = UserDefaults.standard.stringArray(forKey: "openWindowsAtQuit") ?? []
+        pendingNotes = openAtQuit.filter { $0.hasPrefix("note-") }.map { String($0.dropFirst(5)) }
 
         let scene = MainWindowFactory.make(store: store)
         scene.onCheckUpdates = { [weak self] in
@@ -156,6 +168,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.serveAgents() }
         }
         serveAgents()
+
+        // The aux windows that stood open at the last quit come back (owner
+        // 2026-12-15); the notes follow on the first reload of the tasks.
+        if openAtQuit.contains("settings") { showSettings() }
+        if openAtQuit.contains("timeLog"), let dataURL {
+            timeLogWindow.show(store: store, dataDir: dataURL)
+        }
+        noteWindows?.restore(pendingNotes)
     }
 
     private var agents: AgentSocket?
@@ -182,6 +202,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         agents?.stop()
         web?.stop()
+        // The windows that stand open come back at the next launch (owner
+        // 2026-12-15).
+        var open: [String] = []
+        if settingsWindow?.window.isVisible == true { open.append("settings") }
+        if timeLogWindow.isOpen { open.append("timeLog") }
+        open.append(contentsOf: (noteWindows?.openTaskIds ?? []).map { "note-" + $0 })
+        UserDefaults.standard.set(open, forKey: "openWindowsAtQuit")
         // Quitting to get out of the block costs the run.
         if blocker?.active == true { dispatchTimer(.timerStop) }
         noteWindows?.flush()

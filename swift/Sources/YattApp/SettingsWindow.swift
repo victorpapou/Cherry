@@ -1033,6 +1033,8 @@ final class SettingsWindow {
         window.contentViewController = frame
         window.setContentSize(NSSize(width: 420, height: 580))
         window.title = "Настройки"
+        // Where it stood, it stands again (owner 2026-12-15).
+        window.setFrameAutosaveName("Settings")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         // As the note's own window: the lights set in and down.

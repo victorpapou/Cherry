@@ -121,6 +121,10 @@ public enum Layout {
     /// Owner decision (AGENTS.md §1): default 1280 × 800, minimum 800 × 600.
     public static let windowWidth: CGFloat = 1280
     public static let windowHeight: CGFloat = 800
+    /// The first-run window, smaller than the design one (owner 2026-12-15);
+    /// from the second launch the remembered frame stands.
+    public static let windowFirstWidth: CGFloat = 1080
+    public static let windowFirstHeight: CGFloat = 700
     /// DESIGN-TODO: the sketch does not specify a minimum window size.
     public static let windowMinWidth: CGFloat = 800
     public static let windowMinHeight: CGFloat = 600

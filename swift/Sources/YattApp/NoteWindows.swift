@@ -27,6 +27,15 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         if let taskId = note.object as? String { show(taskId) }
     }
 
+    /// The tasks whose notes stand open.
+    var openTaskIds: [String] { Array(windows.keys) }
+
+    /// The notes that stood open at the last quit come back; the tasks that
+    /// are gone are skipped quietly (owner 2026-12-15).
+    func restore(_ taskIds: [String]) {
+        for id in taskIds where windows[id] == nil && found(id) != nil { show(id) }
+    }
+
     private func found(_ taskId: String) -> (ColumnId, TaskRow)? {
         for column in ColumnId.all {
             if let row = store.snapshot(column).first(where: { $0.taskId == taskId }) { return (column, row) }
@@ -61,6 +70,9 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.center()
         let step = CGFloat(windows.count) * 24
         window.setFrameOrigin(NSPoint(x: window.frame.minX + step, y: window.frame.minY - step))
+        // Where the task's note stood, it stands again (owner 2026-12-15);
+        // the cascade is only for the first open.
+        window.setFrameAutosaveName("Note-\(taskId)")
         window.delegate = self
         pane.onEscape = { [weak window] in window?.performClose(nil) }
         windows[taskId] = (window, pane)

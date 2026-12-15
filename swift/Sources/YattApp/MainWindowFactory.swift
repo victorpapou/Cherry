@@ -417,10 +417,19 @@ final class MainWindowFactory {
         window.titlebarSeparatorStyle = .none
 
         window.contentViewController = split
-        // Assigning the content controller can adopt the controller's fitting
-        // size; restore the design size (owner: 1280 × 800).
-        window.setContentSize(NSSize(width: Layout.windowWidth, height: Layout.windowHeight))
-        window.center()
+        // The frame remembers itself across launches (owner 2026-12-15);
+        // the smaller size stands only for the first run. A snapshot build
+        // keeps the design size.
+        if autosave {
+            window.setFrameAutosaveName("Main")
+            if UserDefaults.standard.object(forKey: "NSWindow Frame Main") == nil {
+                window.setContentSize(NSSize(width: Layout.windowFirstWidth, height: Layout.windowFirstHeight))
+                window.center()
+            }
+        } else {
+            window.setContentSize(NSSize(width: Layout.windowWidth, height: Layout.windowHeight))
+            window.center()
+        }
 
         let scene = Scene(
             window: window,
