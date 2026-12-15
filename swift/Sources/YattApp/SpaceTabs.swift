@@ -1189,7 +1189,7 @@ private struct BadgeSignView: View {
 /// hanging from the top edge's middle (twice as wide as tall), and a 0.5 pt
 /// rim 0.5 pt inside the face, brightest along the top.
 private final class BadgeView: NSView {
-    private static let radius: CGFloat = 5
+    private static let radius: CGFloat = 6
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
         didSet { needsDisplay = true }
@@ -1329,7 +1329,7 @@ private final class BadgeView: NSView {
             CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
         }
         func round(_ inset: CGFloat) -> CGPath {
-            // The face has the checkbox's 5; the bezel is that much wider.
+            // The face has its 6; the bezel is that much wider.
             let radius = Self.radius + 0.5 - inset
             // Continuous corners, as Rex's.
             return TaskImages.continuous(bounds.insetBy(dx: inset, dy: inset), radius).cgPath
