@@ -411,7 +411,9 @@ final class MainWindowFactory {
             let pin = board.tabScroller.pin
             titlebar.addSubview(pin, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
-                pin.leadingAnchor.constraint(equalTo: board.tabScroller.trailingAnchor, constant: -TabScroller.spill),
+                // A step closer to the search than the row's own edge puts
+                // it (owner 2026-12-15).
+                pin.leadingAnchor.constraint(equalTo: board.tabScroller.trailingAnchor, constant: 4),
                 pin.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
                 pin.widthAnchor.constraint(equalToConstant: SpaceTabs.height),
                 pin.heightAnchor.constraint(equalToConstant: SpaceTabs.height),

@@ -2261,79 +2261,32 @@ final class TabScroller: NSScrollView {
 
     /// A plain wheel turns the row too. The whole gesture is moved here, by
     /// one axis chosen as it starts: handing it back and forth to the system
-    /// made it jerk (owner 2026-12-14). Past an ends a precise pull meets
-    /// growing resistance, and springs home when the hand is off (owner
-    /// 2026-12-15).
+    /// made it jerk (owner 2026-12-14).
     override func scrollWheel(with event: NSEvent) {
-        if event.phase.contains(.began) {
-            sideways = nil
-            // A new hand takes the row: the spring home is off.
-            banding = false
-        }
+        if event.phase.contains(.began) { sideways = nil }
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
         let across = sideways ?? (abs(dx) >= abs(dy))
         if dx != 0 || dy != 0, !event.phase.isEmpty || !event.momentumPhase.isEmpty { sideways = across }
         let step = (across ? dx : dy) * (event.hasPreciseScrollingDeltas ? 1 : 10)
-        guard step != 0 else { return }
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        let natural = contentView.bounds.minX - step
-        let over = natural < -Self.spill ? -Self.spill - natural : natural > end ? natural - end : 0
-        let x: CGFloat
-        if over > 0, event.hasPreciseScrollingDeltas {
-            // The farther the hand pulls, the harder the end holds.
-            let dim = bounds.width * 0.55
-            let give = dim * (1 - 1 / (over / dim + 1))
-            clip.give = give + 1
-            x = natural < -Self.spill ? -Self.spill - give : end + give
-        } else {
-            clip.give = 0
-            x = min(max(natural, -Self.spill), end)
-        }
+        let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
         scroll(to: x)
-        if over > 0, event.hasPreciseScrollingDeltas,
-           event.phase.contains(.ended) || event.momentumPhase == .ended
-            || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
-            springHome()
-        }
     }
-
-    private var banding = false
 
     private func scroll(to x: CGFloat) {
         contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
     }
-
-    /// The row springs home from wherever the band left it.
-    private func springHome() {
-        let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        banding = true
-        Glide.value(self, "band", from: 0, to: min(max(contentView.bounds.minX, -Self.spill), end),
-                    law: PointSpring(spring: Motion.slow.bouncy1)) { [weak self] x in
-            guard let self, self.banding else { return }
-            self.clip.give = 0
-            self.scroll(to: x)
-        }
-    }
-
-    private var clip: LevelClip { contentView as! LevelClip }
 }
 
 /// The row goes sideways only: it cannot be pulled up or down.
 private final class LevelClip: NSClipView {
-    /// How far the rubber band may pull past the ends while it is loose.
-    var give: CGFloat = 0
-
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
         rect.origin.y = -TabScroller.spill
-        // A row that fits has one place; a longer one stays within its ends —
-        // plus whatever the band is holding it past them.
+        // A row that fits has one place; a longer one stays within its ends.
         let end = (documentView?.frame.width ?? 0) - rect.width + TabScroller.spill
-        rect.origin.x = min(
-            max(proposed.origin.x, -TabScroller.spill - give),
-            max(-TabScroller.spill, end + give)
-        )
+        rect.origin.x = min(max(proposed.origin.x, -TabScroller.spill), max(-TabScroller.spill, end))
         return rect
     }
 }
