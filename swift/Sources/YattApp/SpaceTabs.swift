@@ -721,8 +721,11 @@ final class SpaceTabs: NSView {
             // A pick lands: the plate is tossed (owner 2026-12-15).
             self.faces(of: id).forEach { $0.toss() }
         }, icon: (
-            SpaceIcons.of(id),
-            { [weak self] name in
+            current: SpaceIcons.of(id),
+            preview: { [weak self] name in
+                self?.faces(of: id).forEach { $0.plateIcon(name) }
+            },
+            pick: { [weak self] name in
                 SpaceIcons.set(name, for: id)
                 self?.faces(of: id).forEach { $0.plateIcon(name) }
             },
@@ -1217,11 +1220,18 @@ private struct BadgeSignView: View {
     @ObservedObject var sign: BadgeSign
 
     var body: some View {
-        SwapIcon(symbol: sign.symbol)
+        Image(systemName: sign.symbol)
             .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The sign fades over (owner 2026-12-15): no swap queue, the
+            // last change wins at once, however fast the mouse travels.
+            // Flattened first: fading under the plate's blend made it
+            // blink, as `SwapIcon` says.
+            .compositingGroup()
+            .contentTransition(.opacity)
+            .animation(.easeInOut(duration: Motion.Time.fast), value: sign.symbol)
     }
 }
 
@@ -1583,15 +1593,18 @@ final class TabMenu: NSView {
     init(
         _ rows: [Row], color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
         pick: @escaping (UInt8) -> Void,
-        icon: (current: String, pick: (String) -> Void, chosen: () -> Void), shut: @escaping () -> Void
+        icon: (current: String, preview: (String) -> Void, pick: (String) -> Void, chosen: () -> Void),
+        shut: @escaping () -> Void
     ) {
         self.shut = shut
         self.tryColor = tryColor
         var tried = icon.current
-        restore = { icon.pick(tried) }
+        restore = { icon.preview(tried) }
         let grid = IconGrid(
             SpaceIcons.all, current: icon.current,
-            preview: { icon.pick($0 ?? tried) },
+            // The preview only paints the plate; a hover is not a pick, it
+            // keeps its hands off what is kept (owner 2026-12-15).
+            preview: { icon.preview($0 ?? tried) },
             pick: {
                 tried = $0
                 icon.pick($0)
