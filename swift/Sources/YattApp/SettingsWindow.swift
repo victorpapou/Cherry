@@ -327,6 +327,7 @@ final class SettingsModel: ObservableObject {
     var onColumn: (String) -> Void = { _ in }
     var onAutoMove: (Bool) -> Void = { _ in }
     var onCheckUpdates: () -> Void = {}
+    var onReleaseHistory: () -> Void = {}
 
     enum Page: String, CaseIterable {
         case general, pomodoro, look
@@ -853,6 +854,10 @@ private struct SettingsView: View {
                         Button("Проверить обновления…") { model.onCheckUpdates() }
                             .buttonStyle(Plate())
                     }
+                    Row("История релизов") {
+                        Button("Показать…") { model.onReleaseHistory() }
+                            .buttonStyle(Plate())
+                    }
                 }
             }
         }
@@ -1055,6 +1060,14 @@ final class SettingsWindow {
             }
         }
         model.onCheckUpdates = { [weak self] in self?.onCheckUpdates?() }
+        model.onReleaseHistory = { [weak self] in self?.showReleaseHistory() }
+    }
+
+    /// The release history over the settings window, as the help sheet lies
+    /// over the main one (owner 2026-12-15).
+    private func showReleaseHistory() {
+        guard !ReleaseHistoryController.isShown(over: window) else { return }
+        ReleaseHistoryController().present(over: window)
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
