@@ -724,11 +724,11 @@ final class SpaceTabs: NSView {
             SpaceIcons.of(id),
             { [weak self] name in
                 SpaceIcons.set(name, for: id)
-                guard let self else { return }
-                self.faces(of: id).forEach {
-                    $0.plateIcon(name)
-                    $0.toss()
-                }
+                self?.faces(of: id).forEach { $0.plateIcon(name) }
+            },
+            chosen: { [weak self] in
+                // A pick lands: the plate is tossed (owner 2026-12-15).
+                self?.faces(of: id).forEach { $0.toss() }
             }
         )) {
             [weak self] in self?.dropdown?.close()
@@ -1207,8 +1207,6 @@ private enum Dust {
 
 private final class BadgeSign: ObservableObject {
     @Published var symbol = SpaceIcons.standard
-    /// Bumped when the plate is tossed; the bump drives the system bounce.
-    @Published var bounce = 0
 }
 
 private struct BadgeSignView: View {
@@ -1216,7 +1214,6 @@ private struct BadgeSignView: View {
 
     var body: some View {
         SwapIcon(symbol: sign.symbol)
-            .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1273,31 +1270,41 @@ private final class BadgeView: NSView {
         CATransaction.commit()
     }
 
-    /// Where the plate rests; the toss grows it about this centre.
+    /// Where the plate rests; the toss moves it about this centre.
     private var resting: NSRect = .zero
-    private var swell: CGFloat = 1 {
-        didSet {
-            guard resting.width > 0 else { return }
-            let width = resting.width * swell, height = resting.height * swell
-            frame = NSRect(
-                x: resting.midX - width / 2, y: resting.midY - height / 2,
-                width: width, height: height
-            )
-        }
+    private var swell: CGFloat = 1
+    private var lift: CGFloat = 0 {
+        didSet { pose() }
     }
 
-    /// Tossed when a pick lands (owner 2026-12-15), as the space disc:
-    /// up on the fast ease, down on the slow bouncy spring, and the sign
-    /// bounces layer by layer with it.
+    private func pose() {
+        guard resting.width > 0 else { return }
+        let width = resting.width * swell, height = resting.height * swell
+        frame = NSRect(
+            x: resting.midX - width / 2, y: resting.midY - height / 2 + lift,
+            width: width, height: height
+        )
+    }
+
+    /// Tossed when a pick lands (owner 2026-12-15): the whole plate flies —
+    /// up on the fast ease, swelling, and back down on the bouncy spring.
+    /// The sign rides inside it, nothing hops apart.
     func bounce() {
         guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         resting = frame
-        let grow: (CGFloat) -> Void = { [weak self] in self?.swell = $0 }
+        let rise: (CGFloat) -> Void = { [weak self] in self?.lift = $0 }
+        Glide.value(self, "lift", from: lift, to: 4, law: Motion.fast.eased, apply: rise, done: { [weak self] in
+            guard let self else { return }
+            Glide.value(self, "lift", from: lift, to: 0, law: Motion.slow.bouncy1, apply: rise)
+        })
+        let grow: (CGFloat) -> Void = { [weak self] in
+            self?.swell = $0
+            self?.pose()
+        }
         Glide.value(self, "swell", from: swell, to: 1.22, law: Motion.fast.eased, apply: grow, done: { [weak self] in
             guard let self else { return }
             Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
         })
-        sign.bounce += 1
     }
 
     var pulses = false {
@@ -1575,7 +1582,7 @@ final class TabMenu: NSView {
     init(
         _ rows: [Row], color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
         pick: @escaping (UInt8) -> Void,
-        icon: (current: String, pick: (String) -> Void), shut: @escaping () -> Void
+        icon: (current: String, pick: (String) -> Void, chosen: () -> Void), shut: @escaping () -> Void
     ) {
         self.shut = shut
         self.tryColor = tryColor
@@ -1584,7 +1591,14 @@ final class TabMenu: NSView {
         let grid = IconGrid(
             SpaceIcons.all, current: icon.current,
             preview: { icon.pick($0 ?? tried) },
-            pick: { tried = $0; icon.pick($0); shut() }
+            pick: {
+                tried = $0
+                icon.pick($0)
+                // A real pick, not the hover preview: only here the plate
+                // is tossed (owner 2026-12-15).
+                icon.chosen()
+                shut()
+            }
         )
         let size = NSSize(
             width: grid.frame.width,
