@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import SwiftUI
 import YattFFIBindings
 import YattUI
@@ -2131,6 +2132,8 @@ final class TabScroller: NSScrollView {
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
     static let spill: CGFloat = 8
+    /// The soft edge the pin slides out of, as the tab's name does.
+    private static let fadeLength: CGFloat = 32
 
     /// The most the row may take.
     var room: CGFloat = 80 {
@@ -2151,12 +2154,13 @@ final class TabScroller: NSScrollView {
         hasHorizontalScroller = false
         hasVerticalScroller = false
         verticalScrollElasticity = .none
+        horizontalScrollElasticity = .allowed
         borderType = .noBorder
         pin.setAccessibilityLabel("Новый спейс")
         pin.toolTip = "Новый спейс"
         pin.translatesAutoresizingMaskIntoConstraints = false
         pin.isHidden = true
-        pin.alphaValue = 0
+        pin.wantsLayer = true
         pin.contentTintColor = Palette.textSecondary
         pin.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         pin.isBordered = false
@@ -2191,22 +2195,56 @@ final class TabScroller: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func addPinned() { tabs.onAdd?() }
+    @objc private func addPinned() { guard pinOn else { return }; tabs.onAdd?() }
 
     /// Whether the toolbar's hover is on the band: the pin shows with it.
     var bandHovered = false { didSet { showPin() } }
     /// The row has outgrown its room: the pin stands in for its «+».
     private var pinned = false
+    /// The pin is standing now; its click works only while it is.
+    private var pinOn = false
+    private var pinGeneration = 0
 
     /// The pin follows the row's own «+»: it is on the band's hover only,
-    /// quick to come, softer to go (owner 2026-12-15).
+    /// and it slides out of the row's soft edge, as the tab's name melts
+    /// under its dots (owner 2026-12-15).
     private func showPin() {
-        if pinned, bandHovered {
-            pin.isHidden = false
-            Glide.alpha(pin, to: 1, law: Motion.faster.eased)
-        } else if !pin.isHidden {
-            Glide.alpha(pin, to: 0, law: Motion.faster.eased) { [pin] in pin.isHidden = true }
+        let on = pinned && bandHovered
+        guard on != pinOn else { return }
+        pinOn = on
+        pinGeneration += 1
+        if on { pin.isHidden = false }
+        dressPin(on: on, animated: pin.window != nil)
+        guard !on else { return }
+        let generation = pinGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.fast) { [weak self] in
+            guard let self, self.pinGeneration == generation, !self.pinOn else { return }
+            self.pin.isHidden = true
         }
+    }
+
+    /// The mask is always on: black over the sign, its soft edge parked past
+    /// the end, so it slides out and in instead of jumping.
+    private func dressPin(on: Bool, animated: Bool) {
+        let side = pin.bounds.width, height = pin.bounds.height
+        guard side > 1 else { return }
+        let wide = side + Self.fadeLength
+        let mask = pin.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated || pin.window == nil)
+        CATransaction.setAnimationDuration(Motion.Time.fast)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+        mask.locations = [0, NSNumber(value: Double(Self.fadeLength / wide)), 1]
+        mask.anchorPoint = .zero
+        mask.bounds = CGRect(x: 0, y: 0, width: wide, height: height)
+        mask.frame = CGRect(
+            x: on ? -Self.fadeLength : -Self.fadeLength - wide, y: 0, width: wide, height: height
+        )
+        pin.layer?.mask = mask
+        CATransaction.commit()
     }
 
     override func mouseEntered(with event: NSEvent) { pin.contentTintColor = Palette.textPrimary }
@@ -2227,6 +2265,9 @@ final class TabScroller: NSScrollView {
         super.layout()
         rest()
         melt()
+        // The pin's bounds arrive with the titlebar's layout: its mask
+        // follows them.
+        dressPin(on: pinOn, animated: true)
     }
 
     private var rested: CGFloat = 0
@@ -2259,34 +2300,56 @@ final class TabScroller: NSScrollView {
         CATransaction.commit()
     }
 
-    /// A plain wheel turns the row too. The whole gesture is moved here, by
-    /// one axis chosen as it starts: handing it back and forth to the system
-    /// made it jerk (owner 2026-12-14).
+    /// A plain wheel turns the row too, by one axis chosen as it starts
+    /// (owner 2026-12-14). The scrolling itself and the row's ends are the
+    /// system's own now: a vertical hand is retold sideways, and the scroll
+    /// view rubber-bands it natively (owner 2026-12-15).
     override func scrollWheel(with event: NSEvent) {
         if event.phase.contains(.began) { sideways = nil }
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
         let across = sideways ?? (abs(dx) >= abs(dy))
         if dx != 0 || dy != 0, !event.phase.isEmpty || !event.momentumPhase.isEmpty { sideways = across }
-        let step = (across ? dx : dy) * (event.hasPreciseScrollingDeltas ? 1 : 10)
-        let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        let x = min(max(contentView.bounds.minX - step, -Self.spill), end)
-        scroll(to: x)
+        if across {
+            super.scrollWheel(with: event)
+        } else if let told = retold(event) {
+            super.scrollWheel(with: told)
+        }
     }
 
-    private func scroll(to x: CGFloat) {
-        contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
-        reflectScrolledClipView(contentView)
+    /// The same vertical gesture, told sideways: the scroll view reads it
+    /// like a horizontal one, bands and all.
+    private func retold(_ event: NSEvent) -> NSEvent? {
+        let dy = event.scrollingDeltaY
+        guard dy != 0, let cg = CGEvent(
+            scrollWheelEvent2Source: nil,
+            units: event.hasPreciseScrollingDeltas ? .pixel : .line,
+            wheelCount: 1, wheel1: 0, wheel2: 0, wheel3: 0
+        ) else { return nil }
+        cg.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(dy.rounded()))
+        if event.hasPreciseScrollingDeltas {
+            cg.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(dy.rounded()))
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        }
+        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(event.phase.rawValue))
+        // The momentum phase counts differently here: end is 3, not the 4
+        // the NSEvent phase bits carry.
+        let momentum: Int64
+        if event.momentumPhase.contains(.ended) { momentum = 3 }
+        else if event.momentumPhase.contains(.changed) { momentum = 2 }
+        else if event.momentumPhase.contains(.began) { momentum = 1 }
+        else { momentum = 0 }
+        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+        return NSEvent(cgEvent: cg)
     }
 }
 
-/// The row goes sideways only: it cannot be pulled up or down.
+/// The row goes sideways only: it cannot be pulled up or down. The ends are
+/// the system's own now — native banding runs past whatever a clip view
+/// would clamp.
 private final class LevelClip: NSClipView {
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
         rect.origin.y = -TabScroller.spill
-        // A row that fits has one place; a longer one stays within its ends.
-        let end = (documentView?.frame.width ?? 0) - rect.width + TabScroller.spill
-        rect.origin.x = min(max(proposed.origin.x, -TabScroller.spill), max(-TabScroller.spill, end))
         return rect
     }
 }
