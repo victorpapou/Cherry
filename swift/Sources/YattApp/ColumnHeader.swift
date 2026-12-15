@@ -12,24 +12,26 @@ final class HeaderControl: NSView {
     var fills = false {
         didSet {
             // The plate's right to stand is decided from outside (the
-            // column's tick count). The change must repaint even when the
-            // pointer sits still, or the painted plate hangs over a click
-            // that emptied the column and nobody draws over it again.
+            // column's tick count). The change must lay the fill out even
+            // when the pointer sits still, or the painted plate hangs over
+            // a click that emptied the column and nobody draws over it
+            // again.
             guard fills != oldValue else { return }
-            needsDisplay = true
+            needsLayout = true
+            if !fills { fill.show(false, fading: false) }
         }
     }
     var round: CGFloat = 6
 
+    /// The soft fill under the mouse, in a view of its own: its fade must
+    /// never touch what sits above it — a transition on the whole control
+    /// crossfaded the cell and the bounce inside it snapped (owner
+    /// 2026-12-15).
+    private let fill = HoverFill(alpha: 0.08)
+
     private var hovered = false {
         didSet {
-            if fills {
-                let fade = CATransition()
-                fade.duration = Motion.Time.fast
-                wantsLayer = true
-                layer?.add(fade, forKey: "hover")
-                needsDisplay = true
-            }
+            if fills { fill.show(hovered) }
             onHover?(hovered)
         }
     }
@@ -48,10 +50,12 @@ final class HeaderControl: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard fills, hovered else { return }
-        NSColor.labelColor.withAlphaComponent(0.08).setFill()
-        NSBezierPath.smooth(bounds, radius: round).fill()
+    override func layout() {
+        super.layout()
+        guard fills else { return }
+        if fill.superview == nil { addSubview(fill, positioned: .below, relativeTo: nil) }
+        fill.radius = round
+        fill.frame = bounds
     }
 
     override var mouseDownCanMoveWindow: Bool { false }

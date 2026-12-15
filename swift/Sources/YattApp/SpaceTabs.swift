@@ -1522,7 +1522,7 @@ private final class DotsButton: NSButton {
 }
 
 /// A capsule of soft fill that comes and goes by fading.
-private final class HoverFill: NSView {
+final class HoverFill: NSView {
     private let strength: CGFloat
     private var on = false
     var radius: CGFloat?
@@ -1773,6 +1773,13 @@ private final class Swatch: NSView {
     private var hovered = false {
         didSet {
             guard hovered != oldValue else { return }
+            // The step comes in softly, as everything in the menu does.
+            if window != nil {
+                let fade = CATransition()
+                fade.duration = Motion.Time.fast
+                wantsLayer = true
+                layer?.add(fade, forKey: "hover")
+            }
             needsDisplay = true
         }
     }
