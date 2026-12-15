@@ -925,11 +925,16 @@ final class UpdateBadgeHost: NSView {
         arrow.alphaValue = UpdateStatus.busy ? 0 : (active ? 1 : 0.6)
     }
 
+    /// Out of focus only the colour goes, as on the lights: the shadow
+    /// baked into the glyph greys with the plates.
+    static let greyGlyph = greyed(glyphImage)
+
     /// Puts the plates up for the theme and the window's attention.
     func refreshPlates() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         halo.image = Self.plate(halo: true, dark: dark, dimmed: dimmed)
         core.image = Self.plate(halo: false, dark: dark, dimmed: dimmed)
+        arrow.image = dimmed ? Self.greyGlyph : Self.glyphImage
     }
 
     override func viewDidMoveToWindow() {
