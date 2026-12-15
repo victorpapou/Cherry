@@ -11,6 +11,10 @@
 #   - the EdDSA private key in the login Keychain (`tools/sparkle/bin/generate_keys`)
 #   - `gh auth login` (or GH_TOKEN)
 #
+# CI (.github/workflows/release.yml): instead of the Keychain, set
+# SPARKLE_EDDSA_KEY — the base64 private EdDSA key; the signing tools read it
+# from the standard input via `--ed-key-file -`.
+#
 # No Developer ID certificate is used: the app is ad-hoc signed, and update
 # archives are authenticated by Sparkle's EdDSA signature. First install is
 # still opened manually from the dmg (right click -> Open).
@@ -50,11 +54,26 @@ ditto -c -k --sequesterRsrc --keepParent dist/Yatt.app "$ZIP"
 # The feed served from `releases/latest/download/appcast.xml` only needs the
 # newest item. Keeping only this zip also avoids delta updates that would point
 # at archives from older releases.
+# The EdDSA private key: the login Keychain locally, or the SPARKLE_EDDSA_KEY
+# secret on CI — the tools read the secret from the standard input
+# (`--ed-key-file -`). Both signers (generate_appcast and sign_update --verify)
+# derive the public key from it, so the pipe feeds both.
+EDDSA_KEY_ARGS=""
+EDDSA_KEY_STDIN=""
+if [ -n "${SPARKLE_EDDSA_KEY:-}" ]; then
+  echo "==> EdDSA key from SPARKLE_EDDSA_KEY"
+  EDDSA_KEY_ARGS="--ed-key-file -"
+  EDDSA_KEY_STDIN="$SPARKLE_EDDSA_KEY"
+else
+  echo "==> EdDSA key from the login Keychain"
+fi
+
 echo "==> appcast"
 rm -rf "$UPDATES"
 mkdir -p "$UPDATES"
 cp "$ZIP" "$UPDATES/"
-"$TOOLS/bin/generate_appcast" \
+printf '%s\n' "$EDDSA_KEY_STDIN" | "$TOOLS/bin/generate_appcast" \
+  $EDDSA_KEY_ARGS \
   --download-url-prefix "https://github.com/victorpapou/yatt/releases/download/v${VERSION}/" \
   "$UPDATES"
 cp "$UPDATES/appcast.xml" dist/appcast.xml
@@ -72,7 +91,8 @@ if enclosure is None or not enclosure.get(SPARKLE + "edSignature"):
 print(enclosure.get(SPARKLE + "edSignature"))
 PY
 )"
-"$TOOLS/bin/sign_update" --verify "$ZIP" "$SIGNATURE"
+printf '%s\n' "$EDDSA_KEY_STDIN" | "$TOOLS/bin/sign_update" \
+  $EDDSA_KEY_ARGS --verify "$ZIP" "$SIGNATURE"
 
 echo "==> GitHub release v${VERSION}"
 gh release create "v${VERSION}" \

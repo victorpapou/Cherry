@@ -1,0 +1,99 @@
+# Automatic release: pushing a v* tag builds from main and publishes a GitHub
+# Release with the appcast Sparkle reads from
+# https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml
+#
+# Releases are built ONLY from main. The job checks out main and refuses to
+# build if the pushed tag does not point at main's tip — never post-redesign,
+# never an intermediate commit. Releasing is one command at the owner's
+# machine (notes travel in the annotated tag):
+#
+#   git tag -a v0.2.6 -m "Notes" && git push origin v0.2.6
+#
+# (main must already hold the released commit; scripts/ship.sh aligns them.)
+#
+# Secrets: SPARKLE_EDDSA_KEY — the base64 private EdDSA key, the output of
+#
+#   security find-generic-password -a ed25519 -s "https://sparkle-project.org" -w
+#
+# on the owner's Mac. The signing tools read it from the standard input
+# (`--ed-key-file -`); the login Keychain never leaves the machine.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # macOS 26 image (GA): macOS 26.7 with Xcode 26.6 as the default
+    # (/Applications/Xcode.app -> Xcode_26.6.app) and the macOS 26.5 SDK —
+    # what NSGlassEffectView and `swift build` with DEVELOPER_DIR need.
+    runs-on: macos-26
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify the tag points at main
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          git fetch origin tag "${TAG}" --no-tags --force
+          TAG_SHA="$(git rev-parse "${TAG}^{commit}")"
+          MAIN_SHA="$(git rev-parse origin/main)"
+          echo "tag  ${TAG}  ${TAG_SHA}"
+          echo "main        ${MAIN_SHA}"
+          if [ "${TAG_SHA}" != "${MAIN_SHA}" ]; then
+            echo "::error::Tag ${TAG} (${TAG_SHA}) does not point at main (${MAIN_SHA}). Releases are built only from main — move the tag to main's tip and push again."
+            exit 1
+          fi
+
+      - name: Verify the Xcode toolchain
+        run: |
+          # make_app.sh builds with DEVELOPER_DIR=/Applications/Xcode.app; the
+          # macos-26 image keeps that symlink on the newest Xcode 26.
+          ls -d /Applications/Xcode*.app
+          test -d /Applications/Xcode.app/Contents/Developer || {
+            echo "::error::/Applications/Xcode.app is missing; pick the Xcode 26 path and export DEVELOPER_DIR"
+            exit 1
+          }
+          xcodebuild -version
+          xcrun --show-sdk-version
+
+      - name: Build the Rust core
+        run: |
+          rustup target add aarch64-apple-darwin
+          ./scripts/build_ffi.sh
+
+      - name: Fetch the Sparkle tools
+        run: ./scripts/fetch_sparkle_tools.sh
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_EDDSA_KEY: ${{ secrets.SPARKLE_EDDSA_KEY }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+
+          # release.sh's build number is major*10000+minor*100+patch, so the
+          # tag must be exactly MAJOR.MINOR.PATCH.
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
+            echo "::error::Expected an annotated tag like v0.2.6, got ${TAG}"
+            exit 1
+          }
+
+          # Release notes come from the annotated tag's message, so the whole
+          # release stays one command:
+          #   git tag -a v0.2.6 -m "Notes" && git push origin v0.2.6
+          # (sign the commit, not the tag: a signed tag would paste its
+          # signature block into the notes)
+          NOTES="$(git tag -l "${TAG}" --format='%(contents:subject)%0a%0a%(contents:body)')"
+          NOTES="$(printf '%s\n' "$NOTES" | sed -e '/./,$!d')"  # drop leading blanks
+
+          RELEASE_NOTES="$NOTES" scripts/release.sh "$VERSION"
