@@ -45,6 +45,17 @@ final class SpaceTabs: NSView {
     /// The strip's layer: the scroller's melt sits on it, so the «+» above
     /// the strip is not the melt's to fade.
     var stripLayer: CALayer? { strip.layer }
+
+    /// The glass's layer: the melt takes it too, so an open tab under the
+    /// sticky «+» fades whole — its glass with its name, not the name alone
+    /// (owner 2026-12-15).
+    var plateLayer: CALayer? { plate.layer }
+    /// Where the glass stands in the row: the scroller lays the pill's melt
+    /// against this place (owner 2026-12-15).
+    var plateX: CGFloat { plate.frame.minX }
+    /// The glass has moved: its melt must follow, tick by tick
+    /// (owner 2026-12-15).
+    var onPlateMoved: (() -> Void)?
     private var tabs: [(id: String, button: TabButton, face: TabFace)] = []
     private var dropdown: GlassMenu?
     private var current = ""
@@ -75,6 +86,8 @@ final class SpaceTabs: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         addSubview(plate)
+        plate.wantsLayer = true
+        plate.onMove = { [weak self] in self?.onPlateMoved?() }
         strip.wantsLayer = true
         addSubview(strip)
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
@@ -1995,6 +2008,9 @@ private final class TabPlate: NSView {
     private(set) var hosted: TabFace?
     private var hostedAt = 0
     private var spots: [NSRect] = []
+    /// The glass has gone somewhere: the melt that lies on it must go too
+    /// (owner 2026-12-15).
+    var onMove: (() -> Void)?
     var onRightClick: (() -> Void)?
     var onPress: ((NSEvent) -> Void)?
     var onDrag: ((NSEvent) -> Void)?
@@ -2021,6 +2037,7 @@ private final class TabPlate: NSView {
         surface.frame = bounds
         content.frame = bounds
         CATransaction.commit()
+        onMove?()
     }
 
     override init(frame: NSRect) {
@@ -2110,6 +2127,7 @@ private final class TabPlate: NSView {
     override func setFrameOrigin(_ origin: NSPoint) {
         super.setFrameOrigin(Self.aligned(origin))
         pin()
+        onMove?()
     }
 
     override func layout() {
@@ -2146,6 +2164,9 @@ private final class PlateContent: NSView {
 final class TabScroller: NSScrollView {
     let tabs: SpaceTabs
     private let fade = CAGradientLayer()
+    /// The melt's twin on the glass: the open tab's pill fades with its
+    /// name, the whole item and nothing less (owner 2026-12-15).
+    private let glassFade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
     private var sideways: Bool?
     /// Clear room round the row: the glass swells past its tab under the
@@ -2194,6 +2215,9 @@ final class TabScroller: NSScrollView {
             self?.fit()
             if let open { self?.tabs.scrollToVisible(open.insetBy(dx: -32, dy: 0)) }
         }
+        // The glass glides without the row scrolling: its melt rides with it
+        // (owner 2026-12-15).
+        tabs.onPlateMoved = { [weak self] in self?.melt() }
         rememberedX = -Self.spill
         fit()
     }
@@ -2234,8 +2258,6 @@ final class TabScroller: NSScrollView {
     /// grown wide and squeezed back, the row comes home to that same end
     /// (owner 2026-12-15).
     private var rememberedX: CGFloat = 0
-    /// The scroll being placed right now is the resize's own, not a hand's.
-    private var placingScroll = false
 
     /// At launch the row is scrolled while still a stub; given its width it
     /// stayed there, the first tab under the fade — the first layout starts
@@ -2247,31 +2269,29 @@ final class TabScroller: NSScrollView {
         rested = bounds.width
         let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
         let x = first ? -Self.spill : min(max(rememberedX, -Self.spill), end)
-        placingScroll = true
         contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
         reflectScrolledClipView(contentView)
-        placingScroll = false
         if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
     }
 
-    /// Every move of the row is either a hand's or a fling's — that is
-    /// where the row was left — or the fitting row's own settle, which has
-    /// nothing to remember (owner 2026-12-15).
+    /// Every move of the row re-tells the sticky edge and re-melts the ends.
     @objc private func scrolled() {
-        let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
-        if !placingScroll, over > 0.5 { rememberedX = contentView.bounds.minX }
         stick()
         melt()
     }
 
     /// The row melts away at the visible ends, and right before its stuck
-    /// «+». The mask lives on the strip itself, in the row's own
-    /// coordinates: the «+» above the strip is not the melt's to fade
-    /// (owner 2026-12-15).
+    /// «+». The masks live on the strip and on the glass, in the row's own
+    /// coordinates, so every part of a covered item fades — and the «+»
+    /// above them is not the melt's to fade (owner 2026-12-15).
     private func melt() {
         let docW = tabs.frame.width
         let over = docW - (bounds.width - 2 * Self.spill)
-        guard over > 0.5, bounds.width > 64, docW > 1 else { tabs.stripLayer?.mask = nil; return }
+        guard over > 0.5, bounds.width > 64, docW > 1 else {
+            tabs.stripLayer?.mask = nil
+            tabs.plateLayer?.mask = nil
+            return
+        }
         let minX = contentView.bounds.minX
         let limit = minX + bounds.width - Self.spill - SpaceTabs.height
         let stuck = pinned && limit < tabs.addNaturalX - 0.5
@@ -2304,12 +2324,20 @@ final class TabScroller: NSScrollView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        for gradient in [fade, glassFade] {
+            gradient.startPoint = CGPoint(x: 0, y: 0.5)
+            gradient.endPoint = CGPoint(x: 1, y: 0.5)
+            gradient.colors = ink
+            gradient.locations = at.map { NSNumber(value: Double($0 / docW)) }
+        }
         fade.frame = CGRect(x: 0, y: 0, width: docW, height: tabs.bounds.height)
-        fade.startPoint = CGPoint(x: 0, y: 0.5)
-        fade.endPoint = CGPoint(x: 1, y: 0.5)
-        fade.colors = ink
-        fade.locations = at.map { NSNumber(value: Double($0 / docW)) }
+        // The glass stands at its tab's place in the row, not at the row's
+        // origin: the same melt, laid against that place. At the origin the
+        // pill would read only the gradient's far-opaque slice and never
+        // melt (owner 2026-12-15).
+        glassFade.frame = CGRect(x: -tabs.plateX, y: 0, width: docW, height: tabs.bounds.height)
         tabs.stripLayer?.mask = fade
+        tabs.plateLayer?.mask = glassFade
         CATransaction.commit()
     }
 
@@ -2327,6 +2355,11 @@ final class TabScroller: NSScrollView {
         } else if let told = retold(event) {
             super.scrollWheel(with: told)
         }
+        // The hand's own doing, momentum and all: this is where the row was
+        // left. The system's own shuffles during a resize never pass here,
+        // so they cannot forge the memory (owner 2026-12-15).
+        let over = tabs.frame.width - (bounds.width - 2 * Self.spill)
+        if over > 0.5 { rememberedX = contentView.bounds.minX }
     }
 
     /// The same vertical gesture, told sideways: the scroll view reads it
