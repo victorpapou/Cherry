@@ -1768,6 +1768,14 @@ private final class Swatch: NSView {
     /// the preview never falls back to the space's own colour between the
     /// swatches (owner 2026-12-15).
     var pad: NSSize = .zero
+    /// Under the mouse the circle yields a step: darker on light, lighter
+    /// on dark — the system's own (owner 2026-12-15).
+    private var hovered = false {
+        didSet {
+            guard hovered != oldValue else { return }
+            needsDisplay = true
+        }
+    }
     private let action: () -> Void
 
     init(_ number: UInt8, action: @escaping () -> Void) {
@@ -1791,12 +1799,29 @@ private final class Swatch: NSView {
         ))
     }
 
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        onHover?(true)
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        onHover?(false)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         // The ring stays inside the 22, so every circle takes the same room.
-        (SpacePalette.color(number) ?? .systemGray).setFill()
+        let base = SpacePalette.color(number) ?? .systemGray
+        // Under the mouse the circle yields a step: darker on light,
+        // lighter on dark (owner 2026-12-15). DESIGN-TODO: the step's size
+        // — no value in the layout.
+        if hovered {
+            let onLight = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
+            let ink = base.usingColorSpace(.sRGB) ?? base
+            let stepped = ink.blended(withFraction: 0.15, of: onLight ? .black : .white) ?? ink
+            stepped.setFill()
+        } else {
+            base.setFill()
+        }
         NSBezierPath(ovalIn: chosen ? bounds.insetBy(dx: 3.5, dy: 3.5) : bounds).fill()
         guard chosen else { return }
         let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))

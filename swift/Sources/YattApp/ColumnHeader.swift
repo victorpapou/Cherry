@@ -112,6 +112,12 @@ final class IconGrid: NSView {
         }
     }
 
+    /// The bounce plays out: a hover that returns mid-flight waits for the
+    /// last one to finish (owner 2026-12-15).
+    private var bounced: [String: Date] = [:]
+    /// The system bounce runs about half a second.
+    private static let bounceGap: TimeInterval = 0.5
+
     /// A light wash of a colour, rounded like the cells.
     private final class WashView: NSView {
         var tint: NSColor = .clear { didSet { needsDisplay = true } }
@@ -149,7 +155,6 @@ final class IconGrid: NSView {
                 width: Self.cell, height: Self.cell
             )
             control.onClick = { [weak self] in self?.pick(name) }
-            control.onHover = { preview($0 ? name : nil) }
             let icon = NSImageView(frame: control.bounds)
             icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .heavy))
@@ -157,6 +162,17 @@ final class IconGrid: NSView {
             // rest go by opacity, as the idle tabs do (owner 2026-12-15).
             icon.alphaValue = name == current ? 1 : 0.8
             icon.contentTintColor = name == current ? tint : Palette.textPrimary
+            control.onHover = { [weak self] inside in
+                preview(inside ? name : nil)
+                // The sign bounces under the mouse, and a bounce is let
+                // finish: a hover that returns mid-flight waits (owner
+                // 2026-12-15).
+                guard let self, inside else { return }
+                let last = self.bounced[name] ?? .distantPast
+                guard Date().timeIntervalSince(last) >= Self.bounceGap else { return }
+                self.bounced[name] = Date()
+                icon.addSymbolEffect(.bounce.byLayer)
+            }
             if name == current {
                 wash.frame = control.frame
                 wash.tint = tint
