@@ -854,7 +854,7 @@ private struct SettingsView: View {
                         Button("Проверить обновления…") { model.onCheckUpdates() }
                             .buttonStyle(Plate())
                     }
-                    Row("История релизов") {
+                    Row("Что нового") {
                         Button("Показать…") { model.onReleaseHistory() }
                             .buttonStyle(Plate())
                     }
@@ -997,6 +997,7 @@ final class SettingsWindow {
     let window: NSWindow
 
     private let host: NSHostingController<AnyView>
+    private var releaseHistory: ReleaseHistoryController?
     private var openings = 0
 
     private var current = TimerSettings(
@@ -1063,11 +1064,13 @@ final class SettingsWindow {
         model.onReleaseHistory = { [weak self] in self?.showReleaseHistory() }
     }
 
-    /// The release history over the settings window, as the help sheet lies
-    /// over the main one (owner 2026-12-15).
+    /// The release history over the settings window: a layer, not a panel —
+    /// the pages blur under it (owner 2026-12-15).
     private func showReleaseHistory() {
-        guard !ReleaseHistoryController.isShown(over: window) else { return }
-        ReleaseHistoryController().present(over: window)
+        guard releaseHistory?.isShown != true else { return }
+        let controller = ReleaseHistoryController()
+        releaseHistory = controller
+        controller.present(over: window)
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.

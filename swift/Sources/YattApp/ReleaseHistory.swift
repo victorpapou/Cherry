@@ -1,9 +1,9 @@
 import AppKit
 
-/// The release history (owner request 2026-12-15): the help sheet's panel
-/// one to one — a glass slab over the dimmed window, a scroll of releases
-/// under the heading, one «Понятно» across the foot. The list comes from
-/// GitHub Releases (owner 2026-12-15: the network, as the updater's).
+/// «Что нового» (owner 2026-12-15, было «История релизов»): не модальная
+/// панель, а слой поверх окна настроек — стекло блюрит страницы под ним,
+/// без рамки и затемнения, углы режет само окно. Список — с GitHub Releases
+/// (owner 2026-12-15: сеть, как у обновлений).
 @MainActor
 final class ReleaseHistoryController: NSViewController {
     /// One release as GitHub tells it.
@@ -22,24 +22,18 @@ final class ReleaseHistoryController: NSViewController {
     }
 
     private enum Metrics {
-        static let width: CGFloat = 420
-        /// The clear room around the plate: its shadow must not meet the
-        /// window's edge (it was cut there into stray corners).
-        static let room: CGFloat = 48
-        static let scrollHeight: CGFloat = 580
-        /// The list's soft edge under the button.
-        static let footFade: CGFloat = 88
-        /// The app icon's picture has this much clear room around its tile.
-        static let iconClear: CGFloat = 3
-        static let gap: CGFloat = 16
-        static let icon: CGFloat = 32
-        static let radius: CGFloat = 32
-        static let buttonHeight: CGFloat = 32
-        static let buttonMargin: CGFloat = HelpSheetController.stripeInset
-        static let rowPadX: CGFloat = 30
-        /// Between releases; between a release's lines less.
+        /// The heading sits under the traffic lights, with the pages' air.
+        static let top: CGFloat = 40
+        static let side: CGFloat = 24
+        /// The releases breathe like the settings' islands.
         static let releaseGap: CGFloat = 22
         static let lineGap: CGFloat = 5
+        /// The list's soft edge under the button.
+        static let footFade: CGFloat = 88
+        static let buttonHeight: CGFloat = 32
+        static let buttonMargin: CGFloat = 20
+        /// The glass swells past the list at the foot, under the button.
+        static let listBottom: CGFloat = 72
     }
 
     private static let feed = URL(
@@ -80,8 +74,8 @@ final class ReleaseHistoryController: NSViewController {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The lines of the whole history: a heading, a date, the notes, and a
-    /// breath between the releases. Empty releases take no room.
+    /// The lines of the whole history: a heading, a date, the notes. Empty
+    /// releases take no room.
     static func lines(of releases: [Release]) -> [(heading: String, date: String, notes: String)] {
         releases.map { release in
             (
@@ -92,104 +86,88 @@ final class ReleaseHistoryController: NSViewController {
         }
     }
 
-    /// The window the panel lies over; nil when not shown.
+    /// The window the layer lies over; nil while away.
     private weak var host: NSWindow?
-    private var scrim: Scrim?
+    private(set) var isShown = false
     private let stack = NSStackView()
     private var loaded = false
 
-    static func isShown(over window: NSWindow) -> Bool {
-        window.childWindows?.contains { $0 is PanelWindow } == true
-    }
+    /// The layer with everything on it.
+    private(set) var plate = NSView()
 
-    /// The panel over the window, as the help sheet shows its own.
+    /// The layer over the window's content: the pages blur under it and the
+    /// window cuts its corners itself (owner 2026-12-15).
     func present(over parent: NSWindow) {
-        guard !Self.isShown(over: parent), let frameView = parent.contentView?.superview else { return }
-        let window = PanelWindow(contentViewController: self)
-        window.title = "История релизов"
-        window.styleMask = [.borderless]
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
+        guard !isShown, let content = parent.contentView else { return }
         host = parent
-        let scrim = Scrim(frame: frameView.bounds)
-        scrim.autoresizingMask = [.width, .height]
-        scrim.onClick = { [weak self] in self?.close() }
-        scrim.alphaValue = 0
-        frameView.addSubview(scrim)
-        self.scrim = scrim
-        window.setFrameOrigin(NSPoint(
-            x: parent.frame.midX - window.frame.width / 2,
-            y: parent.frame.midY - window.frame.height / 2
-        ))
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(hostResized),
-            name: NSWindow.didResizeNotification, object: parent
-        )
+        isShown = true
+        view.frame = content.bounds
+        view.autoresizingMask = [.width, .height]
+        content.addSubview(view, positioned: .above, relativeTo: nil)
         pose(0)
-        parent.addChildWindow(window, ordered: .above)
-        window.makeKeyAndOrderFront(nil)
-        Glide.alpha(scrim, to: 1)
         Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.bouncy2, apply: { [weak self] in
             self?.pose($0)
         })
         load()
     }
 
-    @objc private func hostResized() {
-        guard let host, let window = view.window else { return }
-        window.setFrameOrigin(NSPoint(
-            x: host.frame.midX - window.frame.width / 2,
-            y: host.frame.midY - window.frame.height / 2
-        ))
-    }
-
     @objc func close() {
-        guard let panel = view.window, let parent = host else { return }
+        guard isShown, let layer = view.superview else { return }
         host = nil
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: parent)
-        parent.makeKeyAndOrderFront(nil)
+        isShown = false
         // It goes the way it came, quicker and without the bounce.
-        panel.ignoresMouseEvents = true
         Glide.value(self, "shown", from: 1, to: 0, law: Motion.faster.eased, apply: { [self] in
             pose($0)
-        }, done: {
-            parent.removeChildWindow(panel)
-            panel.orderOut(nil)
+        }, done: { [weak self] in
+            self?.view.removeFromSuperview()
         })
-        if let scrim {
-            self.scrim = nil
-            // It lets go of the clicks at once and fades on its own.
-            scrim.passes = true
-            Glide.alpha(scrim, to: 0) { scrim.removeFromSuperview() }
-        }
+        _ = layer
     }
 
-    /// 0 is away, 1 in place: it grows the last few percent and settles, as
-    /// the system's alerts do.
+    /// 0 is away, 1 in place: it comes up a few points and settles, as the
+    /// settings' own overlays do.
     private func pose(_ shown: CGFloat) {
-        guard let panel = view.window, let layer = plate.layer else { return }
-        let scale = 0.9 + 0.1 * shown
-        let size = plate.bounds.size
+        guard let layer = plate.layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // The layer hangs by its corner: keep the middle where it is.
         layer.setAffineTransform(CGAffineTransform(
-            a: scale, b: 0, c: 0, d: scale,
-            tx: size.width * (1 - scale) / 2, ty: size.height * (1 - scale) / 2 - 8 * (1 - shown)
+            translationX: 0, y: 16 * (1 - shown)
         ))
         CATransaction.commit()
-        panel.alphaValue = min(max(shown * 1.6, 0), 1)
+        plate.alphaValue = min(max(shown * 1.6, 0), 1)
     }
 
-    /// The plate with everything on it; `view` is the clear room around it.
-    private(set) var plate = NSView()
-
     override func loadView() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: Metrics.width, height: Metrics.scrollHeight))
+        let root = NSView()
+        root.wantsLayer = true
 
-        let title = NSTextField(labelWithString: "История релизов")
+        // The glass blurs the pages under it; the window cuts the corners.
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = 0
+            glass.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(glass)
+            NSLayoutConstraint.activate([
+                glass.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                glass.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                glass.topAnchor.constraint(equalTo: root.topAnchor),
+                glass.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            ])
+        } else {
+            let frost = Frost()
+            frost.radius = 0
+            frost.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(frost)
+            NSLayoutConstraint.activate([
+                frost.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                frost.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                frost.topAnchor.constraint(equalTo: root.topAnchor),
+                frost.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            ])
+        }
+
+        let title = NSTextField(labelWithString: "Что нового")
         title.font = .systemFont(ofSize: 15, weight: .bold)
         title.textColor = .labelColor
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -201,7 +179,7 @@ final class ReleaseHistoryController: NSViewController {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(
-            top: 0, left: Metrics.rowPadX, bottom: Metrics.footFade, right: Metrics.rowPadX
+            top: 0, left: Metrics.side, bottom: 0, right: Metrics.side
         )
         stack.spacing = Metrics.releaseGap
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -214,18 +192,20 @@ final class ReleaseHistoryController: NSViewController {
         scroll.fadeTop = 24
         scroll.fadeBottom = Metrics.footFade
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Metrics.footFade, right: 0)
+        scroll.contentInsets = NSEdgeInsets(
+            top: 0, left: 0, bottom: Metrics.footFade, right: 0
+        )
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         let document = NSView()
         document.translatesAutoresizingMaskIntoConstraints = false
-        // The heading scrolls away with the list.
-        document.addSubview(icon)
-        document.addSubview(title)
         document.addSubview(stack)
         scroll.documentView = document
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        // The heading stands on the layer; only the list rolls under it.
+        root.addSubview(icon)
+        root.addSubview(title)
         root.addSubview(scroll)
 
         let done = SheetButton(title: "Понятно", target: self, action: #selector(close))
@@ -247,60 +227,28 @@ final class ReleaseHistoryController: NSViewController {
         ])
 
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: Metrics.rowPadX - Metrics.iconClear),
-            icon.topAnchor.constraint(equalTo: document.topAnchor, constant: Metrics.rowPadX - Metrics.iconClear),
-            icon.widthAnchor.constraint(equalToConstant: Metrics.icon),
-            icon.heightAnchor.constraint(equalToConstant: Metrics.icon),
+            icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.side),
+            icon.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.top),
+            icon.widthAnchor.constraint(equalToConstant: 32),
+            icon.heightAnchor.constraint(equalToConstant: 32),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
             title.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: Metrics.gap - 6),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: root.topAnchor),
-            scroll.heightAnchor.constraint(equalToConstant: Metrics.scrollHeight),
-            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 14),
+            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.listBottom),
             document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            document.bottomAnchor.constraint(equalTo: stack.bottomAnchor),
             done.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.buttonMargin),
             done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.buttonMargin),
             done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.buttonMargin),
             done.heightAnchor.constraint(equalToConstant: Metrics.buttonHeight),
         ])
 
-        root.frame = NSRect(
-            x: 0, y: 0, width: Metrics.width, height: Metrics.scrollHeight
-        )
-
-        let holder = Room(frame: root.frame.insetBy(dx: -Metrics.room, dy: -Metrics.room))
-        holder.plate = root
-        holder.onClickOutside = { [weak self] in self?.close() }
-        holder.frame.origin = .zero
-        root.setFrameOrigin(NSPoint(x: Metrics.room, y: Metrics.room))
-        holder.wantsLayer = true
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView(frame: root.bounds)
-            glass.cornerRadius = Metrics.radius
-            glass.autoresizingMask = [.width, .height]
-            let frost = Frost(frame: root.bounds)
-            frost.autoresizingMask = [.width, .height]
-            frost.radius = Metrics.radius
-            root.addSubview(frost, positioned: .below, relativeTo: nil)
-            root.addSubview(glass, positioned: .below, relativeTo: nil)
-        }
-        root.wantsLayer = true
-        // The window casts none: the plate's own soft one, with room to fall.
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-        shadow.shadowBlurRadius = 28
-        shadow.shadowOffset = NSSize(width: 0, height: -10)
-        root.shadow = shadow
-        holder.addSubview(root)
         plate = root
-        view = holder
+        view = root
     }
 
     /// The list's blocks: a release takes a heading, a date and its notes;
@@ -310,18 +258,15 @@ final class ReleaseHistoryController: NSViewController {
         label.font = .systemFont(ofSize: 13)
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.widthAnchor.constraint(lessThanOrEqualToConstant: Metrics.width - 2 * Metrics.rowPadX)
-            .isActive = true
         return label
     }
 
-    /// One release on the plate: its name, when it came, and what it says.
+    /// One release on the layer: its name, when it came, and what it says.
     private func block(_ line: (heading: String, date: String, notes: String)) -> NSView {
         let piece = NSStackView()
         piece.orientation = .vertical
         piece.alignment = .leading
         piece.spacing = Metrics.lineGap
-        piece.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
 
         let heading = NSTextField(labelWithString: line.heading)
         heading.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -340,7 +285,7 @@ final class ReleaseHistoryController: NSViewController {
             notes.font = .systemFont(ofSize: 13)
             notes.textColor = .labelColor
             notes.translatesAutoresizingMaskIntoConstraints = false
-            notes.widthAnchor.constraint(lessThanOrEqualToConstant: Metrics.width - 2 * Metrics.rowPadX)
+            notes.widthAnchor.constraint(lessThanOrEqualToConstant: 372)
                 .isActive = true
             piece.addArrangedSubview(notes)
         }
