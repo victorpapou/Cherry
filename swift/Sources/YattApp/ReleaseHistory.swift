@@ -35,8 +35,9 @@ final class ReleaseHistoryController: NSViewController {
         static let buttonMargin: CGFloat = 20
         /// The list ends over the button, not under it.
         static let listBottom: CGFloat = 72
-        /// How much the pages melt under the layer.
-        static let blur: CGFloat = 28
+        /// How much the pages melt under the layer (owner 2026-12-15: the
+        /// headings stay readable, tune on sight).
+        static let blur: CGFloat = 8
     }
 
     private static let feed = URL(
@@ -91,6 +92,9 @@ final class ReleaseHistoryController: NSViewController {
 
     /// The window the layer lies over; nil while away.
     private weak var host: NSWindow?
+    /// The pages that stand melted under the layer; they come back on
+    /// close.
+    private weak var covered: NSView?
     private(set) var isShown = false
     private let stack = NSStackView()
     private var loaded = false
@@ -99,13 +103,16 @@ final class ReleaseHistoryController: NSViewController {
     private(set) var plate = NSView()
 
     /// The pages' own picture, melted: the islands blur under the text
-    /// (owner 2026-12-15). The blur eats past the edges, so the picture is
-    /// taken with room all around.
-    private func meltedPages(of content: NSView) -> NSImageView? {
+    /// (owner 2026-12-15). The snapshot keeps the pages' alpha — the
+    /// window's own glass shows through, so the tone stays the live one. A
+    /// whole-window snapshot was lighter: its vibrancy view renders flat
+    /// offscreen, not as the desk shows it. The blur eats past the edges,
+    /// so the picture is taken with room all around.
+    private func meltedPages(of pages: NSView) -> NSImageView? {
         let margin: CGFloat = Metrics.blur
-        let room = content.bounds.insetBy(dx: -margin, dy: -margin)
-        guard let rep = content.bitmapImageRepForCachingDisplay(in: room) else { return nil }
-        content.cacheDisplay(in: room, to: rep)
+        let room = pages.bounds.insetBy(dx: -margin, dy: -margin)
+        guard let rep = pages.bitmapImageRepForCachingDisplay(in: room) else { return nil }
+        pages.cacheDisplay(in: room, to: rep)
         guard let taken = rep.cgImage else { return nil }
         let melted = CIImage(cgImage: taken)
             .clampedToExtent()
@@ -129,16 +136,22 @@ final class ReleaseHistoryController: NSViewController {
     }
 
     /// The layer over the window's content: the islands blur under the text,
-    /// no glass of its own (owner 2026-12-15).
-    func present(over parent: NSWindow) {
+    /// no glass of its own (owner 2026-12-15). The crisp pages step away —
+    /// only their melted copy stands over the window's own glass.
+    func present(over parent: NSWindow, pages: NSView) {
         guard !isShown, let content = parent.contentView else { return }
         host = parent
         isShown = true
         view.frame = content.bounds
         view.autoresizingMask = [.width, .height]
         // The pages first, then the text: the layer has no ground of its own.
-        if let picture = meltedPages(of: content) {
-            view.addSubview(picture)
+        let melted = meltedPages(of: pages)
+        if let melted {
+            view.addSubview(melted)
+            // Only with a melt to show: otherwise the window would stand
+            // empty.
+            pages.isHidden = true
+            covered = pages
         }
         content.addSubview(view, positioned: .above, relativeTo: nil)
         pose(0)
@@ -157,6 +170,8 @@ final class ReleaseHistoryController: NSViewController {
             pose($0)
         }, done: { [weak self] in
             self?.view.removeFromSuperview()
+            self?.covered?.isHidden = false
+            self?.covered = nil
         })
     }
 
