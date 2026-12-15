@@ -715,11 +715,20 @@ final class SpaceTabs: NSView {
             // Put on for a look; none takes the space's own back.
             guard let self, let own = shown.first(where: { $0.id == id })?.color else { return }
             faces(of: id).forEach { $0.tintPlate(tried ?? own) }
-        }, pick: { [weak self] in self?.onColor?(id, $0) }, icon: (
+        }, pick: { [weak self] number in
+            guard let self else { return }
+            self.onColor?(id, number)
+            // A pick lands: the plate is tossed (owner 2026-12-15).
+            self.faces(of: id).forEach { $0.toss() }
+        }, icon: (
             SpaceIcons.of(id),
             { [weak self] name in
                 SpaceIcons.set(name, for: id)
-                self?.faces(of: id).forEach { $0.plateIcon(name) }
+                guard let self else { return }
+                self.faces(of: id).forEach {
+                    $0.plateIcon(name)
+                    $0.toss()
+                }
             }
         )) {
             [weak self] in self?.dropdown?.close()
@@ -824,6 +833,9 @@ final class TabFace: NSView {
     func timer(_ look: PlateTimer?) { badge.timer = look }
 
     func plateIcon(_ name: String) { badge.icon = name }
+
+    /// The plate is tossed when a pick lands (owner 2026-12-15).
+    func toss() { badge.bounce() }
 
     func tintPlate(_ color: UInt8) {
         guard color != pendingColor else { return }
@@ -1195,6 +1207,8 @@ private enum Dust {
 
 private final class BadgeSign: ObservableObject {
     @Published var symbol = SpaceIcons.standard
+    /// Bumped when the plate is tossed; the bump drives the system bounce.
+    @Published var bounce = 0
 }
 
 private struct BadgeSignView: View {
@@ -1202,6 +1216,7 @@ private struct BadgeSignView: View {
 
     var body: some View {
         SwapIcon(symbol: sign.symbol)
+            .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1239,7 +1254,9 @@ private final class BadgeView: NSView {
         edge.startPoint = CGPoint(x: 0, y: 0.5)
         edge.endPoint = CGPoint(x: 1, y: 0.5)
         edge.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
-        edge.locations = [0, 0.4]
+        // The edge is steep: at the fast time the slide only reads when
+        // the band is narrow (owner 2026-12-15).
+        edge.locations = [0, 0.15]
         // Clear, the soft edge, then solid: it slides off to the right.
         let wide = bounds.width * 2.5
         edge.frame = CGRect(x: bounds.width, y: 0, width: wide, height: bounds.height)
@@ -1254,6 +1271,33 @@ private final class BadgeView: NSView {
         CATransaction.setCompletionBlock { old.removeFromSuperlayer() }
         edge.add(run, forKey: "run")
         CATransaction.commit()
+    }
+
+    /// Where the plate rests; the toss grows it about this centre.
+    private var resting: NSRect = .zero
+    private var swell: CGFloat = 1 {
+        didSet {
+            guard resting.width > 0 else { return }
+            let width = resting.width * swell, height = resting.height * swell
+            frame = NSRect(
+                x: resting.midX - width / 2, y: resting.midY - height / 2,
+                width: width, height: height
+            )
+        }
+    }
+
+    /// Tossed when a pick lands (owner 2026-12-15), as the space disc:
+    /// up on the fast ease, down on the slow bouncy spring, and the sign
+    /// bounces layer by layer with it.
+    func bounce() {
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        resting = frame
+        let grow: (CGFloat) -> Void = { [weak self] in self?.swell = $0 }
+        Glide.value(self, "swell", from: swell, to: 1.22, law: Motion.fast.eased, apply: grow, done: { [weak self] in
+            guard let self else { return }
+            Glide.value(self, "swell", from: swell, to: 1, law: Motion.slow.bouncy1, apply: grow)
+        })
+        sign.bounce += 1
     }
 
     var pulses = false {
@@ -1528,15 +1572,6 @@ final class TabMenu: NSView {
     /// swatch takes the pointer.
     private var revert: DispatchWorkItem?
 
-    /// A light log of the palette's doings, on `YATT_MENU_DEBUG=1`
-    /// (owner 2026-12-15).
-    private static let debug = ProcessInfo.processInfo.environment["YATT_MENU_DEBUG"] == "1"
-
-    private static func log(_ line: String) {
-        guard debug else { return }
-        NSLog("palette: \(line)")
-    }
-
     init(
         _ rows: [Row], color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
         pick: @escaping (UInt8) -> Void,
@@ -1596,7 +1631,6 @@ final class TabMenu: NSView {
             }
             swatch.onHover = { [weak self, weak grid] inside in
                 guard let self else { return }
-                Self.log("swatch \(number) \(inside ? "in" : "out"), picked \(self.picked)")
                 if inside {
                     // Another swatch took the pointer: the return is off.
                     self.revert?.cancel()
@@ -1609,7 +1643,6 @@ final class TabMenu: NSView {
                     // (owner 2026-12-15).
                     let step = DispatchWorkItem { [weak self, weak grid] in
                         guard let self else { return }
-                        Self.log("revert to \(self.picked)")
                         grid?.tint = SpacePalette.color(self.picked) ?? .systemGray
                         self.tryColor(nil)
                     }
