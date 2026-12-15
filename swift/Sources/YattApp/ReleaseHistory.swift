@@ -107,7 +107,7 @@ final class ReleaseHistoryController: NSViewController {
         view.autoresizingMask = [.width, .height]
         content.addSubview(view, positioned: .above, relativeTo: nil)
         pose(0)
-        Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.bouncy2, apply: { [weak self] in
+        Glide.value(self, "shown", from: 0, to: 1, law: Motion.normal.eased, apply: { [weak self] in
             self?.pose($0)
         })
         load()
@@ -125,17 +125,10 @@ final class ReleaseHistoryController: NSViewController {
         })
     }
 
-    /// 0 is away, 1 in place: it comes up a few points and settles, as the
-    /// settings' own overlays do.
+    /// 0 is away, 1 in place: no sheet spring — the blur itself fades
+    /// (owner 2026-12-15).
     private func pose(_ shown: CGFloat) {
-        guard let layer = plate.layer else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.setAffineTransform(CGAffineTransform(
-            translationX: 0, y: 16 * (1 - shown)
-        ))
-        CATransaction.commit()
-        plate.alphaValue = min(max(shown * 1.6, 0), 1)
+        plate.alphaValue = min(max(shown, 0), 1)
     }
 
     override func loadView() {
@@ -159,7 +152,8 @@ final class ReleaseHistoryController: NSViewController {
         ])
 
         let title = NSTextField(labelWithString: "Что нового")
-        title.font = .systemFont(ofSize: 15, weight: .bold)
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.alignment = .center
         title.textColor = .labelColor
         title.translatesAutoresizingMaskIntoConstraints = false
 
@@ -168,9 +162,11 @@ final class ReleaseHistoryController: NSViewController {
         icon.translatesAutoresizingMaskIntoConstraints = false
 
         stack.orientation = .vertical
-        stack.alignment = .leading
+        stack.alignment = .centerX
         stack.edgeInsets = NSEdgeInsets(
-            top: 0, left: Metrics.side, bottom: 0, right: Metrics.side
+            // The first heading starts past the melt's zone, so it does not
+            // fade with it (owner 2026-12-15).
+            top: 48, left: Metrics.side, bottom: 0, right: Metrics.side
         )
         stack.spacing = Metrics.releaseGap
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -218,20 +214,29 @@ final class ReleaseHistoryController: NSViewController {
         ])
 
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.side),
+            // The heading stands centred, as the update modal's does
+            // (owner 2026-12-15): the icon over the title.
+            icon.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             icon.topAnchor.constraint(equalTo: root.topAnchor, constant: Metrics.top),
-            icon.widthAnchor.constraint(equalToConstant: 32),
-            icon.heightAnchor.constraint(equalToConstant: 32),
-            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
-            title.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 60),
+            icon.heightAnchor.constraint(equalToConstant: 60),
+            title.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 14),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 14),
+            scroll.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 18),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.listBottom),
+            // The document is sized by the stack: the stack fills it, and
+            // the document hangs by the clip's top (owner 2026-12-15; the
+            // old outer bottom pin left the document zero-height, and the
+            // first heading hid over the clip's edge).
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: document.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
             document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            document.bottomAnchor.constraint(equalTo: stack.bottomAnchor),
             done.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.buttonMargin),
             done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.buttonMargin),
             done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.buttonMargin),
@@ -243,11 +248,13 @@ final class ReleaseHistoryController: NSViewController {
     }
 
     /// The list's blocks: a release takes a heading, a date and its notes;
-    /// the network's word stands alone.
+    /// the network's word stands alone. All centred, as the heading is
+    /// (owner 2026-12-15).
     private func whisper(_ text: String) -> NSTextField {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 13)
         label.textColor = .secondaryLabelColor
+        label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -256,11 +263,12 @@ final class ReleaseHistoryController: NSViewController {
     private func block(_ line: (heading: String, date: String, notes: String)) -> NSView {
         let piece = NSStackView()
         piece.orientation = .vertical
-        piece.alignment = .leading
+        piece.alignment = .centerX
         piece.spacing = Metrics.lineGap
 
         let heading = NSTextField(labelWithString: line.heading)
         heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        heading.alignment = .center
         heading.textColor = .labelColor
         piece.addArrangedSubview(heading)
 
@@ -275,6 +283,7 @@ final class ReleaseHistoryController: NSViewController {
             let notes = NSTextField(wrappingLabelWithString: line.notes)
             notes.font = .systemFont(ofSize: 13)
             notes.textColor = .labelColor
+            notes.alignment = .center
             notes.translatesAutoresizingMaskIntoConstraints = false
             notes.widthAnchor.constraint(lessThanOrEqualToConstant: 372)
                 .isActive = true
