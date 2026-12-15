@@ -1748,7 +1748,7 @@ private final class TabMenuRow: NSView {
 }
 
 /// Never drags the window; a right click opens its menu (the toolbar would
-/// otherwise take it). The open tab lets the mouse through to the glass.
+/// otherwise take it).
 private final class TabButton: NSButton {
     var onRightClick: (() -> Void)?
     var onPress: ((NSEvent) -> Void)?
@@ -1775,10 +1775,6 @@ private final class TabButton: NSButton {
         super.layout()
         if fill.superview == nil { addSubview(fill, positioned: .below, relativeTo: nil) }
         fill.frame = bounds
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        isCurrent ? nil : super.hitTest(point)
     }
 
     override func rightMouseDown(with event: NSEvent) { onRightClick?() }
