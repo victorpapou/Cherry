@@ -321,6 +321,12 @@ final class SettingsModel: ObservableObject {
     @Published var accent = AccentChoice.current
     @Published var page = Page.general
     @Published var spaceAccent = SpaceAccent.isOn
+    /// The accent in force, mirrored from `BoardStore.accentColor` (owner
+    /// 2026-12-16): the whole page reads one value.
+    @Published var accentColor = Palette.accent
+    /// The open space's own color, mirrored from `BoardStore` (owner
+    /// 2026-12-16): turning the switch on presses straight into it.
+    var spaceColor = Palette.accent
     var onSpaceAccent: () -> Void = {}
     var columns: [(id: String, title: String)] = []
     var onTimer: () -> Void = {}
@@ -702,7 +708,11 @@ private struct SettingsView: View {
             .padding(.top, Self.above)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .tint(Color(nsColor: Palette.spaceAccent ?? model.accent.color))
+        // One accent for the whole project (owner 2026-12-16): the value
+        // the store keeps beside the spaces — the space's colour while
+        // «Акцент цветом спейса» is on, the chosen one otherwise. Every
+        // switch on every page reads it.
+        .tint(Color(nsColor: model.accentColor))
         .ignoresSafeArea()
     }
 
@@ -769,13 +779,17 @@ private struct SettingsView: View {
         menu(title, value, Set(usual).union([value.wrappedValue]).sorted()) { "\($0) мин" }
     }
 
-    private func toggle(_ title: String, _ value: Binding<Bool>, nativeAccent: Bool = false) -> some View {
+    private func toggle(_ title: String, _ value: Binding<Bool>, tint: Color? = nil) -> some View {
         Row(title) {
-            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                // The system switch keeps its own accent whatever the page is
-                // tinted with (owner 2026-12-16): the space color must not
-                // splash onto the very toggle that turns it on.
-                .tint(nativeAccent ? Color(nsColor: .controlAccentColor) : nil)
+            if let tint {
+                Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .tint(tint)
+            } else {
+                // One handle for every switch (owner 2026-12-16): the
+                // effective accent, explicitly, never the system one.
+                Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .tint(Color(nsColor: model.accentColor))
+            }
         }
     }
 
@@ -943,7 +957,10 @@ private struct SettingsView: View {
                     model.spaceAccent = $0
                     SpaceAccent.isOn = $0
                     model.onSpaceAccent()
-                }), nativeAccent: true)
+                    // While off the switch presses straight into the space's
+                    // colour; while on it rests in it (owner 2026-12-16).
+                }), tint: Color(nsColor: model.spaceAccent
+                    ? model.accentColor : model.spaceColor))
             }
         }
         Titled("Вложенные") {
@@ -969,6 +986,7 @@ private struct SettingsView: View {
                 Button {
                     model.accent = choice
                     UserDefaults.standard.set(choice.rawValue, forKey: AccentChoice.key)
+                    model.accentColor = Palette.accent
                     // Everything painted in it already redraws on this.
                     NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
                 } label: {
@@ -1082,6 +1100,13 @@ final class SettingsWindow {
         controller.present(over: window)
     }
 
+    /// The accents the window shows, from the store's one value (owner
+    /// 2026-12-16): the effective one and the space's own colour.
+    func syncAccents(store: BoardStore) {
+        model.accentColor = store.accentColor
+        model.spaceColor = store.currentSpaceColor
+    }
+
     /// Refreshes the controls from `Core.settings()` and shows the window.
     func show(settings: TimerSettings, workingColumn: ColumnId, autoMoveDone: Bool = true, locked: Bool = false) {
         current = settings
@@ -1093,6 +1118,7 @@ final class SettingsWindow {
         model.autoWork = settings.autoStartWork
         model.autoMoveDone = autoMoveDone
         model.sound = PomodoroNotifications.playsSound
+        model.accentColor = Palette.accent
         model.soundName = PomodoroNotifications.soundName
         model.spaceAccent = SpaceAccent.isOn
         model.columns = ColumnId.all.map { ($0.value, $0.presentation.title) }

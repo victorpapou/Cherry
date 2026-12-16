@@ -41,14 +41,16 @@ final class SpaceTabs: NSView {
     /// The names beside the glass; the ones under it are drawn by the glass,
     /// which would blur anything laid over it.
     private let strip = StripView()
-    /// The bar the tabs and the glass live in (owner 2026-12-16): the
-    /// scroller's melt sits on its layer, cutting row and glass with one
-    /// geometry — and the «+», which stands outside the bar, is not the
-    /// melt's to fade.
-    private let bar = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
 
-    /// The bar's layer: the melt mask sits on it.
-    var barLayer: CALayer? { bar.layer }
+    /// The melt's other half: the glass takes no mask, so the ground is
+    /// laid back over it, under the names, by the mask's own gradient.
+    private let glassMelt = MeltView()
+
+    /// The strip's layer: the melt mask sits on it.
+    var stripLayer: CALayer? { strip.layer }
+    /// The glass's own layer: it takes no melt mask (a masked ancestor
+    /// breaks Liquid Glass — the backdrop stops rendering properly).
+    var glassLayer: CALayer? { plate.layer }
     private var tabs: [(id: String, button: TabButton, face: TabFace)] = []
     private var dropdown: GlassMenu?
     private var current = ""
@@ -78,16 +80,18 @@ final class SpaceTabs: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        bar.wantsLayer = true
-        addSubview(bar)
+        // The glass stands beside the strip, never inside a layer the melt
+        // masks: an ancestor mask breaks its Liquid Glass backdrop.
+        addSubview(plate)
         plate.wantsLayer = true
         strip.wantsLayer = true
-        // The glass lies inside the bar: the melt cuts them with one mask.
-        bar.addSubview(plate)
-        bar.addSubview(strip)
-        // The «+» stands above the bar, past the melt's mask: it sticks at
-        // the right edge and never melts (owner 2026-12-16).
+        addSubview(glassMelt)
+        addSubview(strip)
+        // The «+» stands above the strip, past the melt's mask: it sticks
+        // at the right edge and never melts (owner 2026-12-16).
         addSubview(addButton)
+        // A layer of its own keeps it over the melt's.
+        addButton.wantsLayer = true
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         addButton.isBordered = false
         addButton.contentTintColor = Palette.textSecondary
@@ -294,7 +298,12 @@ final class SpaceTabs: NSView {
             press(current, event)
         }
         plate.onDrag = { [weak self] event in self?.drag(event) }
-        plate.onRelease = { [weak self] in _ = self?.release() }
+        plate.onRelease = { [weak self] event in
+            guard let self, !release(),
+                  let face = tabs.first(where: { $0.id == self.current })?.face,
+                  face.isOnDots(event.locationInWindow) else { return }
+            popUp(current)
+        }
         plate.onRightClick = { [weak self] in
             guard let self else { return }
             popUp(current)
@@ -328,8 +337,7 @@ final class SpaceTabs: NSView {
 
     override func layout() {
         super.layout()
-        bar.frame = bounds
-        strip.frame = bar.bounds
+        strip.frame = bounds
         // A tick of the clock must not snap a held tab home.
         if lifted != nil { return }
         var x: CGFloat = 0
@@ -461,6 +469,9 @@ final class SpaceTabs: NSView {
             id: id, start: convert(event.locationInWindow, from: nil).x,
             home: home, to: from
         )
+        // The glass swells under the hand, and what the open tab says swells
+        // with it: its face goes inside for as long as the press lasts.
+        if id == current { setOpenFaceInGlass(true) }
     }
 
     private func drag(_ event: NSEvent) {
@@ -474,7 +485,7 @@ final class SpaceTabs: NSView {
             lifted = now.id
             // A landing still under way is over: this carry takes it from here.
             landing += 1
-            bar.addSubview(plate, positioned: .below, relativeTo: strip)
+            addSubview(plate, positioned: .below, relativeTo: glassMelt)
             dropdown?.close()
             setHovered(nil)
             // Carrying a tab does not open it. The glass stays on the open
@@ -485,7 +496,7 @@ final class SpaceTabs: NSView {
             if now.id == current { setOpenFaceInGlass(true) }
             // What is carried goes over the rest.
             drawVeil(now.id)
-            if now.id == current { bar.addSubview(plate, positioned: .above, relativeTo: strip) }
+            if now.id == current { addSubview(plate, positioned: .above, relativeTo: strip) }
         }
         let button = tabs[from].button
         let width = button.frame.width
@@ -515,7 +526,14 @@ final class SpaceTabs: NSView {
     private func release() -> Bool {
         guard let now = pull else { return false }
         pull = nil
-        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
+        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else {
+            // Back into the button once the glass has settled.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.normal) { [weak self] in
+                guard let self, pull == nil, lifted == nil else { return }
+                setOpenFaceInGlass(false)
+            }
+            return false
+        }
         settle(from: from, to: now.to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
         tabs.insert(tabs.remove(at: from), at: now.to)
@@ -537,7 +555,7 @@ final class SpaceTabs: NSView {
         let this = landing
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
             guard let self, this == landing else { return }
-            bar.addSubview(plate, positioned: .below, relativeTo: strip)
+            addSubview(plate, positioned: .below, relativeTo: glassMelt)
             plateOver = false
             setOpenFaceInGlass(false)
             lifted = nil
@@ -650,6 +668,11 @@ final class SpaceTabs: NSView {
             tab.face.isHovered = place == hovered
             tab.button.showsFill = place == hovered && tab.id != current
         }
+    }
+
+    /// The scroller's melt for the glass: `nil` when nothing melts.
+    func meltGlass(_ mask: CAGradientLayer?) {
+        glassMelt.show(mask, height: bounds.height + 2 * TabScroller.spill)
     }
 
     /// Where the open tab stands.
@@ -791,7 +814,10 @@ final class SpaceTabs: NSView {
     }
 
     @objc private func select(_ sender: NSButton) {
-        guard lifted == nil, tabs.indices.contains(sender.tag) else { return }
+        // A carry lands on its own mouseUp and never reaches here; a click
+        // that does reach here must open the tab even while the previous
+        // carry is still settling.
+        guard tabs.indices.contains(sender.tag) else { return }
         let id = tabs[sender.tag].id
         // A click on a tab on its way out only takes that back.
         if doomed[id] != nil { return revive(id) }
@@ -1213,7 +1239,17 @@ final class TabFace: NSView {
     /// Only the dots take clicks, and only while they show.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        return isHovered && !isDoomed && hit === more ? hit : nil
+        // The dots take a click only while the pointer is really on them:
+        // the hover flag alone can lag behind a row scrolled under a still
+        // hand, and then an invisible «⋯» would steal the tab's click.
+        guard isHovered, !isDoomed, hit === more, let window else { return nil }
+        let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return more.frame.contains(pointer) ? hit : nil
+    }
+
+    /// The dots show and the point of the window is on them.
+    func isOnDots(_ point: NSPoint) -> Bool {
+        isHovered && !isDoomed && more.frame.contains(convert(point, from: nil))
     }
 
     @objc private func showMore() { onMore?() }
@@ -1528,9 +1564,6 @@ private final class DotsButton: NSButton {
     /// hover, secondaryLabelColor without (owner 2026-12-13).
     private var hovered = false {
         didSet {
-            var view = superview
-            while let next = view, !(next is TabPlate) { view = next.superview }
-            (view as? TabPlate)?.liquid = hovered
             tint()
         }
     }
@@ -2001,12 +2034,65 @@ private final class TabButton: NSButton {
     override func rightMouseDown(with event: NSEvent) { onRightClick?() }
 }
 
+/// The ground of the board, coming up wherever the row's mask lets go.
+private final class MeltView: NSView {
+    private let ramp = CAGradientLayer()
+    private var inks: [CGFloat] = []
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(ramp)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ mask: CAGradientLayer?, height: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let mask, let colors = mask.colors as? [CGColor] else { return isHidden = true }
+        isHidden = false
+        frame = NSRect(x: mask.frame.minX, y: -TabScroller.spill, width: mask.frame.width, height: height)
+        ramp.frame = CGRect(origin: .zero, size: frame.size)
+        ramp.startPoint = mask.startPoint
+        ramp.endPoint = mask.endPoint
+        ramp.locations = mask.locations
+        inks = colors.map(\.alpha)
+        paint()
+    }
+
+    private func paint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            ramp.colors = inks.map { Palette.contentBG.withAlphaComponent(1 - $0).cgColor }
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
+    }
+}
+
 /// Holds the tabs; clicks on nothing fall through to the glass.
 private final class StripView: NSView {
     override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
+        // The open tab's button and its dots lie over the glass and took its
+        // press, so the glass never answered: let it through (the plate
+        // opens the menu for a press on the dots).
+        if (hit as? TabButton)?.isCurrent == true { return nil }
+        var view = hit
+        if hit is DotsButton {
+            while let next = view, !(next is TabButton) { view = next.superview }
+            if (view as? TabButton)?.isCurrent == true { return nil }
+        }
         return hit === self ? nil : hit
     }
 }
@@ -2025,11 +2111,11 @@ private final class TabPlate: NSView {
     var onRightClick: (() -> Void)?
     var onPress: ((NSEvent) -> Void)?
     var onDrag: ((NSEvent) -> Void)?
-    var onRelease: (() -> Void)?
+    var onRelease: ((NSEvent) -> Void)?
 
     override func mouseDown(with event: NSEvent) { onPress?(event) }
     override func mouseDragged(with event: NSEvent) { onDrag?(event) }
-    override func mouseUp(with event: NSEvent) { onRelease?() }
+    override func mouseUp(with event: NSEvent) { onRelease?(event) }
 
     /// The glass's own views would let a press fall through to the window,
     /// which then moved instead of the tab.
@@ -2055,6 +2141,9 @@ private final class TabPlate: NSView {
             let glass = NSGlassEffectView()
             glass.style = .regular
             glass.contentView = content
+            // The pill's glass is a background for the open tab's controls,
+            // like the header's glass buttons: it is interactive.
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             surface = glass
         } else {
             let effect = NSVisualEffectView()
@@ -2084,22 +2173,6 @@ private final class TabPlate: NSView {
     func place(_ spots: [NSRect]) {
         self.spots = spots
         pin()
-    }
-
-    /// The effect view's own backing layer, for the edge melt's mask.
-    var surfaceLayer: CALayer? {
-        surface.wantsLayer = true
-        return surface.layer
-    }
-
-    /// The glass answers a press only while the pointer is on the dots: the
-    /// open tab itself must not swell under a click.
-    var liquid = false {
-        didSet {
-            if #available(macOS 27.0, *), let glass = surface as? NSGlassEffectView {
-                glass.effectIsInteractive = liquid
-            }
-        }
     }
 
     /// The face that travels with the glass instead of standing still under it.
@@ -2184,8 +2257,15 @@ final class TabScroller: NSScrollView {
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
     static let spill: CGFloat = 8
-    /// The soft edge the row melts with, and the «+» stands beyond.
-    private static let fadeLength: CGFloat = 32
+    /// The soft edge the row melts with, and the «+» stands beyond. The
+    /// same road both ends take (owner 2026-12-16: the head's ramp must
+    /// read like the tail's — «должен быть такой же как справа»); the
+    /// head's zero stays at the road's edge — no offset on the left
+    /// (owner 2026-12-16), the tail's stays where it is.
+    private static let fadeLength: CGFloat = 48
+    /// The tail's zero sits this far inside the road's edge (unchanged,
+    /// owner 2026-12-16); the tail's depth counts the content past it.
+    private static let tailInset: CGFloat = 12
 
     /// The most the row may take.
     var room: CGFloat = 80 {
@@ -2209,6 +2289,10 @@ final class TabScroller: NSScrollView {
         horizontalScrollElasticity = .allowed
         borderType = .noBorder
         automaticallyAdjustsContentInsets = false
+        // The road bleeds 8 pt past the row on both ends (owner 2026-12-16:
+        // «-mx-8 px-8»): the row keeps 8 pt of air off the melted edge, and
+        // the melt's room reaches 8 pt past it — the smear no longer stands
+        // pressed to the edge. Top and bottom keep the glass's swell.
         contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
         contentView = LevelClip()
         contentView.drawsBackground = false
@@ -2238,7 +2322,10 @@ final class TabScroller: NSScrollView {
         let most = max(80, room - headroom)
         let size = tabs.intrinsicContentSize
         tabs.setFrameSize(size)
-        wide?.constant = min(size.width, most) + 2 * Self.spill
+        // The road fills its whole room (owner 2026-12-16) plus the 8 pt
+        // bleed on every side (owner 2026-12-16: «-mx-8 px-8»): the melt
+        // edge stands at the search whether or not the tabs reach it.
+        wide?.constant = most + 2 * Self.spill
         stick()
         melt()
     }
@@ -2289,16 +2376,17 @@ final class TabScroller: NSScrollView {
         melt()
     }
 
-    /// The bar melts where it crosses the toolbar's edges; at the right
+    /// The strip melts where it crosses the toolbar's edges; at the right
     /// edge one fade of the same length as the left one rides the road's
     /// edge, and the sticky «+» stands over it — the gradient lies beneath
-    /// the button and nothing jumps when it sticks (owner 2026-12-16): the bar — the strip and
-    /// the glass riding it — takes the melt as one mask on the bar's own
-    /// layer, so row and glass cut with the same geometry. The «+» stands
-    /// above the bar, past the mask: it sticks at the right edge while the
-    /// row slides under it and melts before it. The mask's frame outlies
-    /// the bar so the glass's glow is not cut at its top and bottom.
-    /// Pulled past an end of an overflowing row, the bar unravels from
+    /// the button and nothing jumps when it sticks (owner 2026-12-16). The
+    /// mask lives on the strip's own layer only: an ancestor mask around
+    /// the glass breaks its Liquid Glass backdrop, so the pill keeps whole
+    /// while the row melts under it (owner 2026-12-16). The «+» stands
+    /// above the strip, past the mask: it sticks at the right edge while
+    /// the row slides under it and melts before it. The mask's frame
+    /// outlies the strip so nothing is cut hard at its top and bottom.
+    /// Pulled past an end of an overflowing row, the strip unravels from
     /// that end: the melted depth grows with the pull, so the mask comes
     /// and goes with the hand, without a jump.
     private func melt() {
@@ -2310,7 +2398,8 @@ final class TabScroller: NSScrollView {
         let bRight = max(0, minX - end)
         let banding = bLeft > 0.5 || bRight > 0.5
         guard over > 0.5 || banding, bounds.width > 64, docW > 1 else {
-            tabs.barLayer?.mask = nil
+            tabs.stripLayer?.mask = nil
+            tabs.meltGlass(nil)
             return
         }
         let black = NSColor.black.cgColor, clear = NSColor.clear.cgColor
@@ -2320,9 +2409,8 @@ final class TabScroller: NSScrollView {
             else { stops.append((x, color)); last = x }
         }
         func fill(_ fade: CAGradientLayer, _ stops: Stops) {
-            // The mask's frame must outlie the bar by the glass's glow on
-            // every side: content past the mask's frame is cut hard, and
-            // the glow would show straight edges (owner 2026-12-16).
+            // The mask's frame outlies the strip so nothing is cut hard at
+            // its top and bottom.
             let pad = SpaceTabs.height
             let lo = min(CGFloat(0), stops.first?.x ?? 0) - pad
             let hi = max(docW, stops.last?.x ?? docW) + pad
@@ -2337,8 +2425,13 @@ final class TabScroller: NSScrollView {
         // overflowing row, the head unravels from its own end (owner
         // 2026-12-16).
         var left = Stops(); var lastL: CGFloat = 0
-        if minX > 0.5 {
-            let depth = min(minX, Self.fadeLength)
+        if over > 0.5, bLeft <= 0.5 {
+            // The head's zero rides the road's edge itself — no offset on
+            // the left (owner 2026-12-16) — and the count starts from the
+            // row's 8 pt of air: at rest the melt already spans it (owner
+            // 2026-12-16: «в нуле уже 8pt»), and it deepens with the pull
+            // up to the shared span.
+            let depth = min(minX + 2 * Self.spill, Self.fadeLength)
             rise(&left, 0, clear, &lastL)
             rise(&left, minX, clear, &lastL)
             rise(&left, minX + depth, black, &lastL)
@@ -2362,8 +2455,8 @@ final class TabScroller: NSScrollView {
             // (the row's width is the button's place plus its height), so
             // this branch is the stuck state; the zero sits 10 points
             // under the button and the depth grows with the crossing.
-            let zero = visRight - SpaceTabs.height + 10
-            let depth = min(Self.fadeLength, crossing + 10)
+            let zero = visRight - Self.tailInset
+            let depth = min(Self.fadeLength, crossing + Self.tailInset)
             rise(&rightStops, zero - depth, black, &lastRS)
             rise(&rightStops, zero, clear, &lastRS)
             rise(&rightStops, docW, clear, &lastRS)
@@ -2380,7 +2473,8 @@ final class TabScroller: NSScrollView {
         var lastS: CGFloat = lastL
         for (x, ink) in rightStops { rise(&stops, x, ink, &lastS) }
         fill(fade, Self.eased(stops))
-        tabs.barLayer?.mask = fade
+        tabs.stripLayer?.mask = fade
+        tabs.meltGlass(fade)
         CATransaction.commit()
     }
 

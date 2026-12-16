@@ -379,8 +379,11 @@ final class MainWindowFactory {
             let centre = updateBadge.centerXAnchor.constraint(
                 equalTo: zoom?.centerXAnchor ?? titlebar.leadingAnchor, constant: zoom == nil ? 108 : 36)
             // The row of tabs stands by the lights, and gives way to the badge
-            // when there is one: its disc, then the lights' own gap.
-            let alone = 92 - TabScroller.spill
+            // when there is one: its disc, then the lights' own gap. The road
+            // bleeds 8 pt past its visible edges (owner 2026-12-16: «-mx-8
+            // px-8»), so the visible edge stays at 96 (a little
+            // farther from the lights and the badge, owner 2026-12-17).
+            let alone = 96 - TabScroller.spill
             let tabs = board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: alone)
             titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
@@ -394,7 +397,7 @@ final class MainWindowFactory {
             updateBadge.onShown = { [weak titlebar, weak updateBadge, weak board] shown, animated in
                 guard let titlebar, let updateBadge else { return }
                 titlebar.layoutSubtreeIfNeeded()
-                let beside = updateBadge.frame.midX + 25.5 - TabScroller.spill
+                let beside = updateBadge.frame.midX + 29.5 - TabScroller.spill
                 // The row's room shrinks by the step the row moved right, or
                 // the pinned «+» at its tail ends over the search (owner
                 // 2026-12-15).
@@ -654,8 +657,8 @@ final class BareButton: NSButton {
 }
 
 /// The update badge (owner's sketch, 2026-12-14): a glowing disc with a white
-/// arrow, there only while a newer version is known. Out of focus it is the
-/// same in greys; at work the arrow gives way to a turning ring.
+/// arrow, there only while a newer version is known, with small dots adrift
+/// around it. Out of focus it is the same in light greys; at work the arrow gives way to a turning ring.
 final class UpdateBadgeHost: NSView {
     var action: (() -> Void)?
 
@@ -674,6 +677,10 @@ final class UpdateBadgeHost: NSView {
     private let halo = NSImageView()
     private let core = NSImageView()
     private let ring = CAShapeLayer()
+    /// The dots adrift around the disc (owner 2026-12-17: Telegram's spoiler,
+    /// only lighter).
+    private let dust = CALayer()
+    private var keyObservers: [NSObjectProtocol] = []
     /// Told when the badge comes or goes, and whether to travel there.
     var onShown: ((Bool, Bool) -> Void)?
     private var shown = false
@@ -689,7 +696,7 @@ final class UpdateBadgeHost: NSView {
     // is just the blurred plate. Sketch's glass blur is drawn here as a
     // gaussian of the same radius.
 
-    private static func canvas(_ side: CGFloat, _ draw: (CGContext) -> Void) -> NSImage {
+    fileprivate static func canvas(_ side: CGFloat, _ draw: (CGContext) -> Void) -> NSImage {
         let scale: CGFloat = 3
         let context = CGContext(
             data: nil, width: Int(side * scale), height: Int(side * scale),
@@ -706,7 +713,7 @@ final class UpdateBadgeHost: NSView {
     }
 
     /// A gaussian whose radius is the Sketch blur, at the screen scale.
-    private static func blurred(_ image: NSImage, radius: CGFloat) -> NSImage {
+    fileprivate static func blurred(_ image: NSImage, radius: CGFloat) -> NSImage {
         let source = CIImage(data: image.tiffRepresentation!)!
         let soft = source.clampedToExtent()
             .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": radius * 3])
@@ -721,8 +728,8 @@ final class UpdateBadgeHost: NSView {
     /// between them — then blurred. On the light theme the halo stands
     /// back at half opacity (owner 2026-12-15). Built once per kind.
     private static var plates: [String: NSImage] = [:]
-    private static func plate(halo: Bool, dark: Bool) -> NSImage {
-        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light")"
+    private static func plate(halo: Bool, dark: Bool, active: Bool) -> NSImage {
+        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light") \(active)"
         if let made = plates[key] { return made }
         var sharp: NSImage!
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
@@ -731,14 +738,15 @@ final class UpdateBadgeHost: NSView {
                     x: 22 - haloSize.width / 2, y: 22 - haloSize.height / 2,
                     width: haloSize.width, height: haloSize.height
                 )
-                (dark ? NSColor.systemBlue : NSColor.systemBlue.withAlphaComponent(0.5)).setFill()
+                let tint = active ? NSColor.systemBlue : grey(dark: dark)
+                (dark ? tint : tint.withAlphaComponent(0.5)).setFill()
                 NSBezierPath.smooth(rect, radius: rect.height / 2).fill()
             } : canvas(30) { _ in
                 let core = CGRect(x: 5, y: 7, width: 20, height: 16)
                 NSBezierPath.smooth(core, radius: core.height / 2).addClip()
                 NSGradient(colors: [
-                    NSColor.systemTeal.withAlphaComponent(0.8),
-                    NSColor.systemCyan.withAlphaComponent(0.8),
+                    (active ? NSColor.systemTeal : grey(dark: dark)).withAlphaComponent(0.8),
+                    (active ? NSColor.systemCyan : grey(dark: dark)).withAlphaComponent(0.8),
                 ])!.draw(
                     from: NSPoint(x: core.midX, y: core.maxY),
                     to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
@@ -751,22 +759,89 @@ final class UpdateBadgeHost: NSView {
         return soft
     }
 
+    /// The blue's stand-in out of focus: the system grey, lifted towards
+    /// white (owner 2026-12-17: lighter than it was).
+    fileprivate static func grey(dark: Bool) -> NSColor {
+        NSColor.systemGray.highlight(withLevel: dark ? 0.25 : 0.4) ?? .systemGray
+    }
+
     /// The glyph, `arrow.up` at 9 heavy, white, with the system-blue shadow
     /// Sketch puts under it: down 2, blur 6, baked into the canvas so
     /// nothing clips.
-    static let glyphImage: NSImage = canvas(30) { context in
+    static let glyphImage = glyph(shadow: .systemBlue)
+    private static let idleGlyphImage = glyph(shadow: .systemGray)
+
+    private static func glyph(shadow: NSColor) -> NSImage { canvas(30) { context in
         let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
             .withSymbolConfiguration(
                 NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
                     .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))!
-        context.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: NSColor.systemBlue.cgColor)
+        context.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: shadow.cgColor)
         symbol.draw(
             in: CGRect(
                 x: (30 - symbol.size.width) / 2, y: (30 - symbol.size.height) / 2,
                 width: symbol.size.width, height: symbol.size.height
             ), from: .zero, operation: .sourceOver, fraction: 1
         )
+    } }
+
+    /// Hangs the white specks, each on its own slow loop: it drifts along a
+    /// soft curve, coming out of nothing and going back (owner 2026-12-17:
+    /// floating, not ticking). Reduce Motion: none at all.
+    private func refreshDust(dark: Bool) {
+        let wanted = shown && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Specks already afloat are left alone: focus must not restart them.
+        let kind = wanted ? (dark ? "dark" : "light") : nil
+        guard dust.name != kind else { return }
+        dust.name = kind
+        dust.sublayers = nil
+        guard wanted else { return }
+        // White shows on a dark bar anywhere; on a light one only over the
+        // disc, so there the specks float on it.
+        Self.float(in: dust, reach: dark ? 11...16 : 3...10, squash: 0.85, dark: dark)
     }
+
+    /// `count` specks round the layer's origin, `reach` out; `scale` grows
+    /// them and their drift with the disc they belong to.
+    fileprivate static func float(
+        in dust: CALayer, reach: ClosedRange<CGFloat>, squash: CGFloat, dark: Bool,
+        count: Int = Motion.Dust.count, scale: CGFloat = 1
+    ) {
+        for index in 0..<count {
+            let angle = (CGFloat(index) + .random(in: 0...0.7)) / CGFloat(count) * 2 * .pi
+            let radius = CGFloat.random(in: reach)
+            let start = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius * squash)
+            let heading = CGFloat.random(in: 0...(2 * .pi))
+            let drift = CGVector(dx: cos(heading) * Motion.Dust.drift * scale, dy: sin(heading) * Motion.Dust.drift * scale)
+            let speck = CALayer()
+            let side = CGFloat.random(in: Motion.Dust.size) * scale
+            speck.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            speck.cornerRadius = side / 2
+            speck.backgroundColor = .white
+            speck.opacity = 0
+
+            let path = CAKeyframeAnimation(keyPath: "position")
+            path.values = [
+                start,
+                CGPoint(x: start.x + drift.dx / 2 - drift.dy / 3, y: start.y + drift.dy / 2 + drift.dx / 3),
+                CGPoint(x: start.x + drift.dx, y: start.y + drift.dy),
+            ].map { NSValue(point: $0) }
+            path.calculationMode = .cubic
+            let showing = CAKeyframeAnimation(keyPath: "opacity")
+            let peak = dark ? Motion.Dust.darkOpacity : Motion.Dust.lightOpacity
+            showing.values = [0, peak, peak, 0]
+            showing.keyTimes = [0, 0.35, 0.65, 1]
+            let float = CAAnimationGroup()
+            float.animations = [path, showing]
+            float.duration = Motion.Dust.period * .random(in: 0.8...1.2)
+            float.timeOffset = float.duration * Double(index * 5 % count) / Double(count)
+            float.repeatCount = .infinity
+            float.isRemovedOnCompletion = false
+            speck.add(float, forKey: "float")
+            dust.addSublayer(speck)
+        }
+    }
+
     private var hovered = false
     private var drawing = false
     /// Rounds of the arrow's drawing, for the tests.
@@ -776,6 +851,10 @@ final class UpdateBadgeHost: NSView {
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         plate.alphaValue = 0
+        wantsLayer = true
+        // Over the plates, under the ring.
+        dust.zPosition = 0.5
+        layer?.addSublayer(dust)
         addSubview(plate)
         addSubview(halo)
         addSubview(core)
@@ -828,6 +907,8 @@ final class UpdateBadgeHost: NSView {
         core.frame = bounds
         arrow.frame = bounds
         ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        // The specks are placed from the disc's centre.
+        dust.position = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
     /// Takes up the updater's word: there or not, at work or not.
@@ -851,8 +932,16 @@ final class UpdateBadgeHost: NSView {
         let animated = changed && window?.isVisible == true
         onShown?(wanted, animated)
         guard changed else { return }
-        if wanted { isHidden = false }
-        let gone = { [weak self] in if let self, !self.shown { self.isHidden = true } }
+        if wanted {
+            isHidden = false
+            refreshPlates()
+        }
+        let gone = { [weak self] in
+            if let self, !self.shown {
+                self.isHidden = true
+                self.refreshPlates()
+            }
+        }
         if animated {
             Glide.alpha(self, to: wanted ? 1 : 0, law: Motion.slow.eased, done: gone)
         } else {
@@ -911,22 +1000,129 @@ final class UpdateBadgeHost: NSView {
         }
     }
 
-    /// Puts the plates up for the theme.
+    /// Puts the plates and dots up for the theme and the window's focus.
+    /// Main, not key: a popover or sheet takes the keys and the window
+    /// stays the one at work, so the badge stays blue.
     func refreshPlates() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        halo.image = Self.plate(halo: true, dark: dark)
-        core.image = Self.plate(halo: false, dark: dark)
-        arrow.image = Self.glyphImage
+        let active = window?.isMainWindow ?? true
+        halo.image = Self.plate(halo: true, dark: dark, active: active)
+        core.image = Self.plate(halo: false, dark: dark, active: active)
+        arrow.image = active ? Self.glyphImage : Self.idleGlyphImage
+        refreshDust(dark: dark)
+    }
+
+    /// Focus comes and goes as a crossfade, not a jump.
+    private func followFocus() {
+        for view in [halo, core] {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = Motion.Time.fast
+            view.layer?.add(fade, forKey: "focus")
+        }
+        refreshPlates()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        keyObservers.forEach(NotificationCenter.default.removeObserver)
+        keyObservers = []
         guard let window else { return }
+        keyObservers = [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification].map {
+            NotificationCenter.default.addObserver(forName: $0, object: window, queue: .main) {
+                [weak self] _ in MainActor.assumeIsolated { self?.followFocus() }
+            }
+        }
         refreshPlates()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         refreshPlates()
+    }
+}
+
+/// The update badge's disc, round and large, at the head of the update panel
+/// (owner 2026-12-17): the same halo, core, arrow and specks.
+final class UpdateDisc: NSView {
+    /// The view; the disc is 60, the rest is room for the blur.
+    static let side: CGFloat = 90
+    private let halo = NSImageView()
+    private let core = NSImageView()
+    private let arrow = NSImageView()
+    private let dust = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        wantsLayer = true
+        for view in [halo, core, arrow] {
+            view.frame = bounds
+            view.imageScaling = .scaleNone
+            view.setAccessibilityElement(false)
+            addSubview(view)
+        }
+        dust.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        dust.zPosition = 0.5
+        layer?.addSublayer(dust)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: Self.side, height: Self.side) }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { draw() }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        draw()
+    }
+
+    private func draw() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let side = Self.side
+        func circle(_ width: CGFloat) -> CGRect {
+            CGRect(x: (side - width) / 2, y: (side - width) / 2, width: width, height: width)
+        }
+        var back: NSImage!
+        var front: NSImage!
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            back = UpdateBadgeHost.canvas(side) { _ in
+                (dark ? NSColor.systemBlue : NSColor.systemBlue.withAlphaComponent(0.5)).setFill()
+                NSBezierPath(ovalIn: circle(60)).fill()
+            }
+            front = UpdateBadgeHost.canvas(side) { _ in
+                let rect = circle(50)
+                NSBezierPath(ovalIn: rect).addClip()
+                NSGradient(colors: [
+                    NSColor.systemTeal.withAlphaComponent(0.8),
+                    NSColor.systemCyan.withAlphaComponent(0.8),
+                ])!.draw(
+                    from: NSPoint(x: rect.midX, y: rect.maxY),
+                    to: NSPoint(x: rect.midX, y: rect.maxY - rect.height * 0.3611),
+                    options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation]
+                )
+            }
+        }
+        halo.image = UpdateBadgeHost.blurred(back, radius: 6)
+        core.image = UpdateBadgeHost.blurred(front, radius: 3)
+        arrow.image = UpdateBadgeHost.canvas(side) { context in
+            let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
+                .withSymbolConfiguration(
+                    NSImage.SymbolConfiguration(pointSize: 26, weight: .heavy)
+                        .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))!
+            context.setShadow(offset: CGSize(width: 0, height: -4), blur: 12, color: NSColor.systemBlue.cgColor)
+            symbol.draw(in: CGRect(
+                x: (side - symbol.size.width) / 2, y: (side - symbol.size.height) / 2,
+                width: symbol.size.width, height: symbol.size.height
+            ))
+        }
+        dust.sublayers = nil
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        UpdateBadgeHost.float(
+            in: dust, reach: dark ? 30...40 : 8...27, squash: 1, dark: dark, count: 28, scale: 1.5)
     }
 }

@@ -116,15 +116,19 @@ final class UpdatePanelModel: ObservableObject {
 /// a 60 pt sign over a centred heading and text, capsules across the foot.
 /// Sparkle's own driver draws a system alert; this one is drawn by the app,
 /// over its dimmed window.
+private struct UpdateDiscView: NSViewRepresentable {
+    func makeNSView(context: Context) -> UpdateDisc { UpdateDisc(frame: .zero) }
+    func updateNSView(_ view: UpdateDisc, context: Context) {}
+}
+
 struct UpdateForm: View {
     @ObservedObject var model: UpdatePanelModel
 
     var body: some View {
         VStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                // The picture has clear room round its tile: the tile is 60.
-                .frame(width: 66, height: 66)
+            UpdateDiscView()
+                .frame(width: UpdateDisc.side, height: UpdateDisc.side)
+                // Laid out as the 60 pt disc; the blur spills past it.
                 .frame(width: 60, height: 60)
             Text(model.heading)
                 .font(.system(size: 15, weight: .semibold))

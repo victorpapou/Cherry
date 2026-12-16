@@ -1,5 +1,7 @@
 import Foundation
+import AppKit
 import YattFFIBindings
+import YattUI
 
 /// The search-as-filter of v1 (yatt-core `board.rs Filter::matches`), on the
 /// Swift snapshot rows: a case-insensitive substring on the title (v2 tasks
@@ -63,8 +65,27 @@ final class BoardStore {
     private static let spaceKey = "space"
     private(set) var spaces: [SpaceInfo] = []
     private(set) var currentSpace = ""
+    /// The accent in force (owner 2026-12-16): the open space's color while
+    /// «Акцент цветом спейса» is on, the chosen one otherwise. Kept beside
+    /// the spaces: everything reads the same value.
+    private(set) var accentColor = Palette.accent
+
+    /// The open space's color, `systemGray` when it has none (owner
+    /// 2026-12-16): what the «Акцент цветом спейса» switch presses into.
+    var currentSpaceColor: NSColor {
+        spaces.first { $0.id == currentSpace }
+            .flatMap { SpacePalette.color($0.color) } ?? .systemGray
+    }
     /// Another space is open: the board draws its columns.
     var onSpaceChange: (() -> Void)?
+    /// Posted on every space change: mirrors of the space state (the
+    /// settings window) catch up (owner 2026-12-16).
+    static let spaceChanged = Notification.Name("yatt.spaceChanged")
+
+    private func spaceDidChange() {
+        onSpaceChange?()
+        NotificationCenter.default.post(name: Self.spaceChanged, object: nil)
+    }
     /// Another space is about to open: the last moment the old one is whole.
     var onSpaceWillChange: (() -> Void)?
 
@@ -73,6 +94,7 @@ final class BoardStore {
         spaces = core.spaces()
         let space = spaces.first { $0.id == id } ?? spaces.first
         currentSpace = space?.id ?? ""
+        refreshAccent()
         ColumnId.show(space?.columns ?? [])
         try? core.viewSpace(space: currentSpace)
         snapshots = [:]
@@ -84,7 +106,7 @@ final class BoardStore {
         UserDefaults.standard.set(id, forKey: Self.spaceKey)
         onSpaceWillChange?()
         openSpace(id)
-        onSpaceChange?()
+        spaceDidChange()
     }
 
     /// The column the running timer counts, by the rule of the core.
@@ -124,13 +146,20 @@ final class BoardStore {
     func renameSpace(_ id: String, name: String) throws {
         try core.renameSpace(space: id, name: name)
         spaces = core.spaces()
-        onSpaceChange?()
+        spaceDidChange()
     }
 
     func setSpaceColor(_ id: String, _ color: UInt8) throws {
         try core.setSpaceColor(space: id, color: color)
         spaces = core.spaces()
-        onSpaceChange?()
+        refreshAccent()
+        spaceDidChange()
+    }
+
+    /// Recomputes `accentColor` from the spaces and the toggle (owner
+    /// 2026-12-16): one value per pass, nothing splashes mid-animation.
+    func refreshAccent() {
+        accentColor = SpaceAccent.isOn ? currentSpaceColor : AccentChoice.current.color
     }
 
     /// The tabs have already taken their places: nothing is drawn anew.
@@ -142,7 +171,7 @@ final class BoardStore {
     func deleteSpace(_ id: String) throws {
         try core.deleteSpace(space: id)
         openSpace(currentSpace)
-        onSpaceChange?()
+        spaceDidChange()
     }
 
     var columns: [ColumnInfo] {
@@ -183,7 +212,7 @@ final class BoardStore {
 
     private func columnsChanged() {
         openSpace(currentSpace)
-        onSpaceChange?()
+        spaceDidChange()
     }
 
     func snapshot(_ column: ColumnId) -> [TaskRow] {

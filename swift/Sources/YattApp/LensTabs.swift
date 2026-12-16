@@ -56,6 +56,7 @@ struct LensTabs: NSViewRepresentable {
         context.coordinator.strip?.frame.size
     }
 
+    @MainActor
     final class Coordinator: NSObject, NSTabViewDelegate {
         var tabs: NSTabView?
         var strip: NSSegmentedControl?

@@ -173,7 +173,9 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.model.state = self.engine.readState()
+                // Publishing an unchanged state would redraw the whole panel.
+                let state = self.engine.readState()
+                if self.model.state != state { self.model.state = state }
             }
         }
         RunLoop.main.add(timer, forMode: .common)

@@ -71,34 +71,76 @@ final class TabScrollMemoryTests: XCTestCase {
         XCTAssertEqual(tabs.plusX, tabs.addNaturalX, accuracy: 0.5, "the «+» must ride free at the end")
     }
 
-    /// The bar — strip and glass — takes one mask; the «+» stands above
-    /// the bar, past the mask, and never melts (owner 2026-12-16).
-    func test_glassMeltsWithTheBar() {
+    /// The melt lives on the strip's own layer only; the glass beside it
+    /// never takes a mask (an ancestor mask breaks its Liquid Glass
+    /// backdrop). The «+» stands above the strip, past the mask, and never
+    /// melts (owner 2026-12-16).
+    func test_meltStaysOnTheStripAndNeverMasksTheGlass() {
         build(count: 5, room: 220, current: "s4")
         guard let tabs, let scroller else { return XCTFail("no row") }
         // At rest at the start of an overflowing row the tail lies past the
-        // right edge: the bar melts there, the «+» stands whole above it.
+        // right edge: the strip melts there, the «+» stands whole above it.
         scroller.contentView.scroll(to: NSPoint(x: -TabScroller.spill, y: -TabScroller.spill))
         scroller.layoutSubtreeIfNeeded()
-        let mask = try! XCTUnwrap(tabs.barLayer?.mask, "the bar must wear the melt")
+        let mask = try! XCTUnwrap(tabs.stripLayer?.mask, "the strip must wear the melt")
         XCTAssertLessThan(opacityAt(mask, tabs.addNaturalX + 15), 0.5,
-                          "the bar must melt past the right edge")
-        XCTAssertLessThan(opacityAt(mask, tabs.pillX), 0.5,
-                          "the glass past the edge melts with the bar")
+                          "the strip must melt past the right edge")
+        XCTAssertNil(tabs.glassLayer?.mask, "the glass must never wear the melt mask")
         XCTAssertEqual(tabs.plusX, -TabScroller.spill + scroller.bounds.width - TabScroller.spill - SpaceTabs.height,
                        accuracy: 0.5, "the «+» sticks at the melted edge")
         // Scrolled to the end, the «+» rides free at the row's end; the
         // head, scrolled out of the road, melts at the left edge with the
         // row, while the open tab rides whole in the middle of the road.
         flingToEnd()
-        let endMask = try! XCTUnwrap(tabs.barLayer?.mask, "the bar must wear the melt")
+        let endMask = try! XCTUnwrap(tabs.stripLayer?.mask, "the strip must wear the melt")
         XCTAssertEqual(tabs.plusX, tabs.addNaturalX, accuracy: 0.5,
                        "at rest at the end the «+» rides free")
         let minX = scroller.contentView.bounds.minX
         XCTAssertLessThan(opacityAt(endMask, minX + 1), 0.5,
-                          "the head past the edge melts with the bar")
+                          "the head past the edge melts with the strip")
         XCTAssertEqual(opacityAt(endMask, tabs.pillX), 1, accuracy: 0.01,
-                       "the glass inside the road stays whole")
+                       "the strip inside the road stays whole")
+        XCTAssertNil(tabs.glassLayer?.mask, "the glass keeps no mask at the end either")
+    }
+
+    /// The open tab's press must reach the glass under it, or the glass
+    /// never answers the hand (owner 2026-12-17: «стекло не активное»).
+    func test_openTabsButtonDoesNotStealThePressFromTheGlass() {
+        build(count: 3, room: 900)
+        guard let tabs, let parent = tabs.superview else { return XCTFail("no row") }
+        let point = tabs.convert(NSPoint(x: tabs.pillX, y: tabs.bounds.midY), to: parent)
+        let hit = tabs.hitTest(point)
+        XCTAssertNotNil(hit)
+        XCTAssertFalse(hit is NSButton, "the press must go to the glass, not the tab's button")
+    }
+
+    /// While the open tab is held, its face is inside the glass and swells
+    /// with it; let go, it returns to its button (owner 2026-12-17: «контент
+    /// будто над табой»).
+    func test_heldOpenTabsFaceSwellsInsideTheGlass() throws {
+        build(count: 3, room: 900)
+        guard let tabs, let parent = tabs.superview, let window else { return XCTFail("no row") }
+        let point = NSPoint(x: tabs.pillX, y: tabs.bounds.midY)
+        let glass = try XCTUnwrap(tabs.hitTest(tabs.convert(point, to: parent)))
+        let face = try XCTUnwrap(faces(in: tabs).first { face in
+            face.superview.map { $0.convert($0.bounds, to: tabs).contains(point) } ?? false
+        })
+        XCTAssertTrue(face.superview is NSButton)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: tabs.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        glass.mouseDown(with: try event(.leftMouseDown))
+        XCTAssertFalse(face.superview is NSButton, "the held face must be inside the glass")
+        glass.mouseUp(with: try event(.leftMouseUp))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertTrue(face.superview is NSButton, "let go, the face returns to its button")
+    }
+
+    private func faces(in view: NSView) -> [TabFace] {
+        view.subviews.flatMap { ($0 as? TabFace).map { [$0] } ?? faces(in: $0) }
     }
 
     /// The mask's own opacity at a point of the row, from its gradient
@@ -145,26 +187,26 @@ final class TabScrollMemoryTests: XCTestCase {
         let minX = scroller.contentView.bounds.minX
         XCTAssertEqual(tabs.plusX, tabs.addNaturalX, accuracy: 0.5,
                        "pulled past the end, the «+» rides back with the row's end")
-        guard let mask = tabs.barLayer?.mask else { return XCTFail("no melt on the bar") }
+        guard let mask = tabs.stripLayer?.mask else { return XCTFail("no melt on the strip") }
         XCTAssertEqual(mask.frame.maxX, tabs.frame.width + SpaceTabs.height, accuracy: 0.5,
-                       "the unravel keeps inside the row's own end (the mask outlies the bar for the glow)")
+                       "the unravel keeps inside the row's own end (the mask outlies the strip)")
         XCTAssertLessThan(opacityAt(mask, tabs.plusX + 15), 0.5,
-                          "pulled past the end, the row melts away under the released «+»")
-        // The glass rides inside the bar: the same mask cuts row and glass.
-        XCTAssertLessThan(opacityAt(mask, tabs.pillX), 0.5,
-                          "pulled past the end, the pill must melt with the row")
+                          "pulled past the end, the strip melts away under the released «+»")
+        // The glass stands beside the strip and keeps its own layer free.
+        XCTAssertNil(tabs.glassLayer?.mask, "pulled past the end, the glass takes no mask")
 
         // And back at rest the «+» comes home to the row's end. The open
         // tab sits at the row's head, cut by the window's left edge, and
-        // melts there with the row — the glass under the same mask.
+        // melts there with the row while the glass keeps whole.
         origin.x -= 40
         scroller.contentView.scroll(to: origin)
         scroller.layoutSubtreeIfNeeded()
         XCTAssertEqual(tabs.plusX, tabs.addNaturalX, accuracy: 0.5,
                        "back at rest, the «+» rides free at the row's end")
-        let restMask = try! XCTUnwrap(tabs.barLayer?.mask, "the bar must wear the melt")
+        let restMask = try! XCTUnwrap(tabs.stripLayer?.mask, "the strip must wear the melt")
         XCTAssertLessThan(opacityAt(restMask, tabs.pillX), 0.5,
-                          "the pill at the cut edge must melt with the row")
+                          "the strip at the cut edge keeps its melt geometry")
+        XCTAssertNil(tabs.glassLayer?.mask, "the glass at rest still takes no mask")
     }
 
     // MARK: - The harness
@@ -195,7 +237,7 @@ final class TabScrollMemoryTests: XCTestCase {
         scroller?.scrollWheel(with: event)
     }
 
-    private func build(count: Int, room: CGFloat, current: String = "s0") {
+    func build(count: Int, room: CGFloat, current: String = "s0") {
         let made = NSWindow(
             contentRect: NSRect(x: 100, y: 100, width: 700, height: 60),
             styleMask: [.titled], backing: .buffered, defer: false

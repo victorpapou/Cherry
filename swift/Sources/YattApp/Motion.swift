@@ -295,6 +295,19 @@ enum Motion {
         static let slow = 0.4
         static let slower = 0.55
     }
+
+    /// Specks adrift around something that asks for a click: how many, how
+    /// long one loop takes (s), how far it floats in that time (pt).
+    enum Dust {
+        static let count = 16
+        static let period: CFTimeInterval = 3.6
+        static let drift: CGFloat = 5
+        /// A speck's width, anything in between (pt).
+        static let size: ClosedRange<CGFloat> = 0.6...1.5
+        /// How much the white specks show on a light and a dark ground.
+        static let lightOpacity: Float = 0.62
+        static let darkOpacity: Float = 0.36
+    }
 }
 
 /// A spring for values in points: it stops once no one could see it move.

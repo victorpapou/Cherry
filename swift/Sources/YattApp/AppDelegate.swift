@@ -153,6 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyFocusMode() }
         }
+        // A space may switch while the settings stand open: their accents
+        // follow the store's one value (owner 2026-12-16).
+        NotificationCenter.default.addObserver(
+            forName: BoardStore.spaceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncSettingsAccent() }
+        }
 
         setUpTimer(core: core, store: store, scene: scene)
 
@@ -307,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.model.onSpaceAccent = { [weak self] in
             guard let store = self?.store else { return }
             SpaceAccent.apply(store.spaces, current: store.currentSpace)
+            self?.syncSettingsAccent()
         }
         settingsWindow?.onCheckUpdates = { [weak self] in
             self?.checkForUpdatesAction(nil)
@@ -483,6 +491,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             autoMoveDone: store.settings.autoMoveDone,
             locked: scene?.board.inPomodoro ?? false
         )
+        settingsWindow?.syncAccents(store: store)
+    }
+
+    /// The accents the settings window shows, from the store's one value
+    /// (owner 2026-12-16): the effective one and the space's own colour.
+    private func syncSettingsAccent() {
+        guard let store else { return }
+        settingsWindow?.syncAccents(store: store)
     }
 
     private func showMainWindow() {

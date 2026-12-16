@@ -10,6 +10,22 @@
 `dist/yatt-import-v1`, инструкция — README крейта. В настоящую папку ещё не
 запускалась.
 
+Обновлено: 2026-12-17 — релиз 0.2.6: стеклянные вкладки спейсов, частицы у
+кнопки обновления и круглая кнопка в окне обновления, «Что нового», акцент.
+
+Обновлено: 2026-12-16 — SpaceTabs (маска и клики):
+- маска расплава теперь только на ряду (`strip`): стекло-капсула (`plate`)
+  и её слой не имеют маски, иначе Liquid Glass ломается;
+- стекло-капсула (`TabPlate`) включает `effectIsInteractive`, как у
+  других нативных стёкол (SearchGlass, TimerBar), и убраны примитивы
+  `liquid`/`onLiquid`, которые ограничивали стекло только под точкой «⋯»;
+- `select` не глотается из-за `lifted`, клики по вкладкам работают и после
+  посадки;
+- `DotsButton`/`TabFace` в `hitTest` проверяют реальную позицию курсора
+  и `isDoomed`, устаревший hover не перехватывает клик;
+- тест `TabScrollMemoryTests`: маска проверяется на `stripLayer`, а у
+  `glassLayer` маска nil (4/4 зелёные); весь набор — 202 зелёных.
+
 Обновлено: 2026-12-14 — автообновление Sparkle 2 (GitHub Releases, без
 Developer ID): `Sparkle.framework` в `Contents/Frameworks` и rpath
 `@executable_path/../Frameworks`; в Info.plist — `SUFeedURL`
