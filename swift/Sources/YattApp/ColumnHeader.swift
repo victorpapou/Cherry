@@ -176,7 +176,7 @@ final class IconGrid: NSView {
             control.onClick = { [weak self] in self?.pick(name) }
             let icon = NSImageView(frame: control.bounds)
             icon.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .heavy))
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))
             // The chosen one stands on its wash in the chosen colour; the
             // rest go by opacity, as the idle tabs do (owner 2026-12-15).
             icon.alphaValue = name == current ? 1 : 0.8
