@@ -895,6 +895,9 @@ struct ScrollHold {
 /// from where they were to where the change put them.
 @MainActor
 final class TaskSlide {
+    /// The trailing empty line's key in a lane: no TaskId can look like it.
+    private static let tailKey = "\u{0}trailing-line"
+
     private var stages: [DragStage] = []
     private var sky: NSView?
     private var cards: [NSImageView] = []
@@ -932,6 +935,15 @@ final class TaskSlide {
                     lifted[block.taskId] = (image, editor.convert(block.frame, to: root))
                 }
             }
+            // The trailing empty line rides too: no fragment means no block,
+            // and under the stage it would blink away (owner 2026-12-16).
+            if let tail = editor.trailingEmptyLine(),
+               let rep = editor.bitmapImageRepForCachingDisplay(in: tail) {
+                editor.cacheDisplay(in: tail, to: rep)
+                let image = NSImage(size: tail.size)
+                image.addRepresentation(rep)
+                lane[Self.tailKey] = (tail, image)
+            }
             old.append(lane)
         }
 
@@ -943,10 +955,12 @@ final class TaskSlide {
         var flying: [NSImageView] = []
         for (editor, before) in zip(editors, old) {
             let after = editor.blocks()
+            // The lane's tail entry is not a block; it must not count here.
+            let beforeBlocks = before[Self.tailKey] != nil ? before.count - 1 : before.count
             guard after.contains(where: {
                 before[$0.taskId]?.frame.minY != $0.frame.minY || taskIds.contains($0.taskId)
             })
-                || after.count != before.count
+                || after.count != beforeBlocks
             else { continue }
             let top = editor.blocksTop
             let bottom = max(
@@ -981,6 +995,15 @@ final class TaskSlide {
                 view.imageScaling = .scaleNone
                 stage.addSubview(view)
                 moves.append((view, NSPoint(x: -1, y: block.frame.minY - top)))
+            }
+            // The trailing empty line glides with the rows; the key cannot
+            // collide with a TaskId (owner 2026-12-16).
+            if let was = before[Self.tailKey], let now = editor.trailingEmptyLine() {
+                let view = NSImageView(frame: was.frame.offsetBy(dx: -1, dy: -top))
+                view.image = was.image
+                view.imageScaling = .scaleNone
+                stage.addSubview(view)
+                moves.append((view, NSPoint(x: -1, y: now.minY - top)))
             }
             editor.addSubview(stage)
             stages.append(stage)

@@ -1011,6 +1011,21 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return result
     }
 
+    /// The trailing empty line after the last "\n" — the row a typist
+    /// usually leaves under the caret. TextKit 2 gives the last empty
+    /// paragraph no layout fragment of its own, so blocks() misses it; the
+    /// slide pictures it apart, or it vanishes under the stage and blinks
+    /// back at the end (owner 2026-12-16). In editor coordinates.
+    func trailingEmptyLine() -> NSRect? {
+        guard let manager = textLayoutManager else { return nil }
+        manager.ensureLayout(for: manager.documentRange)
+        guard let top = emptyLastLineTop() else { return nil }
+        return NSRect(
+            x: 0, y: textContainerOrigin.y + top,
+            width: bounds.width, height: Typography.taskLineHeight + Layout.rowSpacing
+        )
+    }
+
     /// Waits to see whether the press at `event` becomes a drag; consumes
     /// the events up to then.
     private func startsDrag(_ event: NSEvent) -> Bool {
