@@ -35,6 +35,9 @@ final class SpaceTabs: NSView {
     var onMove: ((String, Int) -> Void)?
     /// The row's width or the open tab changed: the scroller follows.
     var onPlaced: ((NSRect?) -> Void)?
+    /// The tab being carried right now, if any: the scroller leaves the
+    /// glass out of its melt while a tab is in the air (owner 2026-12-16).
+    var liftedId: String? { lifted }
     private var lifted: String?
 
     private let plate = TabPlate()
@@ -2329,20 +2332,29 @@ final class TabScroller: NSScrollView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for gradient in [fade, glassFade] {
-            gradient.startPoint = CGPoint(x: 0, y: 0.5)
-            gradient.endPoint = CGPoint(x: 1, y: 0.5)
-            gradient.colors = ink
-            gradient.locations = at.map { NSNumber(value: Double($0 / docW)) }
-        }
+        fade.startPoint = CGPoint(x: 0, y: 0.5)
+        fade.endPoint = CGPoint(x: 1, y: 0.5)
+        fade.colors = ink
+        fade.locations = at.map { NSNumber(value: Double($0 / docW)) }
         fade.frame = CGRect(x: 0, y: 0, width: docW, height: tabs.bounds.height)
-        // The glass stands at its tab's place in the row, not at the row's
-        // origin: the same melt, laid against that place. At the origin the
-        // pill would read only the gradient's far-opaque slice and never
-        // melt (owner 2026-12-15).
-        glassFade.frame = CGRect(x: -tabs.plateX, y: 0, width: docW, height: tabs.bounds.height)
         tabs.stripLayer?.mask = fade
-        tabs.plateLayer?.mask = glassFade
+        // While a tab is carried, the glass stays whole: no melt inside it,
+        // and the tabs passing under the glass remain seen through it (owner
+        // 2026-12-16). The carried one is veiled by its own mask already.
+        if tabs.liftedId == nil {
+            glassFade.startPoint = CGPoint(x: 0, y: 0.5)
+            glassFade.endPoint = CGPoint(x: 1, y: 0.5)
+            glassFade.colors = ink
+            glassFade.locations = at.map { NSNumber(value: Double($0 / docW)) }
+            // The glass stands at its tab's place in the row, not at the
+            // row's origin: the same melt, laid against that place. At the
+            // origin the pill would read only the gradient's far-opaque
+            // slice and never melt (owner 2026-12-15).
+            glassFade.frame = CGRect(x: -tabs.plateX, y: 0, width: docW, height: tabs.bounds.height)
+            tabs.plateLayer?.mask = glassFade
+        } else {
+            tabs.plateLayer?.mask = nil
+        }
         CATransaction.commit()
     }
 
