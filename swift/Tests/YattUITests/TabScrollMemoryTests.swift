@@ -71,27 +71,21 @@ final class TabScrollMemoryTests: XCTestCase {
         XCTAssertEqual(tabs.plusX, tabs.addNaturalX, accuracy: 0.5, "the «+» must ride free at the end")
     }
 
-    /// The pill lying under the sticky «+» melts whole: the glass's mask
-    /// takes the row's gradient laid against the pill's own place, not the
-    /// row's origin — at the origin the pill reads only the opaque slice
-    /// and never melts (owner 2026-12-15).
-    func test_melt_liesOnTheGlassAtItsOwnPlace() {
+    /// The glass never melts: the mask of the active tab is not shown at
+    /// all — under the sticky «+» the pill stays whole, and while a tab is
+    /// carried the text behind the glass stays seen (owner 2026-12-16,
+    /// overrides the 2026-12-15 melt-on-glass).
+    func test_glassTakesNoMeltAtAll() {
         build(count: 5, room: 220)
         guard let tabs, let scroller else { return XCTFail("no row") }
         flingToEnd()
-        guard let glass = tabs.plateLayer else { return XCTFail("no glass layer") }
-        guard let mask = glass.mask else { return XCTFail("no melt on the glass") }
-        XCTAssertEqual(mask.frame.minX, -tabs.plateX, accuracy: 0.5,
-                       "the melt must sit where the glass stands in the row")
-        XCTAssertEqual(mask.frame.width, tabs.frame.width, accuracy: 0.5,
-                       "the melt must span the whole row, the pill melting wherever it lies")
-        // And it follows the glass: the pill moved, the melt moved with it.
+        XCTAssertNil(tabs.glassLayer?.mask, "the glass must take no melt mask")
+        // And the room's changes do not put one on it either.
         scroller.room = 900
         layout()
         scroller.room = 220
         layout()
-        guard let moved = glass.mask else { return XCTFail("melt lost after the room round") }
-        XCTAssertEqual(moved.frame.minX, -tabs.plateX, accuracy: 0.5)
+        XCTAssertNil(tabs.glassLayer?.mask, "the glass must take no melt mask")
     }
 
     // MARK: - The harness

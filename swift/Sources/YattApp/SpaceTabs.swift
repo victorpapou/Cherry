@@ -35,9 +35,6 @@ final class SpaceTabs: NSView {
     var onMove: ((String, Int) -> Void)?
     /// The row's width or the open tab changed: the scroller follows.
     var onPlaced: ((NSRect?) -> Void)?
-    /// The tab being carried right now, if any: the scroller leaves the
-    /// glass out of its melt while a tab is in the air (owner 2026-12-16).
-    var liftedId: String? { lifted }
     private var lifted: String?
 
     private let plate = TabPlate()
@@ -49,16 +46,9 @@ final class SpaceTabs: NSView {
     /// the strip is not the melt's to fade.
     var stripLayer: CALayer? { strip.layer }
 
-    /// The glass's layer: the melt takes it too, so an open tab under the
-    /// sticky «+» fades whole — its glass with its name, not the name alone
-    /// (owner 2026-12-15).
-    var plateLayer: CALayer? { plate.layer }
-    /// Where the glass stands in the row: the scroller lays the pill's melt
-    /// against this place (owner 2026-12-15).
-    var plateX: CGFloat { plate.frame.minX }
-    /// The glass has moved: its melt must follow, tick by tick
-    /// (owner 2026-12-15).
-    var onPlateMoved: (() -> Void)?
+    /// The glass's layer: it takes no melt mask at all — pinned by tests
+    /// (owner 2026-12-16).
+    var glassLayer: CALayer? { plate.layer }
     private var tabs: [(id: String, button: TabButton, face: TabFace)] = []
     private var dropdown: GlassMenu?
     private var current = ""
@@ -90,7 +80,6 @@ final class SpaceTabs: NSView {
         super.init(frame: frame)
         addSubview(plate)
         plate.wantsLayer = true
-        plate.onMove = { [weak self] in self?.onPlateMoved?() }
         strip.wantsLayer = true
         addSubview(strip)
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
@@ -560,9 +549,11 @@ final class SpaceTabs: NSView {
     }
 
     /// The other names fade out towards what is carried, by their own mask,
-    /// which follows it every frame and comes and goes softly.
+    /// which follows it every frame and comes and goes softly. When the
+    /// glass itself is carried (the open tab), no veil: the text behind the
+    /// glass must stay seen (owner 2026-12-16).
     private func stepVeil() {
-        veil += ((lifted == nil ? 0 : 1) - veil) * 0.16
+        veil += ((lifted == nil || plateOver ? 0 : 1) - veil) * 0.16
         let over = lifted == nil && veil < 0.02
         let carried = tabs.first { $0.id == veiled }?.button.frame
         CATransaction.begin()
@@ -2016,9 +2007,6 @@ private final class TabPlate: NSView {
     private(set) var hosted: TabFace?
     private var hostedAt = 0
     private var spots: [NSRect] = []
-    /// The glass has gone somewhere: the melt that lies on it must go too
-    /// (owner 2026-12-15).
-    var onMove: (() -> Void)?
     var onRightClick: (() -> Void)?
     var onPress: ((NSEvent) -> Void)?
     var onDrag: ((NSEvent) -> Void)?
@@ -2045,7 +2033,6 @@ private final class TabPlate: NSView {
         surface.frame = bounds
         content.frame = bounds
         CATransaction.commit()
-        onMove?()
     }
 
     override init(frame: NSRect) {
@@ -2135,7 +2122,6 @@ private final class TabPlate: NSView {
     override func setFrameOrigin(_ origin: NSPoint) {
         super.setFrameOrigin(Self.aligned(origin))
         pin()
-        onMove?()
     }
 
     override func layout() {
@@ -2172,9 +2158,6 @@ private final class PlateContent: NSView {
 final class TabScroller: NSScrollView {
     let tabs: SpaceTabs
     private let fade = CAGradientLayer()
-    /// The melt's twin on the glass: the open tab's pill fades with its
-    /// name, the whole item and nothing less (owner 2026-12-15).
-    private let glassFade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
     private var sideways: Bool?
     /// Clear room round the row: the glass swells past its tab under the
@@ -2223,9 +2206,6 @@ final class TabScroller: NSScrollView {
             self?.fit()
             if let open { self?.tabs.scrollToVisible(open.insetBy(dx: -32, dy: 0)) }
         }
-        // The glass glides without the row scrolling: its melt rides with it
-        // (owner 2026-12-15).
-        tabs.onPlateMoved = { [weak self] in self?.melt() }
         rememberedX = -Self.spill
         fit()
     }
@@ -2289,15 +2269,16 @@ final class TabScroller: NSScrollView {
     }
 
     /// The row melts away at the visible ends, and right before its stuck
-    /// «+». The masks live on the strip and on the glass, in the row's own
-    /// coordinates, so every part of a covered item fades — and the «+»
-    /// above them is not the melt's to fade (owner 2026-12-15).
+    /// «+». The mask lives on the strip only, in the row's own coordinates,
+    /// so every part of a covered item fades — the «+» above the strip is
+    /// not the melt's to fade, and the glass pill never melts at all (owner
+    /// 2026-12-16: the mask of the active tab is not shown, its glass keeps
+    /// the text behind it seen).
     private func melt() {
         let docW = tabs.frame.width
         let over = docW - (bounds.width - 2 * Self.spill)
         guard over > 0.5, bounds.width > 64, docW > 1 else {
             tabs.stripLayer?.mask = nil
-            tabs.plateLayer?.mask = nil
             return
         }
         let minX = contentView.bounds.minX
@@ -2338,23 +2319,6 @@ final class TabScroller: NSScrollView {
         fade.locations = at.map { NSNumber(value: Double($0 / docW)) }
         fade.frame = CGRect(x: 0, y: 0, width: docW, height: tabs.bounds.height)
         tabs.stripLayer?.mask = fade
-        // While a tab is carried, the glass stays whole: no melt inside it,
-        // and the tabs passing under the glass remain seen through it (owner
-        // 2026-12-16). The carried one is veiled by its own mask already.
-        if tabs.liftedId == nil {
-            glassFade.startPoint = CGPoint(x: 0, y: 0.5)
-            glassFade.endPoint = CGPoint(x: 1, y: 0.5)
-            glassFade.colors = ink
-            glassFade.locations = at.map { NSNumber(value: Double($0 / docW)) }
-            // The glass stands at its tab's place in the row, not at the
-            // row's origin: the same melt, laid against that place. At the
-            // origin the pill would read only the gradient's far-opaque
-            // slice and never melt (owner 2026-12-15).
-            glassFade.frame = CGRect(x: -tabs.plateX, y: 0, width: docW, height: tabs.bounds.height)
-            tabs.plateLayer?.mask = glassFade
-        } else {
-            tabs.plateLayer?.mask = nil
-        }
         CATransaction.commit()
     }
 
