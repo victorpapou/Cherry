@@ -33,7 +33,7 @@ final class ReleaseHistoryController: NSViewController {
         /// The list's soft edges: the content melts towards the toolbar at
         /// the top (as the update overlay's does) and ends at the button at
         /// the foot (owner 2026-12-15).
-        static let topFade: CGFloat = 44
+        static let topFade: CGFloat = 40
         static let footFade: CGFloat = 64
         static let buttonHeight: CGFloat = 32
         static let buttonMargin: CGFloat = 20
@@ -94,7 +94,14 @@ final class ReleaseHistoryController: NSViewController {
     /// The window the layer lies over; nil while away.
     private weak var host: NSWindow?
     private(set) var isShown = false
-    private let stack = NSStackView()
+    /// The release list reads from the top: a flipped document view, or the
+    /// scroll keeps it pinned to the visible bottom at rest (owner
+    /// 2026-12-16 — the hidden first heading of the older builds).
+    private final class FlippedStack: NSStackView {
+        override var isFlipped: Bool { true }
+    }
+
+    private let stack = FlippedStack()
     private var loaded = false
 
     /// The layer with everything on it.
@@ -159,26 +166,19 @@ final class ReleaseHistoryController: NSViewController {
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.textColor = .labelColor
 
-        let icon = NSImageView(image: NSApp.applicationIconImage)
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.heightAnchor.constraint(equalToConstant: 16),
-        ])
-
-        // One small native line: the icon and the title together, centred
-        // over the list (owner 2026-12-15).
-        let header = NSStackView(views: [icon, title])
+        // One small native line, centred over the list (owner 2026-12-16:
+        // just the title, no icon beside it).
+        let header = NSStackView(views: [title])
         header.orientation = .horizontal
         header.alignment = .centerY
-        header.spacing = 6
         header.translatesAutoresizingMaskIntoConstraints = false
 
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(
-            top: 0, left: Metrics.side, bottom: 0, right: Metrics.side
+            // The first release sits close under the header — with few
+            // entries nothing scrolls (owner 2026-12-16).
+            top: 40, left: Metrics.side, bottom: 0, right: Metrics.side
         )
         stack.spacing = Metrics.releaseGap
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -192,18 +192,20 @@ final class ReleaseHistoryController: NSViewController {
         scroll.fadeBottom = Metrics.footFade
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsets(
-            top: Metrics.topFade, left: 0, bottom: Metrics.footFade, right: 0
+            // The top fades by the stack's own inset; the foot's inset
+            // keeps the last release reachable past the melt.
+            top: 0, left: 0, bottom: Metrics.footFade, right: 0
         )
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        let document = NSView()
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(stack)
-        scroll.documentView = document
+        // The stack is the document itself: no wrapper in between — the old
+        // one collapsed to zero height and pushed the list down the window
+        // (owner 2026-12-16).
+        scroll.documentView = stack
         scroll.translatesAutoresizingMaskIntoConstraints = false
         // The list runs the full height; the header stands over it, and the
-        // content melts under the pair towards the toolbar.
+        // content melts under it towards the toolbar.
         root.addSubview(scroll)
         root.addSubview(header)
 
@@ -232,17 +234,11 @@ final class ReleaseHistoryController: NSViewController {
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: root.topAnchor),
             scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.listBottom),
-            // The document is sized by the stack: the stack fills it, and
-            // the document hangs by the clip's top (owner 2026-12-15; the
-            // old outer bottom pin left the document zero-height, and the
-            // first heading hid over the clip's edge).
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: document.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            // The document (the stack itself) hangs by the clip's top and
+            // takes the clip's width; its height is the releases' own.
+            stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             done.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Metrics.buttonMargin),
             done.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Metrics.buttonMargin),
             done.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Metrics.buttonMargin),
