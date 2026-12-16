@@ -1780,12 +1780,17 @@ enum SpaceAccent {
             .map { SpacePalette.color($0.color) ?? .systemGray }
         guard color != Palette.spaceAccent else { return }
         Palette.spaceAccent = color
+        // One atomic pass: every layer lands within the same frame, nothing
+        // blinks between the old accent and the new (owner 2026-12-16).
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
         func redraw(_ view: NSView) {
             view.needsDisplay = true
             view.subviews.forEach(redraw)
         }
         NSApp?.windows.compactMap(\.contentView).forEach(redraw)
+        CATransaction.commit()
     }
 }
 
