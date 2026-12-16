@@ -662,6 +662,7 @@ private struct SettingsView: View {
             }
             // Islands grow and give way, never jump.
             .animation(.smooth(duration: Motion.Time.normal), value: agents)
+            .animation(.smooth(duration: Motion.Time.normal), value: model.spaceAccent)
             .padding(.horizontal, Self.side)
             .padding(.top, Self.header)
             .padding(.bottom, Self.tail)
@@ -768,9 +769,13 @@ private struct SettingsView: View {
         menu(title, value, Set(usual).union([value.wrappedValue]).sorted()) { "\($0) мин" }
     }
 
-    private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
+    private func toggle(_ title: String, _ value: Binding<Bool>, nativeAccent: Bool = false) -> some View {
         Row(title) {
             Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                // The system switch keeps its own accent whatever the page is
+                // tinted with (owner 2026-12-16): the space color must not
+                // splash onto the very toggle that turns it on.
+                .tint(nativeAccent ? Color(nsColor: .controlAccentColor) : nil)
         }
     }
 
@@ -925,7 +930,11 @@ private struct SettingsView: View {
                     UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
                     $0.apply()
                 }), AppTheme.allCases) { $0.title }
-                Row("Акцент") { swatches }
+                if !model.spaceAccent {
+                    // The choice only hides: the saved accent comes back
+                    // with the toggle (owner 2026-12-16).
+                    Row("Акцент") { swatches }
+                }
             }
         }
         Titled("Стилизация") {
@@ -934,7 +943,7 @@ private struct SettingsView: View {
                     model.spaceAccent = $0
                     SpaceAccent.isOn = $0
                     model.onSpaceAccent()
-                }))
+                }), nativeAccent: true)
             }
         }
         Titled("Вложенные") {
