@@ -2844,23 +2844,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             // A box first seen under the caret was just typed into being.
             frame = checkboxMotion.frame(
                 for: rows[rowIndex].taskId, state: state,
-                born: isCaretLine(index)
+                born: isCaretLine(index), redraw: self
             )
         }
         if rowIndex >= 0, rows[rowIndex].id == liftedRow {
             // Its handle stands here while it is dragged.
-        } else if frame.began != nil, !veiled, let overlay {
-            checkboxMotion.play(rows[rowIndex].taskId, frame, at: rect, over: overlay) { pose, context, box in
-                let scale = isTitleRow(rowIndex) ? box.width / Layout.checkboxSize : 1
-                context.saveGState()
-                context.translateBy(x: box.minX, y: box.minY)
-                context.scaleBy(x: scale, y: scale)
-                drawCheckbox(
-                    CGRect(x: 0, y: 0, width: box.width / scale, height: box.height / scale),
-                    frame: pose, in: context
-                )
-                context.restoreGState()
-            }
         } else if rowIndex >= 0, isTitleRow(rowIndex) {
             // The same checkbox, enlarged as a whole.
             let scale = rect.width / Layout.checkboxSize
@@ -2875,7 +2863,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         } else {
             drawCheckbox(rect, frame: frame, in: context)
         }
-        if frame.began != nil, veiled { checkboxMotion.run(redraw: self) }
         if rowIndex >= 0 {
             drawNoteBadge(rowIndex)
             drawAgentMark(rowIndex)

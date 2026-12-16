@@ -136,8 +136,6 @@ final class CheckboxMotion {
         var progress: CGFloat = 1
         var tick: CGFloat = 1
         var scale: CGFloat = 1
-        /// When the change under way began; `nil` at rest.
-        var began: CFTimeInterval?
 
         init(_ state: CheckboxState) { self.state = state }
     }
@@ -145,6 +143,9 @@ final class CheckboxMotion {
     private struct Change {
         let from: CheckboxState
         let start: CFTimeInterval
+        /// The editor where the change was made: the press plays there alone,
+        /// the other editors only crossfade into the new state.
+        let home: ObjectIdentifier
     }
 
     private static let length: CFTimeInterval = 0.32
@@ -157,115 +158,35 @@ final class CheckboxMotion {
     private var frames: Frames?
     private weak var view: NSView?
 
-    func frame(for id: AnyHashable, state: CheckboxState, born typed: Bool) -> Frame {
+    func frame(for id: AnyHashable, state: CheckboxState, born typed: Bool, redraw view: NSView) -> Frame {
         let now = CACurrentMediaTime()
         // Nothing moves while the window is first being filled.
         let previous = Self.states[id] ?? (typed && now - born > 1 ? .placeholder : state)
         Self.states[id] = state
         if previous != state, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            Self.changes[id] = Change(from: previous, start: now)
+            Self.changes[id] = Change(from: previous, start: now, home: ObjectIdentifier(self))
         }
-        guard let change = Self.changes[id] else { return Frame(state) }
+        var frame = Frame(state)
+        guard let change = Self.changes[id] else { return frame }
         let t = now - change.start
         guard t < Self.length else {
             Self.changes[id] = nil
-            return Frame(state)
+            return frame
         }
-        var frame = Self.pose(state, from: change.from, at: t)
-        frame.began = change.start
-        return frame
-    }
-
-    /// The box `t` seconds into its change.
-    static func pose(_ state: CheckboxState, from: CheckboxState, at t: CFTimeInterval) -> Frame {
-        var frame = Frame(state)
-        frame.from = from
-        frame.progress = eased(t / 0.11)
+        frame.from = change.from
+        frame.progress = Self.eased(t / 0.11)
         if state == .checked {
-            frame.tick = eased((t - 0.035) / 0.14)
-            let press = 0.05
-            let depth: Double = t < press
-                ? eased(t / press)
-                : exp(-(t - press) * 18) * cos((t - press) * 38)
-            frame.scale = 1 - 0.1 * depth
+            frame.tick = Self.eased((t - 0.035) / 0.14)
+            if change.home == ObjectIdentifier(self) {
+                let press = 0.05
+                let depth: Double = t < press
+                    ? Self.eased(t / press)
+                    : exp(-(t - press) * 18) * cos((t - press) * 38)
+                frame.scale = 1 - 0.1 * depth
+            }
         }
+        run(redraw: view)
         return frame
-    }
-
-    // MARK: - Played by the render server
-
-    /// The boxes now moving, each a layer above the painted column.
-    private var sprites: [AnyHashable: CALayer] = [:]
-
-    /// Plays the rest of a change as a layer over `view`, each of its frames
-    /// painted ahead by `paint`: the column is not repainted while it runs.
-    func play(
-        _ id: AnyHashable, _ moving: Frame, at rect: CGRect, over view: NSView,
-        paint: (Frame, CGContext, CGRect) -> Void
-    ) {
-        guard let ground = view.layer, let from = moving.from, let began = moving.began else { return }
-        let room = rect.insetBy(dx: -2, dy: -2)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        if let sprite = sprites[id], sprite.name == "\(began)" {
-            sprite.frame = room
-            return
-        }
-        sprites[id]?.removeFromSuperlayer()
-        let count = Int((Self.length * 120).rounded(.up))
-        let images = (0..<count).compactMap { step in
-            Self.image(of: room.size, over: view) { context in
-                paint(Self.pose(moving.state, from: from, at: Double(step) / 120), context,
-                      CGRect(origin: CGPoint(x: 2, y: 2), size: rect.size))
-            }
-        }
-        guard let last = images.last else { return }
-        let sprite = CALayer()
-        sprite.name = "\(began)"
-        sprite.frame = room
-        sprite.contents = last
-        sprite.contentsScale = view.window?.backingScaleFactor ?? 2
-        let play = CAKeyframeAnimation(keyPath: "contents")
-        play.values = images
-        play.calculationMode = .discrete
-        play.keyTimes = (0...images.count).map { NSNumber(value: Double($0) / Double(images.count)) }
-        play.duration = Self.length
-        play.beginTime = sprite.convertTime(began, from: nil)
-        play.fillMode = .both
-        play.isRemovedOnCompletion = false
-        ground.addSublayer(sprite)
-        sprite.add(play, forKey: "play")
-        sprites[id] = sprite
-        let left = max(0, began + Self.length - CACurrentMediaTime())
-        DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self, weak view] in
-            MainActor.assumeIsolated {
-                guard let self, self.sprites[id] === sprite else { return }
-                // The column draws the box at rest before the layer goes.
-                view?.needsDisplay = true
-                view?.displayIfNeeded()
-                sprite.removeFromSuperlayer()
-                self.sprites[id] = nil
-            }
-        }
-    }
-
-    /// A picture of what `paint` draws in a flipped space of `size`.
-    static func image(of size: CGSize, over view: NSView, paint: (CGContext) -> Void) -> CGImage? {
-        let scale = view.window?.backingScaleFactor ?? 2
-        guard let context = CGContext(
-            data: nil, width: Int((size.width * scale).rounded(.up)),
-            height: Int((size.height * scale).rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
-            space: view.window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.translateBy(x: 0, y: CGFloat(context.height))
-        context.scaleBy(x: scale, y: -scale)
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        view.effectiveAppearance.performAsCurrentDrawingAppearance { paint(context) }
-        return context.makeImage()
     }
 
     private static func eased(_ t: Double) -> CGFloat {
@@ -273,9 +194,7 @@ final class CheckboxMotion {
         return 1 - pow(1 - p, 3)
     }
 
-    /// Where the column is veiled (focus, search, cut) the box must stay
-    /// under the veil: it is repainted each frame instead.
-    func run(redraw view: NSView) {
+    private func run(redraw view: NSView) {
         self.view = view
         guard frames == nil else { return }
         frames = Frames { [weak self] in self?.step() }
