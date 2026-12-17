@@ -771,6 +771,41 @@ final class UpdateBadgeHost: NSView {
     static let glyphImage = glyph(shadow: .systemBlue)
     private static let idleGlyphImage = glyph(shadow: .systemGray)
 
+    /// The owner's dev mark (2026-12-17): in a dev build (`swift run`, a
+    /// bundle made without `YATT_VERSION`) the arrow gives way to a small
+    /// «DEV», SF Pro Rounded heavy, white with the same shadow, so a dev
+    /// build never poses as a numbered release.
+    static let devGlyphImage = devGlyph(shadow: .systemBlue)
+    private static let idleDevGlyphImage = devGlyph(shadow: .systemGray)
+
+    /// The glyph pair for the window's focus; the dev mark stands for the
+    /// arrow only in a dev build.
+    private static var glyphs: (active: NSImage, idle: NSImage) {
+        AppVersion.isDevBuild ? (devGlyphImage, idleDevGlyphImage) : (glyphImage, idleGlyphImage)
+    }
+
+    /// SF Pro Rounded at a weight; the plain system font as the fallback.
+    fileprivate static func roundedFont(_ size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let descriptor = NSFont.systemFont(ofSize: size, weight: weight)
+            .fontDescriptor.withDesign(.rounded)
+        return descriptor.flatMap { NSFont(descriptor: $0, size: size) }
+            ?? NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    private static func devGlyph(shadow: NSColor) -> NSImage { canvas(30) { context in
+        let size: CGFloat = 9
+        let text = NSAttributedString(string: "DEV", attributes: [
+            .font: roundedFont(size, weight: .heavy),
+            .foregroundColor: NSColor.white,
+        ])
+        context.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: shadow.cgColor)
+        let frame = text.size()
+        text.draw(in: CGRect(
+            x: (30 - frame.width) / 2, y: (30 - frame.height) / 2,
+            width: frame.width, height: frame.height
+        ))
+    } }
+
     private static func glyph(shadow: NSColor) -> NSImage { canvas(30) { context in
         let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
             .withSymbolConfiguration(
@@ -784,6 +819,22 @@ final class UpdateBadgeHost: NSView {
             ), from: .zero, operation: .sourceOver, fraction: 1
         )
     } }
+
+    /// The disc's «DEV», the arrow's own point size (owner 2026-12-17): SF Pro
+    /// Rounded heavy, white, with the disc's blue shadow.
+    static let devDiscGlyph: NSImage = canvas(90) { context in
+        let size: CGFloat = 26
+        let text = NSAttributedString(string: "DEV", attributes: [
+            .font: roundedFont(size, weight: .heavy),
+            .foregroundColor: NSColor.white,
+        ])
+        context.setShadow(offset: CGSize(width: 0, height: -4), blur: 12, color: NSColor.systemBlue.cgColor)
+        let frame = text.size()
+        text.draw(in: CGRect(
+            x: (90 - frame.width) / 2, y: (90 - frame.height) / 2,
+            width: frame.width, height: frame.height
+        ))
+    }
 
     /// Hangs the white specks, each on its own slow loop: it drifts along a
     /// soft curve, coming out of nothing and going back (owner 2026-12-17:
@@ -877,8 +928,9 @@ final class UpdateBadgeHost: NSView {
         statusObserver = NotificationCenter.default.addObserver(
             forName: UpdateStatus.changed, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
-        // The glyph with its blue shadow, both baked into the canvas.
-        arrow.image = Self.glyphImage
+        // The glyph with its blue shadow, both baked into the canvas; a bare
+        // build shows the dev mark instead.
+        arrow.image = Self.glyphs.active
         arrow.imageScaling = .scaleNone
         arrow.setAccessibilityElement(false)
         addTrackingArea(NSTrackingArea(
@@ -1008,7 +1060,7 @@ final class UpdateBadgeHost: NSView {
         let active = window?.isMainWindow ?? true
         halo.image = Self.plate(halo: true, dark: dark, active: active)
         core.image = Self.plate(halo: false, dark: dark, active: active)
-        arrow.image = active ? Self.glyphImage : Self.idleGlyphImage
+        arrow.image = active ? Self.glyphs.active : Self.glyphs.idle
         refreshDust(dark: dark)
     }
 
@@ -1109,7 +1161,9 @@ final class UpdateDisc: NSView {
         }
         halo.image = UpdateBadgeHost.blurred(back, radius: 6)
         core.image = UpdateBadgeHost.blurred(front, radius: 3)
-        arrow.image = UpdateBadgeHost.canvas(side) { context in
+        // A dev build shows the dev mark instead of the arrow (owner
+        // 2026-12-17), at the arrow's own point size.
+        arrow.image = AppVersion.isDevBuild ? UpdateBadgeHost.devDiscGlyph : UpdateBadgeHost.canvas(side) { context in
             let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
                 .withSymbolConfiguration(
                     NSImage.SymbolConfiguration(pointSize: 26, weight: .heavy)

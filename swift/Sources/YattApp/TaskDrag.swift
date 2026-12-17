@@ -108,7 +108,13 @@ final class TaskDrag {
     }
 
     func run(taskId: String, from column: ColumnId, event: NSEvent) {
-        guard let window = editors.first?.1.window, let root = window.contentView else { return }
+        guard let window = editors.first?.1.window else { return }
+        // The card rides over the space tabs, which live in the titlebar
+        // (owner 2026-12-17): the drag's root is the titlebar container, and
+        // the card lands above the tabs there. Every conversion goes through
+        // `root`, so the math does not care which view it is.
+        let root = window.standardWindowButton(.closeButton)?.superview ?? window.contentView
+        guard let root else { return }
         if let editor = editors.first(where: { $0.0 == column })?.1 {
             let roots = editor.allRoots
             if roots.count > 1, roots.contains(where: { $0.taskId == taskId }) {

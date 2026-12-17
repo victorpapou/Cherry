@@ -391,6 +391,20 @@ public struct EditTranslator: Sendable {
         guard let startRow = startLine.row else {
             return .dispatch([], caretAfter: startLine.start, expectedText: render(rows))
         }
+
+        // Enter in an empty task moves it one level up (Notion-style; owner
+        // 2026-12-17). A top-level task has nowhere to go and Enter does
+        // nothing there. Column scope only: the page's body keeps its own
+        // list semantics (its empty top-level row still splits). Strictly a
+        // single newline: a multiline paste keeps the plain split.
+        let isPlainEnter = replacement == "\n" && endRowIndex == startRowIndex
+        if isPlainEnter, startRow.title.isEmpty, rootId == nil {
+            if startRow.depth == 0 {
+                return .dispatch([], caretAfter: startLine.start, expectedText: render(rows))
+            }
+            return outdentDecision(rows: rows, rowIndex: startRowIndex, startLine: startLine)
+        }
+
         let parts = replacement.components(separatedBy: "\n")
         var commands: [Command] = []
 
@@ -442,6 +456,49 @@ public struct EditTranslator: Sendable {
                 lastPart: parts[parts.count - 1]
             ),
             expectedText: render(titles: titles)
+        )
+    }
+
+    /// Enter in an empty task: one level up. `outdent_section` reparents a
+    /// list item before the parent's next sibling — after the parent's whole
+    /// subtree — so a middle child changes text order (pinned by the Rust
+    /// test `outdenting_a_middle_child_lands_after_the_parent_subtree`);
+    /// the caret and expected text follow the moved task.
+    private func outdentDecision(
+        rows: [TaskRow],
+        rowIndex: Int,
+        startLine: Line
+    ) -> Decision {
+        let row = rows[rowIndex]
+        // The moved task rides with its own subtasks: a contiguous block.
+        var ridingEnd = rowIndex + 1
+        while ridingEnd < rows.count, rows[ridingEnd].depth > row.depth {
+            ridingEnd += 1
+        }
+        let riding = Array(rows[rowIndex..<ridingEnd])
+        let ridingIds = Set(riding.map(\.id))
+        // The parent's whole subtree the block re-attaches after.
+        guard let parentIndex = rows.firstIndex(where: { $0.id == row.parent }) else {
+            return .dispatch([], caretAfter: startLine.start, expectedText: render(rows))
+        }
+        let parent = rows[parentIndex]
+        var subtreeEnd = parentIndex + 1
+        while subtreeEnd < rows.count, rows[subtreeEnd].depth > parent.depth {
+            subtreeEnd += 1
+        }
+
+        var reordered = Array(rows[..<parentIndex])
+        reordered.append(
+            contentsOf: rows[parentIndex..<subtreeEnd].filter { !ridingIds.contains($0.id) }
+        )
+        reordered.append(contentsOf: riding)
+        reordered.append(contentsOf: rows[subtreeEnd...])
+
+        let caret = makeLines(reordered).first { $0.row?.id == row.id }?.start ?? 0
+        return .dispatch(
+            [.outdent(id: row.id)],
+            caretAfter: caret,
+            expectedText: render(reordered)
         )
     }
 

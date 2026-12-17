@@ -314,6 +314,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.model.onSpaceAccent = { [weak self] in
             guard let store = self?.store else { return }
             SpaceAccent.apply(store.spaces, current: store.currentSpace)
+            // The switch mirrors the store's value; without this it keeps the
+            // colour from before the flip until the next space change.
+            store.refreshAccent()
             self?.syncSettingsAccent()
         }
         settingsWindow?.onCheckUpdates = { [weak self] in
@@ -344,6 +347,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["YATT_SETTINGS_ON_LAUNCH"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.showSettingsAction(nil)
+            }
+        }
+
+        // Dev aid: the «Что нового» layer over the settings, for screenshots
+        // of the release list without a click through the pages.
+        if ProcessInfo.processInfo.environment["YATT_RELEASE_HISTORY"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                self?.settingsWindow?.showReleaseHistory()
             }
         }
     }

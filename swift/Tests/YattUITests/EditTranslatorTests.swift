@@ -111,6 +111,107 @@ final class EditTranslatorTests: XCTestCase {
         XCTAssertEqual(decision, expected)
     }
 
+    // MARK: - Table: Enter in an empty task (owner 2026-12-17, Notion-style)
+
+    func test_enter_in_empty_subtask_outdents_it_one_level() {
+        let rows = [
+            row("m", "молочка"),
+            row("k", "молоко", depth: 1, parent: "m"),
+            row("e", "", depth: 1, parent: "m"),
+        ]
+        // "\nмолочка\nмолоко\n": Enter in the empty last line.
+        let decision = translator.translate(rows: rows, edit: edit(16, 0, "\n"), caret: 16)
+        let expected: Decision = .dispatch(
+            [.outdent(id: "e")],
+            caretAfter: 16, // unchanged: nesting changed, text order did not
+            expectedText: "\nмолочка\nмолоко\n"
+        )
+        XCTAssertEqual(decision, expected)
+        assertDispatchSafe(decision)
+    }
+
+    func test_enter_in_empty_top_level_task_does_nothing() {
+        let rows = [row("e", ""), row("b", "хлеб")]
+        // "\n\nхлеб": Enter in the empty first task.
+        let decision = translator.translate(rows: rows, edit: edit(1, 0, "\n"), caret: 1)
+        let expected: Decision = .dispatch([], caretAfter: 1, expectedText: "\n\nхлеб")
+        XCTAssertEqual(decision, expected)
+    }
+
+    func test_enter_in_nonempty_subtask_still_splits_even_after_empty_sibling() {
+        // The outdent rule must not swallow a split on a task with text.
+        let rows = [
+            row("m", "молочка"),
+            row("e", "", depth: 1, parent: "m"),
+            row("k", "молоко", depth: 1, parent: "m"),
+        ]
+        // "\nмолочка\n\nмолоко": Enter mid-«молоко».
+        let decision = translator.translate(rows: rows, edit: edit(11, 0, "\n"), caret: 11)
+        let expected: Decision = .dispatch(
+            [
+                .rename(id: "k", title: "м"),
+                .create(column: .backlog, after: "k", parent: "m", title: "олоко"),
+            ],
+            caretAfter: 12,
+            expectedText: "\nмолочка\n\nм\nолоко"
+        )
+        XCTAssertEqual(decision, expected)
+    }
+
+    func test_enter_in_empty_middle_subtask_lands_after_parent_subtree() {
+        let rows = [
+            row("m", "молочка"),
+            row("a", "масло", depth: 1, parent: "m"),
+            row("e", "", depth: 1, parent: "m"),
+            row("k", "молоко", depth: 1, parent: "m"),
+            row("b", "хлеб"),
+        ]
+        // "\nмолочка\nмасло\n\nмолоко\nхлеб": Enter in the empty middle child.
+        let decision = translator.translate(rows: rows, edit: edit(15, 0, "\n"), caret: 15)
+        // Outdenting a middle child lands after the parent's whole subtree
+        // (Rust test `outdenting_a_middle_child_lands_after_the_parent_subtree`).
+        let expected: Decision = .dispatch(
+            [.outdent(id: "e")],
+            caretAfter: 22, // start of the moved task in the new order
+            expectedText: "\nмолочка\nмасло\nмолоко\n\nхлеб"
+        )
+        XCTAssertEqual(decision, expected)
+        assertDispatchSafe(decision)
+    }
+
+    func test_enter_in_empty_subtask_rides_its_own_subtasks_up() {
+        let rows = [
+            row("m", "молочка"),
+            row("e", "", depth: 1, parent: "m"),
+            row("c", "крупа", depth: 2, parent: "e"),
+            row("b", "хлеб"),
+        ]
+        // "\nмолочка\n\nкрупа\nхлеб": the empty first child moves above the
+        // parent's subtree, so the text order does not change.
+        let decision = translator.translate(rows: rows, edit: edit(9, 0, "\n"), caret: 9)
+        let expected: Decision = .dispatch(
+            [.outdent(id: "e")],
+            caretAfter: 9,
+            expectedText: "\nмолочка\n\nкрупа\nхлеб"
+        )
+        XCTAssertEqual(decision, expected)
+    }
+
+    func test_multiline_paste_of_only_newlines_into_empty_task_still_splits() {
+        let rows = [row("m", "молочка"), row("e", "", depth: 1, parent: "m")]
+        // "\nмолочка\n\n": pasting two newlines into the empty subtask.
+        let decision = translator.translate(rows: rows, edit: edit(9, 0, "\n\n"), caret: 9)
+        let expected: Decision = .dispatch(
+            [
+                .create(column: .backlog, after: "e", parent: "m", title: ""),
+                .create(column: .backlog, after: "e", parent: "m", title: ""),
+            ],
+            caretAfter: 11,
+            expectedText: "\nмолочка\n\n\n"
+        )
+        XCTAssertEqual(decision, expected)
+    }
+
     // MARK: - Table: Backspace
 
     func test_backspace_at_start_of_second_task_joins_and_deletes() {

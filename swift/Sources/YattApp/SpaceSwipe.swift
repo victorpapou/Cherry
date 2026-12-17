@@ -369,6 +369,16 @@ final class SwipeFace: NSView {
             for view in [dark, light] {
                 view.image = NSImage(systemSymbolName: target.icon, accessibilityDescription: nil)?
                     .withSymbolConfiguration(look)
+                // The box is centred by hand (owner 2026-12-17): .scaleNone
+                // on a live layer lays the glyph off the middle, measured.
+                // The mass shift then puts the ink itself on the centre.
+                let box = view.image?.size ?? .zero
+                let shift = SpaceIcons.opticalOffset(target.icon, size: 15, weight: .semibold)
+                view.frame = NSRect(
+                    x: (bounds.width - box.width) / 2 + shift.width,
+                    y: (bounds.height - box.height) / 2 - shift.height,
+                    width: box.width, height: box.height
+                )
             }
             dark.contentTintColor = .labelColor
             light.contentTintColor = .white

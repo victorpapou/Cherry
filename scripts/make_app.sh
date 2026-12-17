@@ -1,10 +1,18 @@
 #!/bin/sh
 # Packs the release-built Yatt executable into a real .app bundle.
 #
-#   scripts/make_app.sh             # build dist/Yatt.app (0.2.1 by default)
-#   scripts/make_app.sh --install   # and put it in /Applications, relaunched
+#   scripts/make_app.sh                       # dev build (the daily one)
+#   scripts/make_app.sh --install             # and put it in /Applications
+#   scripts/make_app.sh --production 0.2.7    # release app + dmg
 #
-# Versioning (used by `scripts/release.sh`):
+# Two modes (owner 2026-12-17). Dev (the default, also `--dev`): the version
+# comes from the last git tag and the bundle is stamped `YATTDevBuild` — the
+# app shows its DEV mark instead of the update arrow. Production
+# (`--production`, needs an explicit version): no dev mark, and the dmg is
+# built after the app. Zip, appcast and the GitHub release stay in
+# `scripts/release.sh` / `scripts/ship.sh`, which call this with --production.
+#
+# Versioning:
 #   YATT_VERSION=0.2.2 YATT_BUILD=20202 scripts/make_app.sh
 # `YATT_BUILD` defaults to the semver as a monotonic integer: 0.2.2 -> 20202.
 # Sparkle compares CFBundleVersion as a version, so every release must raise it.
@@ -17,7 +25,37 @@ cd "$(dirname "$0")/.."
 
 APP_NAME="Yatt"
 BUNDLE_ID="com.viktor.yatt"
-VERSION="${YATT_VERSION:-0.2.1}"
+# Two modes: dev (the default) and production. `--production` needs an
+# explicit version — a release must never silently take the last git tag's
+# version, which is what a dev build does.
+MODE="dev"
+VERSION_ARG=""
+INSTALL=0
+for arg in "$@"; do
+  case "$arg" in
+    --production) MODE="production" ;;
+    --dev) MODE="dev" ;;
+    --install) INSTALL=1 ;;
+    *) VERSION_ARG="$arg" ;;
+  esac
+done
+
+if [ "$MODE" = "production" ]; then
+  VERSION="${YATT_VERSION:-${VERSION_ARG:-}}"
+  if [ -z "$VERSION" ]; then
+    echo "error: --production needs a version: scripts/make_app.sh --production 0.2.7" >&2
+    exit 1
+  fi
+  DEV_PLIST="<key>YATTDevBuild</key>
+	<false/>"
+else
+  VERSION="${VERSION_ARG:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}"
+  DEV_PLIST="<key>YATTDevBuild</key>
+	<true/>"
+fi
+VERSION="${VERSION:-0.2.1}"
+# The dev mark rides with the mode (owner 2026-12-17): the app swaps the
+# update arrow for a small «DEV» only over a dev build.
 BUILD="${YATT_BUILD:-$(echo "$VERSION" | awk -F. '{ printf "%d", ($1 + 0) * 10000 + ($2 + 0) * 100 + ($3 + 0) }')}"
 APP="dist/${APP_NAME}.app"
 
@@ -80,6 +118,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<string>${SPARKLE_FEED_URL}</string>
 	<key>SUPublicEDKey</key>
 	<string>${SPARKLE_PUBLIC_KEY}</string>
+	${DEV_PLIST}
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUScheduledCheckInterval</key>
@@ -121,11 +160,17 @@ echo "==> sizes"
 du -sh "$APP" | awk '{print "app:  " $1}'
 ls -lh "$APP/Contents/MacOS/${APP_NAME}" | awk '{print "bin:  " $5}'
 
-if [ "$1" = "--install" ]; then
+if [ "$INSTALL" = "1" ]; then
   echo "==> installing /Applications/${APP_NAME}.app"
   pkill -x "$APP_NAME" || true
   sleep 1
   rm -rf "/Applications/${APP_NAME}.app"
   ditto "$APP" "/Applications/${APP_NAME}.app"
   open "/Applications/${APP_NAME}.app"
+fi
+
+# Production ships a first-install dmg next to the app (owner 2026-12-17);
+# the zip, appcast and the GitHub release are release.sh's work.
+if [ "$MODE" = "production" ]; then
+  ./scripts/make_dmg.sh "$VERSION"
 fi

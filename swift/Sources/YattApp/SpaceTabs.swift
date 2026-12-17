@@ -52,6 +52,8 @@ final class SpaceTabs: NSView {
     /// breaks Liquid Glass — the backdrop stops rendering properly).
     var glassLayer: CALayer? { plate.layer }
     private var tabs: [(id: String, button: TabButton, face: TabFace)] = []
+    /// Each space's own colour, by id: the drop ring takes it from here.
+    private var colors: [String: UInt8] = [:]
     private var dropdown: GlassMenu?
     private var current = ""
     private var hovered: Int?
@@ -112,6 +114,10 @@ final class SpaceTabs: NSView {
     /// The row's own width, the «+» counted in: there is one «+», and it
     /// belongs to the row (owner 2026-12-15).
     var fullWidth: CGFloat { tabs.reduce(0) { $0 + $1.face.width + Self.gap } + Self.height }
+
+    /// The scroller rides any strip that gives it these (owner 2026-12-17).
+    var rowHeight: CGFloat { Self.height }
+    var tailButtonWidth: CGFloat { Self.height }
 
     /// Where the «+» would stand at the row's end.
     var addNaturalX: CGFloat { tabs.reduce(0) { $0 + $1.face.width + Self.gap } }
@@ -243,6 +249,7 @@ final class SpaceTabs: NSView {
             tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
+            colors[space.id] = space.color
             tab.face.plateIcon(SpaceIcons.of(space.id))
             tab.button.isCurrent = space.id == current
         }
@@ -275,6 +282,7 @@ final class SpaceTabs: NSView {
 
     private func rebuild(_ spaces: [SpaceInfo]) {
         dropdown?.close()
+        colors = [:]
         tabs.forEach { $0.button.removeFromSuperview() }
         hovered = nil
         tabs = spaces.enumerated().map { index, space in
@@ -322,17 +330,20 @@ final class SpaceTabs: NSView {
         return (tab.id, convert(tab.button.frame, to: nil))
     }
 
-    /// Marks the tab a dragged task would be dropped on.
+    /// Marks the tab a dragged task would be dropped on: a ring in the
+    /// hovered space's own colour (owner 2026-12-17).
     func highlight(_ id: String?) {
         for tab in tabs {
-            tab.button.wantsLayer = true
-            tab.button.layer?.cornerRadius = Self.height / 2
-            tab.button.layer?.cornerCurve = .continuous
-            tab.button.layer?.borderWidth = tab.id == id ? 2 : 0
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                tab.button.layer?.borderColor = Palette.accent.cgColor
-            }
+            tab.button.ring.color = ringColor(for: tab.id)
+            tab.button.ring.show(tab.id == id)
         }
+    }
+
+    /// While «Акцент в цвет спейса» is on, the ring takes the hovered
+    /// space's own colour; off, the ring like everything else takes the
+    /// settings accent (owner 2026-12-17).
+    func ringColor(for id: String) -> NSColor {
+        SpaceAccent.isOn ? SpacePalette.tint(colors[id] ?? 0) : Palette.accent
     }
 
     override func layout() {
@@ -604,7 +615,14 @@ final class SpaceTabs: NSView {
                 continue
             }
             let mask = layer.mask as? CAGradientLayer ?? CAGradientLayer()
-            let wide = max(strip.bounds.width, 1)
+            // Over the whole row, not just the visible width: the strip
+            // scrolls, and a mask pinned to the first screenful shows its
+            // edge on a tab carried to the right (owner 2026-12-17).
+            let wide = max(
+                strip.bounds.width,
+                tabs.reduce(0) { $0 + $1.face.width + Self.gap },
+                1
+            )
             let at = tab.button.frame.minX
             mask.frame = CGRect(x: -at, y: -8, width: wide, height: tab.button.frame.height + 16)
             mask.startPoint = CGPoint(x: 0, y: 0.5)
@@ -826,6 +844,8 @@ final class SpaceTabs: NSView {
 
     @objc private func add() { onAdd?() }
 }
+
+extension SpaceTabs: TabStrip {}
 
 /// Owns the header band's tracking area.
 private final class BandWatch: NSResponder {
@@ -1304,11 +1324,17 @@ private struct BadgeSignView: View {
     @ObservedObject var sign: BadgeSign
 
     var body: some View {
+        // The glyph sits in its own box, centred by hand (`SpaceIcons.box`),
+        // and walks by the ink's mass onto the plate's middle.
+        let box = SpaceIcons.box(of: sign.symbol, size: 8.5, weight: .semibold)
+        let shift = SpaceIcons.opticalOffset(sign.symbol, size: 8.5, weight: .semibold)
         Image(systemName: sign.symbol)
             .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
             .font(.system(size: 8.5, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: box.width, height: box.height)
+            .offset(shift)
+            .frame(maxWidth: .infinity, maxHeight: .infinity) // dead centre of the plate
             // The sign fades over (owner 2026-12-15): no swap queue, the
             // last change wins at once, however fast the mouse travels.
             // Flattened first: fading under the plate's blend made it
@@ -1647,6 +1673,42 @@ final class HoverFill: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// CUSTOM-VIEW: подсветка места вставки при перетаскивании — нативного
+/// контрола для ринга-обводки нет (исключение §6.1, как линии дерева).
+/// The drop-target ring, in the hovered space's own colour; fades both ways
+/// as quick as every hover (owner 2026-12-17).
+final class DropRing: NSView {
+    private(set) var on = false
+    var color = Palette.accent {
+        didSet { guard color != oldValue else { return }; needsDisplay = true }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        alphaValue = 0
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ show: Bool) {
+        guard show != on else { return }
+        on = show
+        Glide.alpha(self, to: show ? 1 : 0, law: Motion.faster.eased)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let width: CGFloat = 2
+        let rect = bounds.insetBy(dx: width / 2, dy: width / 2)
+        let path = NSBezierPath.smooth(rect, radius: rect.height / 2)
+        path.lineWidth = width
+        color.setStroke()
+        path.stroke()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// The dropdown's rows: an icon, a title, a fill under the mouse.
 final class TabMenu: NSView {
     struct Row {
@@ -1804,6 +1866,70 @@ enum SpaceIcons {
         icons[id] = name
         UserDefaults.standard.set(icons, forKey: key)
     }
+
+    /// The glyph's own box: the size NSImage reports for the symbol at
+    /// this point size and weight.
+    static func box(of name: String, size: CGFloat, weight: NSFont.Weight = .regular) -> CGSize {
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil),
+              let image = base.withSymbolConfiguration(.init(pointSize: size, weight: weight))
+        else { return CGSize(width: size, height: size) }
+        return image.size
+    }
+
+    /// The shift that puts the glyph's ink mass on the container's centre
+    /// (owner 2026-12-17: every icon centred, by one rule, no hand moves).
+    /// Renders the glyph once, weighs the ink by alpha and returns how far
+    /// the box's centre sits from the ink's centroid: x right+, y down+
+    /// (SwiftUI). Cached: the set of icons is fixed.
+    static func opticalOffset(_ name: String, size: CGFloat, weight: NSFont.Weight = .regular) -> CGSize {
+        let id = "\(name)|\(size)|\(weight.rawValue)"
+        if let hit = opticalOffsets[id] { return hit }
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil),
+              let image = base.withSymbolConfiguration(.init(pointSize: size, weight: weight))
+        else { return .zero }
+        // Eight times over: the shift lands on an eighth of a point. The
+        // bitmap context is 1 pt = 1 px, so the glyph is drawn scaled by
+        // the same factor the canvas is, and the sums divide back down.
+        let scale: CGFloat = 8
+        let box = image.size
+        let wide = Int((box.width * scale).rounded(.up))
+        let high = Int((box.height * scale).rounded(.up))
+        guard wide > 0, high > 0,
+              let rep = NSBitmapImageRep(
+                  bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high,
+                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+              ),
+              let bytes = rep.bitmapData,
+              let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return .zero }
+        context.imageInterpolation = NSImageInterpolation.high
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(x: 0, y: 0, width: box.width * scale, height: box.height * scale))
+        NSGraphicsContext.restoreGraphicsState()
+        // The rep's rows read from the top; the ink is weighed by alpha,
+        // so a chimney counts as much as the eye gives it.
+        var massX: CGFloat = 0, massY: CGFloat = 0, mass: CGFloat = 0
+        let stride = rep.bytesPerRow
+        for y in 0..<high {
+            let row = bytes + y * stride
+            for x in 0..<wide {
+                let a = CGFloat(row[x * 4 + 3])
+                guard a > 0 else { continue }
+                massX += CGFloat(x) * a; massY += CGFloat(y) * a; mass += a
+            }
+        }
+        guard mass > 0 else { return .zero }
+        let inkX = massX / mass / scale
+        let inkTopY = massY / mass / scale
+        let shift = CGSize(width: box.width / 2 - inkX, height: box.height / 2 - inkTopY)
+        opticalOffsets[id] = shift
+        return shift
+    }
+
+    /// Main thread only: every caller renders and reads in a view body.
+    private nonisolated(unsafe) static var opticalOffsets: [String: CGSize] = [:]
 }
 
 /// Whether a space's plate colour is the accent of everything opened from it;
@@ -1819,7 +1945,7 @@ enum SpaceAccent {
     /// Paints the open space's accent; redraws only when it changes.
     static func apply(_ spaces: [SpaceInfo], current: String) {
         let color = spaces.first { $0.id == current && isOn }
-            .map { SpacePalette.color($0.color) ?? .systemGray }
+            .map { SpacePalette.tint($0.color) }
         guard color != Palette.spaceAccent else { return }
         Palette.spaceAccent = color
         // One atomic pass: every layer lands within the same frame, nothing
@@ -1844,6 +1970,11 @@ enum SpacePalette {
     static var count: Int { colors.count + 1 }
     static func color(_ number: UInt8) -> NSColor? {
         number == 0 || Int(number) > colors.count ? nil : colors[Int(number) - 1]
+    }
+    /// The space's own colour — the one mapping every space tint follows;
+    /// a space without a colour is grey.
+    static func tint(_ number: UInt8) -> NSColor {
+        color(number) ?? .systemGray
     }
     static let names = ["Серый", "Синий", "Зелёный", "Оранжевый", "Красный", "Фиолетовый"]
 }
@@ -2003,14 +2134,19 @@ private final class TabMenuRow: NSView {
 
 /// Never drags the window; a right click opens its menu (the toolbar would
 /// otherwise take it).
-private final class TabButton: NSButton {
+final class TabButton: NSButton {
     var onRightClick: (() -> Void)?
     var onPress: ((NSEvent) -> Void)?
     var onDrag: ((NSEvent) -> Void)?
     /// True when the press was a drag, not a click.
     var onRelease: (() -> Bool)?
 
-    override func mouseDown(with event: NSEvent) { onPress?(event) }
+    override func mouseDown(with event: NSEvent) {
+        // A strip that carries its tabs takes the press whole; a plain row
+        // (the settings', owner 2026-12-17) lets the button click natively.
+        guard let onPress else { return super.mouseDown(with: event) }
+        onPress(event)
+    }
     override func mouseDragged(with event: NSEvent) { onDrag?(event) }
     override func mouseUp(with event: NSEvent) {
         if onRelease?() == true { return }
@@ -2021,7 +2157,9 @@ private final class TabButton: NSButton {
     var showsFill = false {
         didSet { fill.show(showsFill) }
     }
-    private let fill = HoverFill(alpha: 0.07)
+    let fill = HoverFill(alpha: 0.07)
+    /// The ring a dragged task paints around its drop target.
+    let ring = DropRing()
 
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -2029,6 +2167,8 @@ private final class TabButton: NSButton {
         super.layout()
         if fill.superview == nil { addSubview(fill, positioned: .below, relativeTo: nil) }
         fill.frame = bounds
+        if ring.superview == nil { addSubview(ring, positioned: .above, relativeTo: nil) }
+        ring.frame = bounds
     }
 
     override func rightMouseDown(with event: NSEvent) { onRightClick?() }
@@ -2079,39 +2219,46 @@ private final class MeltView: NSView {
 }
 
 /// Holds the tabs; clicks on nothing fall through to the glass.
-private final class StripView: NSView {
+final class StripView: NSView {
     override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        // The open tab's button and its dots lie over the glass and took its
-        // press, so the glass never answered: let it through (the plate
-        // opens the menu for a press on the dots).
-        if (hit as? TabButton)?.isCurrent == true { return nil }
+        // The open tab's every view lies over the glass and took its press,
+        // so the glass never answered: whatever the point lands on — the
+        // face, the icon's hosting view, the name — let it through (the
+        // plate opens the menu for a press on the dots).
         var view = hit
-        if hit is DotsButton {
-            while let next = view, !(next is TabButton) { view = next.superview }
-            if (view as? TabButton)?.isCurrent == true { return nil }
-        }
-        return hit === self ? nil : hit
+        while let next = view, !(next is TabButton) { view = next.superview }
+        guard let button = view as? TabButton else { return hit === self ? nil : hit }
+        if button.isCurrent { return nil }
+        // On another tab the button answers whole: its own views (the icon's
+        // hosting view, the name) would eat the click, and the pick would
+        // never land.
+        return hit is DotsButton ? hit : button
     }
 }
 
 /// The same interactive glass the header buttons are made of. It draws the
 /// open tab's face, placed against its own movement, so the name stands
 /// still as it slides.
-private final class TabPlate: NSView {
+final class TabPlate: NSView {
     private let surface: NSView
     private let content = PlateContent()
     /// The open tab's own face, living inside the glass only while the glass
     /// rides over the strip; at rest it stands in its button, in true ink.
-    private(set) var hosted: TabFace?
+    /// Any view the strip calls its face — the spaces' and the settings'
+    /// alike (owner 2026-12-17).
+    private(set) var hosted: NSView?
     private var hostedAt = 0
     private var spots: [NSRect] = []
     var onRightClick: (() -> Void)?
     var onPress: ((NSEvent) -> Void)?
     var onDrag: ((NSEvent) -> Void)?
     var onRelease: ((NSEvent) -> Void)?
+    /// The pill's own corner radius; `nil` is the capsule (half the height).
+    /// The settings' square tabs ride a round-cornered pill (owner 2026-12-17).
+    var pillRadius: CGFloat?
 
     override func mouseDown(with event: NSEvent) { onPress?(event) }
     override func mouseDragged(with event: NSEvent) { onDrag?(event) }
@@ -2163,7 +2310,7 @@ private final class TabPlate: NSView {
     /// Takes the face in — `nil` empties the glass. The face's previous
     /// owner is returned to its button by the caller, in the same instant,
     /// so nothing is seen to move.
-    func host(_ face: TabFace?, at index: Int) {
+    func host(_ face: NSView?, at index: Int) {
         hosted = face
         hostedAt = index
         if let face { content.addSubview(face) }
@@ -2223,14 +2370,14 @@ private final class TabPlate: NSView {
         surface.frame = bounds
         content.frame = bounds
         if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {
-            glass.cornerRadius = bounds.height / 2
+            glass.cornerRadius = pillRadius ?? bounds.height / 2
         } else {
-            surface.layer?.cornerRadius = bounds.height / 2
+            surface.layer?.cornerRadius = pillRadius ?? bounds.height / 2
             surface.layer?.cornerCurve = .continuous
             // The glass clips its content itself; this elder path needs
             // telling, or the face would float past the pill's edge.
             content.wantsLayer = true
-            content.layer?.cornerRadius = bounds.height / 2
+            content.layer?.cornerRadius = pillRadius ?? bounds.height / 2
             content.layer?.cornerCurve = .continuous
             content.layer?.masksToBounds = true
         }
@@ -2246,11 +2393,38 @@ private final class PlateContent: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// What a strip of tabs gives its scroller: the row's geometry and the
+/// melting halves. The spaces and the settings pages ride one scroller
+/// (owner 2026-12-17).
+@MainActor
+protocol TabStrip: NSView {
+    /// The strip's layer: the melt mask sits on it.
+    var stripLayer: CALayer? { get }
+    /// The glass's ground back over the melt; a `nil` mask hides it.
+    func meltGlass(_ mask: CAGradientLayer?)
+    /// Where the open tab stands, in the row's own coordinates.
+    var openFrame: NSRect { get }
+    /// Where the row's tail ends — the «+»'s place in the spaces.
+    var addNaturalX: CGFloat { get }
+    /// The sticky tail button's width; zero when the row has no tail.
+    var tailButtonWidth: CGFloat { get }
+    /// The melted edge the tail sticks at, in the row's coordinates.
+    func stickAdd(at limit: CGFloat?)
+    /// The open tab moved (animated) or the row was laid out anew.
+    var onPlaced: ((NSRect?) -> Void)? { get set }
+    /// The row's own height, without the scroller's spill.
+    var rowHeight: CGFloat { get }
+}
+
 /// The row of tabs, scrolling when it outgrows its room: it melts away under
 /// the search and help buttons, and its one «+» sticks at the melted edge
 /// while the row slides under it.
 final class TabScroller: NSScrollView {
-    let tabs: SpaceTabs
+    let tabs: any TabStrip
+    /// When pinned, the scroller keeps its own width (the board's titlebar);
+    /// unpinned, the owner lays the frame by hand and tells the room (owner
+    /// 2026-12-17: the settings' strip).
+    private let pinned: Bool
     private let fade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
     private var sideways: Bool?
@@ -2279,8 +2453,9 @@ final class TabScroller: NSScrollView {
         didSet { if headroom != oldValue { fit() } }
     }
 
-    init(_ tabs: SpaceTabs) {
+    init(_ tabs: any TabStrip, pinned: Bool = true) {
         self.tabs = tabs
+        self.pinned = pinned
         super.init(frame: .zero)
         drawsBackground = false
         hasHorizontalScroller = false
@@ -2298,11 +2473,13 @@ final class TabScroller: NSScrollView {
         contentView.drawsBackground = false
         documentView = tabs
         tabs.translatesAutoresizingMaskIntoConstraints = true
-        translatesAutoresizingMaskIntoConstraints = false
+        translatesAutoresizingMaskIntoConstraints = !pinned
         wantsLayer = true
         heightAnchor.constraint(equalToConstant: tabs.intrinsicContentSize.height + 2 * Self.spill).isActive = true
-        wide = widthAnchor.constraint(equalToConstant: 200)
-        wide?.isActive = true
+        if pinned {
+            wide = widthAnchor.constraint(equalToConstant: 200)
+            wide?.isActive = true
+        }
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: contentView
@@ -2344,7 +2521,7 @@ final class TabScroller: NSScrollView {
     /// moment its place comes back inside — pulled past an end, it rides
     /// back with the row (owner 2026-12-16).
     private func stick() {
-        let raw = contentView.bounds.minX + bounds.width - Self.spill - SpaceTabs.height
+        let raw = contentView.bounds.minX + bounds.width - Self.spill - tabs.tailButtonWidth
         tabs.stickAdd(at: min(tabs.addNaturalX, raw))
     }
 
@@ -2386,9 +2563,9 @@ final class TabScroller: NSScrollView {
     /// above the strip, past the mask: it sticks at the right edge while
     /// the row slides under it and melts before it. The mask's frame
     /// outlies the strip so nothing is cut hard at its top and bottom.
-    /// Pulled past an end of an overflowing row, the strip unravels from
-    /// that end: the melted depth grows with the pull, so the mask comes
-    /// and goes with the hand, without a jump.
+    /// Pulled past an end of an overflowing row, the row stays whole: it
+    /// pulls away from the edge with air, and no mask eats into it
+    /// (owner 2026-12-17 — the unravel read as a bug).
     private func melt() {
         let docW = tabs.frame.width
         let over = docW - (bounds.width - 2 * Self.spill)
@@ -2411,7 +2588,7 @@ final class TabScroller: NSScrollView {
         func fill(_ fade: CAGradientLayer, _ stops: Stops) {
             // The mask's frame outlies the strip so nothing is cut hard at
             // its top and bottom.
-            let pad = SpaceTabs.height
+            let pad = tabs.rowHeight
             let lo = min(CGFloat(0), stops.first?.x ?? 0) - pad
             let hi = max(docW, stops.last?.x ?? docW) + pad
             fade.startPoint = CGPoint(x: 0, y: 0.5)
@@ -2421,9 +2598,7 @@ final class TabScroller: NSScrollView {
             fade.frame = CGRect(x: lo, y: -pad, width: hi - lo, height: tabs.bounds.height + 2 * pad)
         }
         // The left edge: the head has left the road, and the melt deepens
-        // while the head is still close to it. Pulled past the start of an
-        // overflowing row, the head unravels from its own end (owner
-        // 2026-12-16).
+        // while the head is still close to it (owner 2026-12-16).
         var left = Stops(); var lastL: CGFloat = 0
         if over > 0.5, bLeft <= 0.5 {
             // The head's zero rides the road's edge itself — no offset on
@@ -2435,10 +2610,9 @@ final class TabScroller: NSScrollView {
             rise(&left, 0, clear, &lastL)
             rise(&left, minX, clear, &lastL)
             rise(&left, minX + depth, black, &lastL)
-        } else if bLeft > 0.5, over > 0.5 {
-            rise(&left, 0, clear, &lastL)
-            rise(&left, min(bLeft, Self.fadeLength), black, &lastL)
         } else {
+            // Over the limit the row stays whole (owner 2026-12-17): the
+            // banded end pulls away with air, no mask eats into it.
             rise(&left, 0, black, &lastL)
         }
         // The right edge: the melt lies left of the stuck «+», its zero a
@@ -2460,11 +2634,9 @@ final class TabScroller: NSScrollView {
             rise(&rightStops, zero - depth, black, &lastRS)
             rise(&rightStops, zero, clear, &lastRS)
             rise(&rightStops, docW, clear, &lastRS)
-        } else if bRight > 0.5, over > 0.5 {
-            let depth = min(bRight, Self.fadeLength)
-            rise(&rightStops, docW - depth, black, &lastRS)
-            rise(&rightStops, docW, clear, &lastRS)
         } else {
+            // Over the limit the row stays whole (owner 2026-12-17): the
+            // banded end pulls away with air, no mask eats into it.
             rise(&rightStops, docW, black, &lastRS)
         }
         CATransaction.begin()

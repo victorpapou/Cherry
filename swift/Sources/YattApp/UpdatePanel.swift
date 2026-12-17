@@ -19,10 +19,25 @@ enum AppVersion {
         short != "dev"
     }
 
-    /// «0.2.2 (202)».
+    /// A dev build (owner 2026-12-17): a bare executable, or a bundle made by
+    /// `make_app.sh` without an explicit `YATT_VERSION` — it carries the last
+    /// released version and shows the dev mark instead of the update arrow,
+    /// so a local build never poses as a shipped one.
+    static var isDevBuild: Bool {
+        !isBundled || Bundle.main.object(forInfoDictionaryKey: "YATTDevBuild") as? Bool == true
+    }
+
+    /// «0.2.6» — the plain version for the settings row; a bare executable
+    /// has no version and says «DEV» (owner 2026-12-17).
     static var display: String {
-        guard isBundled else { return "dev" }
-        return build.isEmpty ? short : "\(short) (\(build))"
+        isBundled ? short : "DEV"
+    }
+
+    /// The chip that follows the version in the settings row (owner
+    /// 2026-12-17, variant б): «DEV» over a dev build, nil otherwise — the
+    /// build number stays in the bundle for Sparkle, out of the UI.
+    static var devBadge: String? {
+        isBundled && isDevBuild ? "DEV" : nil
     }
 }
 
@@ -109,6 +124,26 @@ final class UpdatePanelModel: ObservableObject {
         case .failed(let message):
             message
         }
+    }
+}
+
+/// The settings' version row (owner 2026-12-17, variant б): the version, then
+/// a small «DEV» chip over a dev build — fill only, no border (owner
+/// 2026-12-17).
+struct VersionBadge: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(AppVersion.display)
+            if let badge = AppVersion.devBadge {
+                Text(badge)
+                    .font(.caption)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.045)))
+            }
+        }
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
     }
 }
 

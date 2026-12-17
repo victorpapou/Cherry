@@ -365,7 +365,7 @@ final class SettingsModel: ObservableObject {
 }
 
 
-private struct PageIcon: View {
+struct PageIcon: View {
     let page: SettingsModel.Page
     /// Goes up each time the page is picked; the picture inside answers.
     let picked: Int
@@ -393,7 +393,7 @@ private struct PageIcon: View {
 
 /// Radian's rows and cards (owner 2026-12-13: one to one), under square
 /// tabs, an icon over its name.
-private enum Radian {
+enum Radian {
     static let row: CGFloat = 42
     /// Between islands, as in Radian (21 pt off the owner's picture).
     static let gap: CGFloat = 21
@@ -415,6 +415,10 @@ private enum Radian {
         NSColor.white.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.06 : 0.8)
     })
     static let tab = NSSize(width: 80, height: 52)
+    /// The square tabs' corner, the hover fill's and the pill's alike.
+    static let tabRadius: CGFloat = 12
+    /// The page's plate inside a tab.
+    static let iconSide: CGFloat = 20
 }
 
 /// What a work phase shuts off. During work things can be added, not taken
@@ -552,17 +556,18 @@ extension View {
 /// The button in a row, as Radian's «Check Now».
 private struct Plate: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        // Concentric with the island: 7 above, below and beside.
-        let shape = RoundedRectangle(cornerRadius: Radian.radius - 7, style: .continuous)
+        // 24 pt tall, 9 above, below and beside the row (owner): its text
+        // 10 in from the button's ends, the button 9 off the island's edge.
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         return configuration.label
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.primary)
-            .padding(.horizontal, 14)
-            .frame(height: Radian.row - 14)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
             .background(Color.primary.opacity(configuration.isPressed ? 0.13 : 0.07), in: shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(0.07)))
             .contentShape(shape)
-            .padding(.trailing, 7 - Radian.inset)
+            .padding(.trailing, 9 - Radian.inset)
     }
 }
 
@@ -646,8 +651,6 @@ private struct Row<Control: View>: View {
 
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
-    @State private var hovered: SettingsModel.Page?
-    @State private var picks: [SettingsModel.Page: Int] = [:]
 
     /// Over the tabs, down to the page, and the soft foot.
     private static let above: CGFloat = 46
@@ -658,54 +661,47 @@ private struct SettingsView: View {
     private static let side: CGFloat = 24
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Radian.gap) {
-                switch model.page {
-                case .general: general
-                case .pomodoro: pomodoro
-                case .look: look
+        ZStack(alignment: .top) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Radian.gap) {
+                    switch model.page {
+                    case .general: general
+                    case .pomodoro: pomodoro
+                    case .look: look
+                    }
+                }
+                // Islands grow and give way, never jump.
+                .animation(.smooth(duration: Motion.Time.normal), value: agents)
+                .animation(.smooth(duration: Motion.Time.normal), value: model.spaceAccent)
+                .padding(.horizontal, Self.side)
+                .padding(.top, Self.header)
+                .padding(.bottom, Self.tail)
+            }
+            .scrollIndicators(.never)
+            // Each page starts at its top.
+            .id(model.page)
+            // The soft edges of the note: the page melts under the tabs and at
+            // the foot.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: Self.header - 24)
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.foot)
                 }
             }
-            // Islands grow and give way, never jump.
-            .animation(.smooth(duration: Motion.Time.normal), value: agents)
-            .animation(.smooth(duration: Motion.Time.normal), value: model.spaceAccent)
-            .padding(.horizontal, Self.side)
-            .padding(.top, Self.header)
-            .padding(.bottom, Self.tail)
-        }
-        .scrollIndicators(.never)
-        // Each page starts at its top.
-        .id(model.page)
-        // The soft edges of the note: the page melts under the tabs and at
-        // the foot.
-        .mask {
-            VStack(spacing: 0) {
-                Color.clear.frame(height: Self.header - 24)
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                    .frame(height: Self.foot)
-            }
-        }
-        .overlay(alignment: .top) {
-            HStack(spacing: 4) {
-                ForEach(SettingsModel.Page.allCases, id: \.self, content: tab)
-            }
-            // As the space tabs: one glass plate rides to the tab in use.
-            .background(alignment: .leading) {
-                let at = CGFloat(SettingsModel.Page.allCases.firstIndex(of: model.page) ?? 0)
-                Color.clear
-                    .frame(width: Radian.tab.width, height: Radian.tab.height)
-                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .offset(x: at * (Radian.tab.width + 4))
-                    .animation(
-                        .interpolatingSpring(
-                            stiffness: Motion.fast.stiffness, damping: Motion.fast.eased.damping
-                        ),
-                        value: model.page
-                    )
-            }
-            .padding(.top, Self.above)
+            // The row of pages on the space tabs' machinery (owner
+            // 2026-12-17): a sibling of the pages, not a tail of the
+            // `.id`-ed chain — the `.id` made SwiftUI rebuild the row on
+            // every page change, and the pill's spring died with it. As a
+            // sibling it lives across the pages: the glass rides by its own
+            // AppKit spring, however SwiftUI rebuilds the pages under it.
+            PageTabs(page: $model.page)
+                .frame(maxWidth: .infinity)
+                .frame(height: Radian.tab.height + 2 * TabScroller.spill)
+                .padding(.top, Self.above - TabScroller.spill)
+                .padding(.horizontal, Self.side)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // One accent for the whole project (owner 2026-12-16): the value
@@ -714,36 +710,6 @@ private struct SettingsView: View {
         // switch on every page reads it.
         .tint(Color(nsColor: model.accentColor))
         .ignoresSafeArea()
-    }
-
-    private func tab(_ page: SettingsModel.Page) -> some View {
-        let chosen = model.page == page
-        return Button {
-            model.page = page
-            picks[page, default: 0] += 1
-        } label: {
-            VStack(spacing: 4) {
-                PageIcon(page: page, picked: picks[page] ?? 0)
-                Text(page.title)
-                    .font(.system(size: 13, weight: chosen ? .semibold : .medium))
-                    .foregroundStyle(chosen ? .primary : .secondary)
-            }
-            // More air over the icon than under the name.
-            .padding(.top, 3)
-            .frame(width: Radian.tab.width, height: Radian.tab.height)
-            // The one under the pointer is grey.
-            .background(
-                Color.primary.opacity(!chosen && hovered == page ? 0.07 : 0),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { inside in
-            withAnimation(.easeOut(duration: 0.12)) {
-                if inside { hovered = page } else if hovered == page { hovered = nil }
-            }
-        }
     }
 
     private func menu<T: Hashable>(
@@ -865,12 +831,10 @@ private struct SettingsView: View {
             Titled("Приложение") {
                 Card {
                     Row("Версия") {
-                        Text(AppVersion.display)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        VersionBadge()
                     }
                     Row("Обновления") {
-                        Button("Проверить обновления…") { model.onCheckUpdates() }
+                        Button("Проверить") { model.onCheckUpdates() }
                             .buttonStyle(Plate())
                     }
                     Row("Что нового") {
@@ -1093,7 +1057,7 @@ final class SettingsWindow {
 
     /// The release history over the settings window: a layer, not a panel —
     /// the pages blur under it (owner 2026-12-15).
-    private func showReleaseHistory() {
+    func showReleaseHistory() {
         guard releaseHistory?.isShown != true else { return }
         let controller = ReleaseHistoryController()
         releaseHistory = controller

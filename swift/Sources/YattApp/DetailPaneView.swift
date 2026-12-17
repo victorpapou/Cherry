@@ -337,6 +337,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         view.importsGraphics = false
         view.allowsUndo = false
         view.drawsBackground = false
+        view.clipsToBounds = false
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = true
@@ -399,6 +400,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
+        needsDisplay = true
         DispatchQueue.main.async { [weak self] in self?.redrawPictures() }
         return ok
     }
@@ -590,6 +592,10 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         textStorage.beginEditing()
         // A marker that is gone takes its spacing with it.
         textStorage.removeAttribute(.kern, range: NSRange(location: 0, length: textStorage.length))
+        textStorage.addAttribute(
+            .foregroundColor, value: Palette.textPrimary,
+            range: NSRange(location: 0, length: textStorage.length)
+        )
         while start < text.length {
             let line = text.lineRange(for: NSRange(location: start, length: 0))
             if !(textStorage.attribute(.attachment, at: start, effectiveRange: nil) is PictureAttachment),
@@ -645,6 +651,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             }
             start = NSMaxRange(line)
         }
+        PageLinks.style(textStorage)
         textStorage.endEditing()
     }
 
@@ -764,7 +771,39 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        hoveredLink = link(at: convert(event.locationInWindow, from: nil))?.range
         pointAtBox(event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hoveredLink = nil
+    }
+
+    private var hoveredLink: NSRange? {
+        didSet { if hoveredLink != oldValue { needsDisplay = true } }
+    }
+
+    private func link(at point: NSPoint) -> (range: NSRange, url: URL)? {
+        PageLinks.find(in: string).first { link in
+            PageLinks.plates(self, link.range).contains { $0.contains(point) }
+        }
+    }
+
+    /// A click without a pull opens the link; a pull selects text as usual.
+    private func openLink(with event: NSEvent) -> Bool {
+        guard event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .option, .control]),
+              let link = link(at: convert(event.locationInWindow, from: nil)), let window
+        else { return false }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp {
+                NSWorkspace.shared.open(link.url)
+                return true
+            }
+            if hypot(next.locationInWindow.x - event.locationInWindow.x,
+                     next.locationInWindow.y - event.locationInWindow.y) > 3 { return false }
+        }
+        return false
     }
 
     // Not to AppKit: it answers ⌥ with the crosshair.
@@ -784,7 +823,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? {
-        boxHit(at: convert(point, from: nil)) != nil ? .pointingHand : nil
+        let here = convert(point, from: nil)
+        return boxHit(at: here) != nil || link(at: here) != nil ? .pointingHand : nil
     }
 
     private func toggleBox(at point: NSPoint) -> Bool {
@@ -800,6 +840,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func resignFirstResponder() -> Bool {
         flush()
         let done = super.resignFirstResponder()
+        needsDisplay = true
         DispatchQueue.main.async { [weak self] in self?.redrawPictures() }
         return done
     }
@@ -808,6 +849,12 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        for link in PageLinks.find(in: string) {
+            PageLinks.fill(in: window, hovered: link.range == hoveredLink).setFill()
+            for plate in PageLinks.plates(self, link.range) {
+                NSBezierPath.smooth(plate, radius: 6).fill()
+            }
+        }
         SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
         if let query = store?.filterText?.trimmingCharacters(in: .whitespaces), !query.isEmpty {
             for hit in SoftSelection.matches(self, query) {
@@ -861,7 +908,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func mouseDown(with event: NSEvent) {
-        if toggleBox(at: convert(event.locationInWindow, from: nil)) { return }
+        if toggleBox(at: convert(event.locationInWindow, from: nil)) || openLink(with: event) { return }
         guard let window, let hit = picture(at: convert(event.locationInWindow, from: nil)) else {
             super.mouseDown(with: event)
             return
@@ -1007,8 +1054,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty else { return }
+        // No slash menu yet: the focused line tells what typing can do.
         NSAttributedString(
-            string: "Текст",
+            string: window?.firstResponder === self
+                ? "Пишите: «- » список, «[] » чекбокс"
+                : "Начните писать описание…",
             attributes: [
                 .font: NSFont.systemFont(ofSize: Typography.taskSize),
                 .foregroundColor: Palette.textPlaceholder,

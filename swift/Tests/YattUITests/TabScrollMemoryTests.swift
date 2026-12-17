@@ -3,6 +3,7 @@ import XCTest
 
 @testable import YattApp
 @testable import YattFFIBindings
+import YattUI
 
 @MainActor
 final class TabScrollMemoryTests: XCTestCase {
@@ -172,7 +173,7 @@ final class TabScrollMemoryTests: XCTestCase {
     /// inside the edge and rides back with the row; the row unravels from
     /// its own end while the head melts at the left edge (owner
     /// 2026-12-16).
-    func test_band_releasesThePlusToTheRowAndUnravelsThere() {
+    func test_band_releasesThePlusToTheRowAndKeepsItWhole() {
         build(count: 5, room: 220)
         guard let tabs, let scroller else { return XCTFail("no row") }
         flingToEnd()
@@ -189,9 +190,11 @@ final class TabScrollMemoryTests: XCTestCase {
                        "pulled past the end, the «+» rides back with the row's end")
         guard let mask = tabs.stripLayer?.mask else { return XCTFail("no melt on the strip") }
         XCTAssertEqual(mask.frame.maxX, tabs.frame.width + SpaceTabs.height, accuracy: 0.5,
-                       "the unravel keeps inside the row's own end (the mask outlies the strip)")
-        XCTAssertLessThan(opacityAt(mask, tabs.plusX + 15), 0.5,
-                          "pulled past the end, the strip melts away under the released «+»")
+                       "the mask keeps inside the row's own end (it outlies the strip)")
+        // Over the limit the row stays whole (owner 2026-12-17): no mask
+        // eats into the banded end, it pulls away with air.
+        XCTAssertGreaterThan(opacityAt(mask, tabs.plusX + 15), 0.5,
+                             "pulled past the end, the strip stays whole under the released «+»")
         // The glass stands beside the strip and keeps its own layer free.
         XCTAssertNil(tabs.glassLayer?.mask, "pulled past the end, the glass takes no mask")
 
@@ -207,6 +210,37 @@ final class TabScrollMemoryTests: XCTestCase {
         XCTAssertLessThan(opacityAt(restMask, tabs.pillX), 0.5,
                           "the strip at the cut edge keeps its melt geometry")
         XCTAssertNil(tabs.glassLayer?.mask, "the glass at rest still takes no mask")
+    }
+
+    // MARK: - The drop ring (owner 2026-12-17)
+
+    /// «Акцент в цвет спейса» on: the ring takes the hovered space's own
+    /// colour — grey for a space without one. Off: the ring, like everything,
+    /// takes the settings accent.
+    func test_the_drop_ring_follows_the_hovered_space() {
+        build(count: 3, room: 700)
+        guard let tabs else { return XCTFail("no row") }
+        defer { UserDefaults.standard.removeObject(forKey: SpaceAccent.key) }
+        // build() makes three grey spaces; give them colours.
+        let recolored = [
+            SpaceInfo(id: "s0", name: "Space 0", columns: [], tracked: nil, color: 0),
+            SpaceInfo(id: "s1", name: "Space 1", columns: [], tracked: nil, color: 4),
+            SpaceInfo(id: "s2", name: "Space 2", columns: [], tracked: nil, color: 1),
+        ]
+        tabs.show(recolored, current: "s0")
+
+        // The toggle off: the settings accent paints everything, ring too.
+        UserDefaults.standard.set(false, forKey: SpaceAccent.key)
+        tabs.highlight("s1")
+        for id in ["s0", "s1", "s2"] {
+            XCTAssertEqual(tabs.ringColor(for: id), Palette.accent)
+        }
+
+        // The toggle on: the hovered space's own colour.
+        UserDefaults.standard.set(true, forKey: SpaceAccent.key)
+        XCTAssertEqual(tabs.ringColor(for: "s1"), NSColor.systemRed)
+        XCTAssertEqual(tabs.ringColor(for: "s2"), NSColor.systemBlue)
+        XCTAssertEqual(tabs.ringColor(for: "s0"), NSColor.systemGray)
     }
 
     // MARK: - The harness

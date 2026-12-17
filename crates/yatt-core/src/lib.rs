@@ -3085,6 +3085,49 @@ mod tests {
         assert_eq!(rows[1].parent, None);
     }
 
+    /// Outdenting a middle child of a list lands it after the parent's whole
+    /// subtree (`outdent_section` reparents before the parent's next
+    /// sibling): the text order changes, and the Swift translator builds its
+    /// expected text and caret around this.
+    #[test]
+    fn outdenting_a_middle_child_lands_after_the_parent_subtree() {
+        let (mut board, _dir) = temp_board();
+        // `Create` without an anchor prepends: build the tree bottom-up.
+        for title in ["хлеб", "молочка"] {
+            board
+                .dispatch(Command::Create {
+                    column: ColumnId::Backlog,
+                    after: None,
+                    parent: None,
+                    title: title.into(),
+                })
+                .unwrap();
+        }
+        let rows = board.snapshot(ColumnId::Backlog);
+        let parent = rows[0].id.clone();
+        for title in ["молоко", "", "масло"] {
+            board
+                .dispatch(Command::Create {
+                    column: ColumnId::Backlog,
+                    after: None,
+                    parent: Some(parent.clone()),
+                    title: title.into(),
+                })
+                .unwrap();
+        }
+        let rows = board.snapshot(ColumnId::Backlog);
+        assert_eq!(
+            rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+            ["молочка", "масло", "", "молоко", "хлеб"]
+        );
+        let empty = rows.iter().find(|r| r.title.is_empty()).unwrap().id.clone();
+        board.dispatch(Command::Outdent { id: empty }).unwrap();
+        let rows = board.snapshot(ColumnId::Backlog);
+        let titles: Vec<_> = rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["молочка", "масло", "молоко", "", "хлеб"]);
+        assert_eq!(rows[3].depth, 0);
+    }
+
     #[test]
     fn undo_redo_per_command() {
         let (mut board, _dir) = temp_board();

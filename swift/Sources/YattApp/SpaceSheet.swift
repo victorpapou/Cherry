@@ -36,8 +36,11 @@ private struct SignPlate: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let box = SpaceIcons.box(of: icon, size: 27)
         let sign = SwapIcon(symbol: icon).font(.system(size: 27)).foregroundStyle(.white)
-            .frame(width: 60, height: 60)
+            .frame(width: box.width, height: box.height)
+            .offset(SpaceIcons.opticalOffset(icon, size: 27))
+            .frame(width: 60, height: 60) // square, centred
         if #available(macOS 26.0, *) {
             sign.glassEffect(.regular.tint(color).interactive(), in: shape)
         } else {
@@ -91,9 +94,12 @@ private struct SpaceForm: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 4), count: 6), spacing: 4) {
                 ForEach(SpaceIcons.all, id: \.self) { sign in
                     Button { icon = sign } label: {
+                        let box = SpaceIcons.box(of: sign, size: 15)
                         Image(systemName: sign)
                             .font(.system(size: 15))
-                            .frame(width: 36, height: 32)
+                            .frame(width: box.width, height: box.height)
+                            .offset(SpaceIcons.opticalOffset(sign, size: 15))
+                            .frame(width: 36, height: 36) // square, centred
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(Color.primary.opacity(sign == icon ? 0.12 : 0))

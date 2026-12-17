@@ -42,8 +42,7 @@ if ! gh auth status >/dev/null 2>&1; then
 fi
 
 echo "==> build ${VERSION} (CFBundleVersion ${BUILD})"
-YATT_VERSION="$VERSION" YATT_BUILD="$BUILD" ./scripts/make_app.sh
-./scripts/make_dmg.sh "$VERSION"
+YATT_VERSION="$VERSION" YATT_BUILD="$BUILD" ./scripts/make_app.sh --production
 
 # Sparkle updates download and replace the .app. A zip is the small, reliable
 # archive for that; the dmg stays the first-install download.
