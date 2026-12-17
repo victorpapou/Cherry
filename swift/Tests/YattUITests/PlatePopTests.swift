@@ -25,7 +25,6 @@ final class PlatePopTests: XCTestCase {
         let mid = layer.transform.m11
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         let end = layer.transform.m11
-        print("PLATE mid=\(mid) end=\(end)")
         XCTAssertGreaterThan(mid, 1.05, "the plate must be swollen mid-pop")
         XCTAssertEqual(end, 1.0, accuracy: 0.01, "the plate must settle back to 1")
         window.close()

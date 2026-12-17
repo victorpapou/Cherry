@@ -147,12 +147,10 @@ final class DurationsPopoverTests: XCTestCase {
         // Another window of the same app taking key (⌘`-style, no click).
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
         RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
-        print("PROBE-NATIVE after show: shown=\(popover.isShown) hostKey=\(host.isKeyWindow) appKey=\(NSApp.keyWindow === host)")
         let other = makeHost(titled: true)
         other.orderFrontRegardless()
         other.makeKeyAndOrderFront(nil)
         RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.5))
-        print("PROBE-NATIVE after other key: otherKey=\(other.isKeyWindow) shown=\(popover.isShown)")
         // Under the test runner a fresh window cannot always take the key
         // from the popover's own window (see the probe): only assert what
         // the host-close probe below proves; the key case stays a print.
@@ -161,8 +159,6 @@ final class DurationsPopoverTests: XCTestCase {
                 spinUntil { !popover.isShown },
                 "a transient popover closes when another window of the app takes key"
             )
-        } else {
-            print("PROBE-NATIVE skipped: the other window never took key under the test runner")
         }
 
         // The host window closing.
@@ -172,7 +168,6 @@ final class DurationsPopoverTests: XCTestCase {
         XCTAssertTrue(popover.isShown)
         host.close()
         RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
-        print("PROBE-NATIVE after host close: hostVisible=\(host.isVisible) shown=\(popover.isShown)")
         XCTAssertTrue(spinUntil { !popover.isShown }, "a transient popover closes when its host window closes")
     }
 
@@ -215,10 +210,8 @@ final class DurationsPopoverTests: XCTestCase {
         other.orderFrontRegardless()
         other.makeKeyAndOrderFront(nil)
         RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
-        print("PROBE-TAKEKEY otherKey=\(other.isKeyWindow) hostKey=\(host.isKeyWindow) became=\(keyEvents)")
 
         waitShut(menu, host)
-        print("PROBE-TAKEKEY after wait: isOpen=\(menu.isOpen) became=\(keyEvents)")
         XCTAssertFalse(menu.isOpen, "the popover closed when the host lost key")
     }
 

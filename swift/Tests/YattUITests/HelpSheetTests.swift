@@ -102,12 +102,6 @@ final class HelpSheetTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(listed, expected)
-        for entry in entries {
-            switch entry {
-            case .section(let name): print("LIST [\(name)]")
-            case .action(let name, let keys): print("LIST \(name) → \(keys)")
-            }
-        }
     }
 
     // MARK: - The reuse bug: no plates of other rows accumulate
