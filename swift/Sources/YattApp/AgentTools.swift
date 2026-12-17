@@ -9,8 +9,8 @@ struct AgentTools {
     /// Text still in the editors is saved before the agent reads or writes.
     var flush: () -> Void = {}
 
-    /// The tab of the space being worked in shows it.
-    private func touched(_ name: String, _ arguments: [String: Any]) {
+    /// The tab of the space being worked in shows it; a failed call wiggles.
+    private func touched(_ name: String, _ arguments: [String: Any], failed: Bool) {
         guard name != "list_spaces" else { return }
         let task = arguments["id"] as? String ?? arguments["parent"] as? String
         let column = arguments["column"] as? String
@@ -19,6 +19,7 @@ struct AgentTools {
             ?? column.flatMap { id in store.spaces.first { $0.columns.contains { $0.id.value == id } }?.id }
             ?? store.currentSpace
         NotificationCenter.default.post(name: SpaceTabs.agentAt, object: space)
+        if failed { NotificationCenter.default.post(name: SpaceTabs.agentFailedAt, object: space) }
     }
 
     private struct Found {
@@ -29,7 +30,9 @@ struct AgentTools {
 
     func call(_ name: String, _ arguments: [String: Any]) throws -> String {
         flush()
-        defer { touched(name, arguments) }
+        var failed = false
+        defer { touched(name, arguments, failed: failed) }
+        do {
         func text(_ key: String) throws -> String {
             guard let value = arguments[key] as? String,
                   !value.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -90,6 +93,13 @@ struct AgentTools {
             let to = try column(try text("column"))
             try store.dispatch([.move(ids: [found.row.id], to: to.id, after: nil)])
             return "ok"
+        case "delete_task":
+            // Exactly one task a call (owner 2026-12-17); the subtasks move
+            // up a level, as they do for a hand deletion. One dispatch = one
+            // undo step, ⌘Z brings the task back with its TaskId.
+            let found = try task(try text("id"))
+            try store.dispatch([.delete(ids: [found.row.id])])
+            return "ok"
         case "append_note":
             let found = try task(try text("id"))
             try append(try text("markdown"), to: found.row.id)
@@ -105,6 +115,10 @@ struct AgentTools {
             return json(["id": id.value])
         default:
             throw AgentProtocol.Failure("Нет такого инструмента: \(name)")
+        }
+        } catch {
+            failed = true
+            throw error
         }
     }
 

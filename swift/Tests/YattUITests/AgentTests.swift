@@ -12,7 +12,7 @@ final class AgentTests: XCTestCase {
 
     private func id(_ value: Any) -> String { (value as? [String: Any])?["id"] as? String ?? "" }
 
-    func test_an_agent_makes_marks_moves_and_writes_but_never_deletes() throws {
+    func test_an_agent_makes_marks_moves_writes_and_deletes_one_task_a_call() throws {
         let store = SharedBoardFixture.store
         let tools = AgentTools(store: store)
         let home = store.currentSpace
@@ -42,9 +42,16 @@ final class AgentTests: XCTestCase {
         _ = try call(tools, "move_task", ["id": task, "column": columns[0].id.value])
         XCTAssertTrue(store.core.snapshot(column: columns[0].id).contains { $0.taskId == task })
 
-        XCTAssertFalse(AgentProtocol.tools.contains { ($0["name"] as? String ?? "").contains("delete") })
-        XCTAssertThrowsError(try call(tools, "delete_task", ["id": task]))
-        XCTAssertThrowsError(try call(tools, "set_done", ["id": "нет"]))
+        // Deletion: one task a call; the subtask moves up a level, as with
+        // the hand. Undo is the board's own history (owner 2026-12-17).
+        XCTAssertThrowsError(try call(tools, "delete_task", ["id": "нет"]))
+        try call(tools, "delete_task", ["id": task])
+        let left = try XCTUnwrap(try call(tools, "list_tasks", ["space": space, "include_done": true]) as? [[String: Any]])
+        XCTAssertEqual(left.compactMap { $0["title"] as? String }, ["набрать номер"], "the subtask is promoted, not lost")
+        try call(tools, "delete_task", ["id": id(left[0])])
+        let gone = try XCTUnwrap(try call(tools, "list_tasks", ["space": space, "include_done": true]) as? [[String: Any]])
+        XCTAssertTrue(gone.isEmpty)
+        XCTAssertThrowsError(try call(tools, "delete_task", ["id": task]), "gone is gone")
     }
 
     func test_the_socket_answers_and_the_protocol_holds_without_the_app() throws {

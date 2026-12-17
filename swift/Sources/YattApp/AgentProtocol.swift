@@ -63,7 +63,9 @@ enum AgentProtocol {
         ]
     }
 
-    /// No deleting: an agent only ever marks a task done (owner 2026-12-13).
+    /// Deletion is one task a call, with its subtasks; every other agent
+    /// change and the deletion itself ride the board's own undo (owner
+    /// 2026-12-17).
     static var tools: [[String: Any]] {
         [
             tool("list_spaces", "Spaces and their columns with ids."),
@@ -79,6 +81,8 @@ enum AgentProtocol {
                  ["id": "string", "title": "string"], required: ["id", "title"]),
             tool("move_task", "Move a task to another column.",
                  ["id": "string", "column": "string"], required: ["id", "column"]),
+            tool("delete_task", "Delete one task; its subtasks move up a level, as with the hand. The board's undo (⌘Z) brings it back.",
+                 ["id": "string"], required: ["id"]),
             tool("append_note", "Add markdown to the end of a task's note.",
                  ["id": "string", "markdown": "string"], required: ["id", "markdown"]),
             tool("add_column", "New column in a space; icon is an SF Symbol name.",

@@ -94,6 +94,9 @@ final class SpaceTabs: NSView {
         addSubview(addButton)
         // A layer of its own keeps it over the melt's.
         addButton.wantsLayer = true
+        // Same as the dots button: the default "Button" would come out if
+        // the image ever stops drawing.
+        addButton.title = ""
         addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
         addButton.isBordered = false
         addButton.contentTintColor = Palette.textSecondary
@@ -201,7 +204,15 @@ final class SpaceTabs: NSView {
     }
 
     static let agentAt = Notification.Name("yatt.agentAt")
+    /// A call came back wrong: the tab's dots wiggle.
+    static let agentFailedAt = Notification.Name("yatt.agentFailedAt")
     private var thinking: [String: Timer] = [:]
+
+    /// An agent's call came back wrong: the space's dots wiggle once.
+    @objc private func agentFailed(_ note: Notification) {
+        guard let id = note.object as? String, window != nil else { return }
+        faces(of: id).forEach { $0.agentError() }
+    }
 
     /// An agent touched a space: its tab thinks until the calls stop.
     @objc private func agent(_ note: Notification) {
@@ -398,8 +409,10 @@ final class SpaceTabs: NSView {
 
     override func viewDidMoveToWindow() {
         NotificationCenter.default.removeObserver(self, name: Self.agentAt, object: nil)
+        NotificationCenter.default.removeObserver(self, name: Self.agentFailedAt, object: nil)
         if window != nil {
             NotificationCenter.default.addObserver(self, selector: #selector(agent(_:)), name: Self.agentAt, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(agentFailed(_:)), name: Self.agentFailedAt, object: nil)
         }
         super.viewDidMoveToWindow()
         watchClicks()
@@ -885,7 +898,7 @@ final class TabFace: NSView {
     var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
-            Glide.alpha(more, to: (isHovered || !thought.isEmpty) && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+            Glide.alpha(more, to: (isHovered || thinkingAgent) && !isDoomed ? 1 : 0, law: Motion.faster.eased)
             tint()
             needsLayout = true
         }
@@ -1094,40 +1107,29 @@ final class TabFace: NSView {
         shape.add(fade, forKey: "fade")
     }
 
-    private var thought: [CALayer] = []
+    /// The agent is at work in this space: the «⋯» stands out without hover.
+    private(set) var thinkingAgent = false
 
-    /// An agent is at work in this space: «⋯» comes out and its dots hop by
-    /// turns, the space's sign pulses and a gleam crosses the name now and then.
+    /// An agent is at work in this space: the «⋯» draws itself on and keeps
+    /// bouncing, the space's sign pulses and a gleam crosses the name now
+    /// and then.
     func think(_ on: Bool) {
-        thought.forEach { $0.removeFromSuperlayer() }
-        thought = []
         layer?.mask = nil
+        thinkingAgent = on
         badge.pulses = on
-        more.imagePosition = on ? .noImage : .imageOnly
-        Glide.alpha(more, to: on || isHovered && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+        if on {
+            more.agentWork(true)
+            Glide.alpha(more, to: 1, law: Motion.faster.eased)
+        } else {
+            // The drawOff plays out while the button still stands.
+            more.agentWork(false)
+            Glide.alpha(more, to: isHovered && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+        }
         needsLayout = true
         guard on else { return }
         wantsLayer = true
         layoutSubtreeIfNeeded()
         let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        var ink = CGColor(gray: 0.5, alpha: 1)
-        effectiveAppearance.performAsCurrentDrawingAppearance { ink = NSColor.secondaryLabelColor.cgColor }
-        for n in 0..<3 {
-            let dot = CALayer()
-            dot.frame = CGRect(x: more.frame.midX - 6.5 + CGFloat(n) * 5, y: more.frame.midY - 1.5, width: 3, height: 3)
-            dot.cornerRadius = 1.5
-            dot.backgroundColor = ink
-            let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
-            hop.values = calm ? [0, 0, 0, 0] : [0, 3, 0, 0]
-            hop.keyTimes = [0, 0.2, 0.4, 1]
-            hop.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
-            hop.duration = 1.1
-            hop.repeatCount = .infinity
-            hop.beginTime = CACurrentMediaTime() + Double(n) * 0.16
-            dot.add(hop, forKey: "hop")
-            layer?.addSublayer(dot)
-            thought.append(dot)
-        }
         guard !calm, bounds.width > 0 else { return }
         // Three tabs wide, so it is solid wherever the gleam is not.
         let wide = bounds.width * 3, half = 26 / wide
@@ -1151,6 +1153,12 @@ final class TabFace: NSView {
         rest.repeatCount = .infinity
         gleam.add(rest, forKey: "gleam")
         layer?.mask = gleam
+    }
+
+    /// A call in this space came back wrong: the dots wiggle once, the work
+    /// goes on (owner 2026-12-17).
+    func agentError() {
+        more.agentError()
     }
 
     func revive() {
@@ -1240,7 +1248,7 @@ final class TabFace: NSView {
         let wide = textWidth + Self.fadeLength
         // A name that stops short of the button is left alone.
         let room = max(0, more.frame.minX - label.frame.minX)
-        let end = (isHovered || !thought.isEmpty) && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
+        let end = (isHovered || thinkingAgent) && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
@@ -1596,16 +1604,59 @@ private final class DotsButton: NSButton {
 
     init() {
         super.init(frame: .zero)
-        image = Self.dotsImage()
+        // The default title "Button" never draws while the image stands;
+        // the button draws nothing itself: the symbol view owns the dots,
+        // so native symbol effects can play on it (owner 2026-12-17).
+        title = ""
+        imagePosition = .noImage
         isBordered = false
+        symbol.image = Self.dotsImage()
+        symbol.imageScaling = .scaleNone
         tint()
         toolTip = "Действия"
         addSubview(round, positioned: .below, relativeTo: nil)
+        addSubview(symbol)
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self
         ))
     }
+
+    /// The dots, drawn by an image view: NSButton itself takes no symbol
+    /// effects. DrawOn when the agent starts, bounce while it works,
+    /// drawOff when it ends, wiggle on an error (owner 2026-12-17).
+    private let symbol = NSImageView()
+
+    /// The agent is at work in this space.
+    func agentWork(_ on: Bool) {
+        symbol.removeAllSymbolEffects()
+        working = on
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, symbol.image != nil else { return }
+        if on {
+            symbol.addSymbolEffect(.drawOn)
+            // The dots light up one by one, the rest dimmed (owner 2026-12-17).
+            symbol.addSymbolEffect(
+                .variableColor.iterative.dimInactiveLayers,
+                options: .repeat(.periodic(nil, delay: 0.4))
+            )
+        } else {
+            symbol.addSymbolEffect(.drawOff)
+            // The draw-off leaves the dots hidden; once it has played, clear
+            // the effect so a later hover shows them again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, !self.working else { return }
+                self.symbol.removeAllSymbolEffects()
+            }
+        }
+    }
+
+    /// A call came back wrong: a wiggle, once, the work goes on.
+    func agentError() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, symbol.image != nil else { return }
+        symbol.addSymbolEffect(.wiggle.clockwise, options: .repeat(.periodic(1)))
+    }
+
+    private var working = false
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
@@ -1613,6 +1664,7 @@ private final class DotsButton: NSButton {
     override func layout() {
         super.layout()
         round.frame = bounds
+        symbol.frame = bounds
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -1627,14 +1679,15 @@ private final class DotsButton: NSButton {
     /// The icon's tint: secondaryLabelColor without hover, labelColor on hover.
     private func tint() {
         contentTintColor = hovered ? Palette.textPrimary : NSColor.secondaryLabelColor
+        symbol.contentTintColor = contentTintColor
     }
 
-    /// The ellipsis at medium weight; the point size is the image's current one.
+    /// The ellipsis at bold weight; the point size is the image's current one.
     private static func dotsImage() -> NSImage? {
         guard let image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Действия") else { return nil }
-        // Weight medium; the point size stays the default (12 pt — the ink
-        // box 14×5 is unchanged).
-        return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium))
+        // Weight bold (owner 2026-12-17); the point size stays the default
+        // (12 pt — the ink box 14×5 is unchanged).
+        return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .bold))
     }
 }
 
