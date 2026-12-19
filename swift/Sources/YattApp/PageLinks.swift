@@ -1,14 +1,124 @@
 import AppKit
 import YattUI
 
-/// Links in the page body stand as chips (owner 2026-12-17). The stored text
-/// stays the plain address: the chip is only how it is drawn.
+/// Links in the page body stand as chips (owner 2026-12-17): one short plate
+/// on one line, not the whole address. The stored text stays the plain
+/// address.
 @MainActor
 enum PageLinks {
-    /// Room inside the chip, left and right of the letters.
-    static let pad: CGFloat = 4
-
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    private static let limit = 32
+    /// The chip is a capsule of this height, the icon almost filling it.
+    static let height: CGFloat = 24
+
+    /// The chip in the text: the site's icon and the page's name (the short
+    /// address until they arrive); `drawBackground` paints the plate under
+    /// it, so it can answer to hover and the window.
+    final class Attachment: NSTextAttachment {
+        let source: String
+        let url: URL
+        /// What it was drawn with: a later answer means a new chip.
+        let meta: LinkMeta.Page?
+
+        @MainActor
+        init(source: String, url: URL) {
+            self.source = source
+            self.url = url
+            let meta = LinkMeta.page(url)
+            self.meta = meta
+            super.init(data: nil, ofType: nil)
+            // A point under the text around it, on the same baseline.
+            let line = NSFont.systemFont(ofSize: Typography.taskSize)
+            let font = NSFont.systemFont(ofSize: Typography.taskSize - 1, weight: .regular)
+            let label = PageLinks.label(url, title: meta?.title) as NSString
+            let favicon = meta?.icon ?? LinkMeta.siteIcon(url)
+            let icon: CGFloat = 16, gap: CGFloat = 5, trail: CGFloat = 11
+            let lead = (PageLinks.height - icon) / 2 + 2
+            let text = ceil(label.size(withAttributes: [.font: font]).width)
+            let size = NSSize(width: lead + icon + gap + text + trail, height: PageLinks.height)
+            image = NSImage(size: size, flipped: false) { rect in
+                MainActor.assumeIsolated {
+                    let box = NSRect(x: lead, y: (rect.height - icon) / 2, width: icon, height: icon)
+                    if let favicon {
+                        NSGraphicsContext.saveGraphicsState()
+                        // Fitted, never cut: only a full square loses
+                        // its sharp corners.
+                        let scale = min(box.width / max(favicon.size.width, 1), box.height / max(favicon.size.height, 1))
+                        let fit = NSSize(width: favicon.size.width * scale, height: favicon.size.height * scale)
+                        let spot = NSRect(x: box.midX - fit.width / 2, y: box.midY - fit.height / 2, width: fit.width, height: fit.height)
+                        NSBezierPath.smooth(spot, radius: 4).addClip()
+                        favicon.draw(in: spot)
+                        NSGraphicsContext.restoreGraphicsState()
+                    } else if let symbol = NSImage(systemSymbolName: "link", accessibilityDescription: nil)?
+                        .withSymbolConfiguration(.init(pointSize: 12, weight: .medium)
+                            .applying(.init(paletteColors: [.secondaryLabelColor])))
+                    {
+                        symbol.draw(in: NSRect(
+                            x: box.midX - symbol.size.width / 2, y: box.midY - symbol.size.height / 2,
+                            width: symbol.size.width, height: symbol.size.height
+                        ))
+                    }
+                    // No smoothing: with it regular reads as medium, as in
+                    // `CenteredTextLayoutFragment`.
+                    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(false)
+                    label.draw(
+                        at: NSPoint(x: lead + icon + gap, y: (rect.height - font.capHeight) / 2 + font.descender + 0.5),
+                        withAttributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
+                    )
+                }
+                return true
+            }
+            bounds = CGRect(x: 0, y: (line.capHeight - size.height) / 2, width: size.width, height: size.height)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+    }
+
+    /// The page's name, or the address without its scheme, cut to fit.
+    static func label(_ url: URL, title: String?) -> String {
+        var name = tidy(title ?? "", url)
+        if name.isEmpty {
+            name = url.absoluteString
+            for prefix in ["https://", "http://", "mailto:", "www."] where name.hasPrefix(prefix) {
+                name.removeFirst(prefix.count)
+            }
+            if name.hasSuffix("/") { name.removeLast() }
+            name = name.removingPercentEncoding ?? name
+        }
+        return name.count > limit ? name.prefix(limit - 1) + "…" : name
+    }
+
+    /// The first line of the title (X puts likes and replies under it),
+    /// without the site's own name after it: the logo already says it.
+    static func tidy(_ title: String, _ url: URL) -> String {
+        let line = title.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        var name = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let host = (url.host ?? "").lowercased().split(separator: ".")
+        for mark in [" | ", " - ", " · ", " — ", " – ", " / "] {
+            guard let cut = name.range(of: mark, options: .backwards), cut.lowerBound > name.startIndex,
+                  host.contains(Substring(name[cut.upperBound...].lowercased()))
+            else { continue }
+            name = String(name[..<cut.lowerBound])
+        }
+        return name
+    }
+
+    /// Redraws the chips whose page has answered since they were made. The
+    /// text keeps its length, so the caret stays.
+    static func refresh(_ storage: NSTextStorage, attributes: [NSAttributedString.Key: Any]) {
+        var stale: [(NSRange, Attachment)] = []
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            if let chip = value as? Attachment, chip.meta == nil, LinkMeta.page(chip.url) != nil {
+                stale.append((range, chip))
+            }
+        }
+        for (range, chip) in stale {
+            let fresh = NSMutableAttributedString(attachment: Attachment(source: chip.source, url: chip.url))
+            fresh.addAttributes(attributes, range: NSRange(location: 0, length: fresh.length))
+            storage.replaceCharacters(in: range, with: fresh)
+        }
+    }
 
     static func find(in text: String) -> [(range: NSRange, url: URL)] {
         let all = NSRange(location: 0, length: (text as NSString).length)
@@ -19,33 +129,68 @@ enum PageLinks {
         }
     }
 
-    /// Colours the links and makes room for their chips. Runs inside
-    /// `restyle`, after the kerns and colours were reset.
-    static func style(_ storage: NSTextStorage) {
+    /// Turns finished addresses into chips. One still under the caret waits
+    /// for a space or Return, unless `all` (load, paste, leaving the editor).
+    /// Returns where the caret goes.
+    @discardableResult
+    static func form(
+        _ storage: NSMutableAttributedString, attributes: [NSAttributedString.Key: Any],
+        caret: Int, all: Bool
+    ) -> Int {
         let text = storage.string as NSString
-        func widen(_ index: Int, by extra: CGFloat) {
-            let old = storage.attribute(.kern, at: index, effectiveRange: nil) as? CGFloat ?? 0
-            storage.addAttribute(.kern, value: old + extra, range: NSRange(location: index, length: 1))
-        }
-        for link in find(in: storage.string) {
-            storage.addAttribute(.foregroundColor, value: Palette.accent, range: link.range)
-            if link.range.location > 0, text.character(at: link.range.location - 1) != 10 {
-                widen(link.range.location - 1, by: pad)
+        var caret = caret
+        for link in find(in: storage.string).reversed() {
+            let end = NSMaxRange(link.range)
+            let closed = end < text.length
+                && CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(text.character(at: end)) ?? "a")
+            guard all || closed else { continue }
+            let chip = NSMutableAttributedString(
+                attachment: Attachment(source: text.substring(with: link.range), url: link.url)
+            )
+            chip.addAttributes(attributes, range: NSRange(location: 0, length: chip.length))
+            storage.replaceCharacters(in: link.range, with: chip)
+            if caret >= end {
+                caret -= link.range.length - 1
+            } else if caret > link.range.location {
+                caret = link.range.location + 1
             }
-            widen(NSMaxRange(link.range) - 1, by: pad)
         }
+        return caret
     }
 
-    /// The chip's plates: one a line when the address wraps.
+    /// The text with every chip spelled out again.
+    static func plain(_ text: NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString(attributedString: text)
+        text.enumerateAttribute(
+            .attachment, in: NSRange(location: 0, length: text.length), options: .reverse
+        ) { value, range, _ in
+            if let chip = value as? Attachment {
+                result.replaceCharacters(in: range, with: chip.source)
+            }
+        }
+        return result
+    }
+
+    static func chips(in text: NSAttributedString) -> [(range: NSRange, url: URL)] {
+        var found: [(NSRange, URL)] = []
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if let chip = value as? Attachment { found.append((range, chip.url)) }
+        }
+        return found
+    }
+
     static func plates(_ view: NSTextView, _ range: NSRange) -> [NSRect] {
+        // The chip is centred on the capitals, which `CenteredTextLayoutFragment`
+        // sets 1 pt above the middle of the line.
         SoftSelection.rects(view, range).map {
-            NSRect(x: $0.minX + 1.5 - pad, y: $0.minY + 1, width: $0.width - 3 + pad, height: $0.height - 2)
+            NSRect(
+                x: $0.minX + 1.5, y: $0.minY + Typography.taskLineHeight / 2 - 1 - height / 2,
+                width: $0.width - 3, height: height
+            )
         }
     }
 
     static func fill(in window: NSWindow?, hovered: Bool) -> NSColor {
-        window?.isKeyWindow == false
-            ? .labelColor.withAlphaComponent(hovered ? 0.12 : 0.07)
-            : Palette.accent.withAlphaComponent(hovered ? 0.24 : 0.13)
+        .labelColor.withAlphaComponent(hovered ? 0.13 : window?.isKeyWindow == false ? 0.05 : 0.08)
     }
 }

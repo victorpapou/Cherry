@@ -111,11 +111,13 @@ enum PageLists {
             }
             result.append(NSAttributedString(string: rest, attributes: attributes))
         }
+        PageLinks.form(result, attributes: attributes, caret: 0, all: true)
         return result
     }
 
     /// Shown text back as markdown.
-    static func markdown(_ text: NSAttributedString) -> String {
+    static func markdown(_ shown: NSAttributedString) -> String {
+        let text = PageLinks.plain(shown)
         var lines: [String] = []
         var start = 0
         for line in text.string.components(separatedBy: "\n") {

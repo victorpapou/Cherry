@@ -348,6 +348,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         view.minSize = .zero
         view.overlay.owner = view
         view.addSubview(view.overlay)
+        NotificationCenter.default.addObserver(
+            view, selector: #selector(linkArrived), name: LinkMeta.arrived, object: nil
+        )
         return view
     }
 
@@ -403,6 +406,23 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         needsDisplay = true
         DispatchQueue.main.async { [weak self] in self?.redrawPictures() }
         return ok
+    }
+
+    /// A marker is not a word to wrap after: a long word starts beside it and
+    /// breaks by characters, instead of dropping to the next line.
+    nonisolated func textLayoutManager(
+        _ textLayoutManager: NSTextLayoutManager,
+        shouldBreakLineBefore location: any NSTextLocation,
+        hyphenating: Bool
+    ) -> Bool {
+        guard let content = textLayoutManager.textContentManager else { return true }
+        let at = content.offset(from: content.documentRange.location, to: location)
+        return MainActor.assumeIsolated {
+            guard let textStorage, at >= 0, at <= textStorage.length else { return true }
+            let start = (textStorage.string as NSString).lineRange(for: NSRange(location: at, length: 0)).location
+            guard let marker = PageLists.marker(textStorage, at: start) else { return true }
+            return at - start > marker.length
+        }
     }
 
     /// Glyphs centred in their line, as in the column; a picture's line is
@@ -543,6 +563,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         super.didChangeText()
         if !hasMarkedText() {
             formatMarker()
+            formLinks(all: pasting)
             restyle()
         }
         redrawPictures()
@@ -550,6 +571,53 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.flush() }
+        }
+    }
+
+    private var pasting = false
+
+    @objc private func linkArrived() {
+        guard let textStorage, !hasMarkedText() else { return }
+        let selection = selectedRange()
+        PageLinks.refresh(textStorage, attributes: Self.textAttributes)
+        setSelectedRange(selection)
+        restyle()
+        redrawPictures()
+        needsDisplay = true
+        // The pane takes its height from the text.
+        NotificationCenter.default.post(name: NSText.didChangeNotification, object: self)
+    }
+
+    private func formLinks(all: Bool) {
+        guard let textStorage, selectedRange().length == 0 else { return }
+        let caret = selectedRange().location
+        let length = textStorage.length
+        let moved = PageLinks.form(textStorage, attributes: Self.textAttributes, caret: caret, all: all)
+        guard textStorage.length != length else { return }
+        setSelectedRange(NSRange(location: moved, length: 0))
+        typingAttributes = Self.textAttributes
+    }
+
+    /// A copied chip is its address.
+    private func copySpelled() {
+        guard let textStorage, selectedRange().length > 0 else { return }
+        let part = textStorage.attributedSubstring(from: selectedRange())
+        guard !PageLinks.chips(in: part).isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(PageLists.markdown(part), forType: .string)
+    }
+
+    override func copy(_ sender: Any?) {
+        super.copy(sender)
+        copySpelled()
+    }
+
+    override func cut(_ sender: Any?) {
+        let part = textStorage?.attributedSubstring(from: selectedRange())
+        super.cut(sender)
+        if let part, !PageLinks.chips(in: part).isEmpty {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(PageLists.markdown(part), forType: .string)
         }
     }
 
@@ -651,7 +719,6 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             }
             start = NSMaxRange(line)
         }
-        PageLinks.style(textStorage)
         textStorage.endEditing()
     }
 
@@ -785,7 +852,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     private func link(at point: NSPoint) -> (range: NSRange, url: URL)? {
-        PageLinks.find(in: string).first { link in
+        textStorage.map(PageLinks.chips)?.first { link in
             PageLinks.plates(self, link.range).contains { $0.contains(point) }
         }
     }
@@ -838,6 +905,10 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func resignFirstResponder() -> Bool {
+        if timer != nil, !hasMarkedText() {
+            formLinks(all: true)
+            restyle()
+        }
         flush()
         let done = super.resignFirstResponder()
         needsDisplay = true
@@ -849,10 +920,10 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        for link in PageLinks.find(in: string) {
+        for link in textStorage.map(PageLinks.chips) ?? [] {
             PageLinks.fill(in: window, hovered: link.range == hoveredLink).setFill()
             for plate in PageLinks.plates(self, link.range) {
-                NSBezierPath.smooth(plate, radius: 6).fill()
+                NSBezierPath.smooth(plate, radius: plate.height / 2).fill()
             }
         }
         SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
@@ -921,7 +992,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                 overlay.dropY = nil
                 if dragged {
                     movePicture(at: hit.location, to: dropIndex(at: convert(next.locationInWindow, from: nil)))
-                } else {
+                } else if event.clickCount == 2 {
                     let paths = pictureFrames().map(\.1.path)
                     PicturePreview.shared.show(
                         paths: paths, at: paths.firstIndex(of: hit.picture.path) ?? 0, from: self
@@ -1007,6 +1078,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// ⌘V with a picture puts it at the caret; text pastes as text.
     override func paste(_ sender: Any?) {
         guard !hasMarkedText(), let files = TaskImages.pasteboardImageFiles(.general) else {
+            pasting = true
+            defer { pasting = false }
             super.paste(sender)
             return
         }
