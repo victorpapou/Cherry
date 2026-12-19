@@ -2,8 +2,8 @@ import AppKit
 import CryptoKit
 import YattFFIBindings
 
-/// Anonymous usage counts for TelemetryDeck (owner 2026-12-19). Opt-in: with
-/// no answer or a «no», nothing is kept or sent. Only event names and counts
+/// Anonymous usage counts for TelemetryDeck (owner 2026-12-19). On until
+/// switched off in the settings. Only event names and counts
 /// ever leave — never a title or a note's text.
 @MainActor
 enum Telemetry {
@@ -13,7 +13,11 @@ enum Telemetry {
     private static let endpoint = URL(string: "https://nom.telemetrydeck.com/v2/")!
 
     static var enabled: Bool {
-        get { UserDefaults.standard.bool(forKey: key) }
+        // Only the packed app sends: tests and `swift run` carry no such key.
+        get {
+            Bundle.main.object(forInfoDictionaryKey: "YATTDevBuild") != nil
+                && UserDefaults.standard.object(forKey: key) as? Bool ?? true
+        }
         set {
             UserDefaults.standard.set(newValue, forKey: key)
             if newValue { send("App.opened") } else { queue = [] }

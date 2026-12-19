@@ -851,7 +851,7 @@ private struct SettingsView: View {
     }
 
     @AppStorage(FocusMode.key) private var focusOn = false
-    @AppStorage(Telemetry.key) private var telemetry = false
+    @AppStorage(Telemetry.key) private var telemetry = true
     @AppStorage(FocusMode.autoKey) private var focusAuto = false
     @AppStorage(SwipeScrollView.key) private var swipeSpaces = true
     @State private var agents = UserDefaults.standard.bool(forKey: AgentSocket.key)
