@@ -1813,26 +1813,12 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
               let window
         else { return }
         let caret = convert(window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
-        // «/» stands on a key.
-        let words = L10n.Detail.slashHint.components(separatedBy: "/")
-        var x = textContainerOrigin.x + 2
-        func say(_ text: String) {
-            let line = NSAttributedString(string: text, attributes: attributes)
-            line.draw(at: NSPoint(x: x, y: caret.midY - line.size().height / 2))
-            x += line.size().width
-        }
-        say(words[0])
-        guard words.count > 1 else { return }
-        let size = NSSize(width: Keycap.width("/"), height: Keycap.height)
-        NSImage(size: size, flipped: false) { rect in
-            MainActor.assumeIsolated { Keycap.draw("/", in: rect, pressed: false) }
-            return true
-        }.draw(
-            in: NSRect(x: x, y: caret.midY - size.height / 2 + 1.5, width: size.width, height: size.height),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-        )
-        x += size.width
-        say(words[1])
+        // Plain text, no key drawn in it (owner 2026-12-19).
+        let line = NSAttributedString(string: L10n.Detail.slashHint, attributes: attributes)
+        line.draw(at: NSPoint(
+            x: textContainerOrigin.x + 2,
+            y: caret.midY - line.size().height / 2
+        ))
     }
 }
 

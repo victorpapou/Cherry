@@ -8,7 +8,7 @@ final class NoteOrbit: NSView {
     private static let reach: CGFloat = 48
     /// The ring stands a little right of the plate's place, clear of the words.
     private static let shift: CGFloat = 10
-    private static let radius: CGFloat = 15.5, sheetScale: CGFloat = 0.84, eye: CGFloat = 200
+    private static let radius: CGFloat = 14, sheetScale: CGFloat = 0.84, eye: CGFloat = 60
     private static let look: CGFloat = 17 * .pi / 180, lean: CGFloat = 30 * .pi / 180
     /// Radians a second in front of the sign and behind it.
     private static let front: CGFloat = 1.3, back: CGFloat = 6.6

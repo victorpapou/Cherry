@@ -363,15 +363,11 @@ final class BoardView: NSView {
         store.onSpaceWillChange = { [weak self] in self?.departing = self?.snapshotColumns() }
     }
 
-    /// `tick`: a tap under the finger when the space really turns. The
-    /// swipe passes false, it has tapped already as it armed.
-    func selectSpace(_ id: String, tick: Bool = true) {
+    /// The swipe haptic covers a turn: the tab click and the keys stay quiet
+    /// (owner 2026-12-19).
+    func selectSpace(_ id: String) {
         flushPendingEdits()
-        let before = store.currentSpace
         store.selectSpace(id)
-        if tick, store.currentSpace != before {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
     }
 
     private func rebuildColumns() {
@@ -492,7 +488,7 @@ final class BoardView: NSView {
             return SwipeTarget(icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray)
         }
         columnsScroll.turn = { [weak self] forward in
-            if let id = self?.neighbour(forward) { self?.selectSpace(id, tick: false) }
+            if let id = self?.neighbour(forward) { self?.selectSpace(id) }
         }
         columnsScroll.hasVerticalScroller = false
         columnsScroll.hasHorizontalScroller = false
