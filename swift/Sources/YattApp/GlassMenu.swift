@@ -21,6 +21,12 @@ final class GlassMenu {
     /// A borderless panel that still takes the keyboard (v1 KeyPanel).
     final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
+
+        /// Glass goes flat in a window without the keys; the «/» menu never
+        /// takes them and must look live all the same (private AppKit).
+        var looksKey = false
+        @objc(_hasActiveAppearance) func hasActiveAppearance() -> Bool { looksKey || isKeyWindow }
+        @objc(_hasKeyAppearance) func hasKeyAppearance() -> Bool { looksKey || isKeyWindow }
     }
 
     /// A plate/wash view (v1 ConcentricView): the fill is drawn in a rounded
@@ -64,6 +70,11 @@ final class GlassMenu {
     private let panel: KeyPanel
     /// The glass; its layer carries the scale and the fade.
     private let holder: NSView
+    private let glass: NSView
+    /// The custom content inside the glass, when there is any.
+    private(set) weak var content: NSView?
+    /// The edge the menu hangs from: it keeps it when the content resizes.
+    private var openedUp = false
     /// The state the menu is animating to.
     private var open = false
     /// The same, shared with the shut animation's completion.
@@ -87,12 +98,28 @@ final class GlassMenu {
 
     /// A popover of the same glass and motion around arbitrary `content`
     /// (`width`×`height`), centred under its trigger (v1 `GlassMenu.custom`).
-    init(content: NSView, width: CGFloat, height: CGFloat) {
+    /// `headroom` is how much the content may grow while open: the panel
+    /// is that much taller from the start, so only the glass moves — a
+    /// window resized at every step trembles.
+    private let headroom: CGFloat
+    /// `false` leaves the keyboard where it is (the «/» menu under typing).
+    var takesKeys = true {
+        didSet {
+            panel.becomesKeyOnlyIfNeeded = !takesKeys
+            panel.looksKey = !takesKeys
+        }
+    }
+
+    init(
+        content: NSView, width: CGFloat, height: CGFloat, headroom: CGFloat = 0,
+        material: NSVisualEffectView.Material? = nil
+    ) {
+        self.headroom = headroom
         // The menu's own panel: no arrow, the system's glass rounded 18.
         panel = KeyPanel(
             contentRect: NSRect(
                 x: 0, y: 0, width: width + GlassMenu.margin * 2,
-                height: height + GlassMenu.margin * 2
+                height: height + headroom + GlassMenu.margin * 2
             ),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
@@ -108,21 +135,35 @@ final class GlassMenu {
         panel.isRestorable = false
         panel.orderOut(nil)
 
-        let glass = NSGlassEffectView()
-        glass.cornerRadius = GlassMenu.radius
-        if glass.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
-            glass.setValue(true, forKey: "useReducedShadowRadius")
+        let frame = NSRect(x: GlassMenu.margin, y: GlassMenu.margin, width: width, height: height)
+        let glass: NSView
+        if let material {
+            let plate = NSVisualEffectView(frame: frame)
+            plate.material = material
+            plate.state = .active
+            plate.maskImage = Self.mask(GlassMenu.radius)
+            content.frame = NSRect(origin: .zero, size: frame.size)
+            plate.addSubview(content)
+            // The material casts no shadow of its own.
+            panel.hasShadow = true
+            glass = plate
+        } else {
+            let plate = NSGlassEffectView(frame: frame)
+            plate.cornerRadius = GlassMenu.radius
+            if plate.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
+                plate.setValue(true, forKey: "useReducedShadowRadius")
+            }
+            plate.contentView = content
+            glass = plate
         }
-        glass.frame = NSRect(
-            x: GlassMenu.margin, y: GlassMenu.margin, width: width, height: height
-        )
-        glass.contentView = content
         holder = glass
+        self.glass = glass
+        self.content = content
 
         let contentView = NSView(
             frame: NSRect(
                 x: 0, y: 0, width: width + GlassMenu.margin * 2,
-                height: height + GlassMenu.margin * 2
+                height: height + headroom + GlassMenu.margin * 2
             )
         )
         contentView.addSubview(glass)
@@ -135,6 +176,20 @@ final class GlassMenu {
         // not cover (v1 relied on `hidesOnDeactivate` alone, which only hid
         // the panel and left the monitor and the open flag behind).
         addLifetimeObservers()
+    }
+
+    /// A stretchable continuous round for a material's `maskImage`.
+    private static func mask(_ radius: CGFloat) -> NSImage {
+        let cap = ceil(radius * 1.6)
+        let side = cap * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            MainActor.assumeIsolated { NSBezierPath.smooth(rect, radius: radius).fill() }
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: cap, left: cap, bottom: cap, right: cap)
+        image.resizingMode = .stretch
+        return image
     }
 
     /// The one state the menu animates to: open or shut. Each change runs
@@ -173,7 +228,7 @@ final class GlassMenu {
         let motion = motionValue()
         if open {
             panel.alphaValue = 1.0
-            panel.makeKeyAndOrderFront(nil)
+            if takesKeys { panel.makeKeyAndOrderFront(nil) } else { panel.orderFront(nil) }
         }
         var done: (() -> Void)?
         if !open {
@@ -218,6 +273,9 @@ final class GlassMenu {
         anchorRect = r
         // Near the bottom of the screen or window it opens upwards.
         let up = r.minY - GlassMenu.gap - holder.frame.height < win.frame.minY
+        openedUp = up
+        // The headroom lies on the side the menu grows to.
+        holder.setFrameOrigin(NSPoint(x: GlassMenu.margin, y: GlassMenu.margin + (up ? 0 : headroom)))
         // Placed only when it is not on screen (mid-way out it stays put).
         if !panel.isVisible {
             let size = panel.frame.size
@@ -241,6 +299,55 @@ final class GlassMenu {
         setOpen(true)
         addMonitor()
         watchHost(win)
+    }
+
+    /// Opens hanging from `rect` (screen coordinates), its left edge on the
+    /// rect's: a menu at the text's caret.
+    func open(at rect: NSRect, in win: NSWindow) {
+        anchorRect = .zero
+        let below = win.screen?.visibleFrame.minY ?? win.frame.minY
+        let up = rect.minY - GlassMenu.gap - holder.frame.height < below
+        openedUp = up
+        holder.setFrameOrigin(NSPoint(x: GlassMenu.margin, y: GlassMenu.margin + (up ? 0 : headroom)))
+        let size = panel.frame.size
+        panel.setFrameOrigin(NSPoint(
+            x: rect.minX - GlassMenu.margin,
+            y: up ? rect.maxY + GlassMenu.gap - GlassMenu.margin
+                : rect.minY - GlassMenu.gap - size.height + GlassMenu.margin
+        ))
+        pivot = NSPoint(x: GlassMenu.radius, y: holder.isFlipped != up ? 0 : holder.bounds.height)
+        openFlag.value = true
+        if panel.parent == nil {
+            win.addChildWindow(panel, ordered: .above)
+            panel.level = .popUpMenu
+        }
+        setOpen(true)
+        addMonitor()
+        watchHost(win)
+    }
+
+    /// Grows or shrinks the open menu to `size`, keeping the edge it hangs
+    /// from (owner 2026-12-18: the agent's info plate leaves while the menu
+    /// stands). A no-op on a shut menu.
+    func resize(to size: NSSize) {
+        // Called at every step of the content's own shrink animation, so
+        // there is no dead band: each tick moves the glass.
+        guard open else { return }
+        var frame = panel.frame
+        // Past the headroom the panel grows too, keeping the edge it hangs
+        // from.
+        let needed = size.height + Self.margin * 2
+        if needed > frame.height {
+            let top = frame.maxY
+            frame.size.height = needed
+            frame.origin.y = openedUp ? frame.origin.y : top - needed
+            panel.setFrame(frame, display: true)
+        }
+        glass.frame = NSRect(
+            x: Self.margin, y: openedUp ? Self.margin : frame.height - Self.margin - size.height,
+            width: size.width, height: size.height
+        )
+        content?.frame = NSRect(origin: .zero, size: size)
     }
 
     /// App-wide shuts of a transient NSPopover: the app resigning active
@@ -322,12 +429,8 @@ final class GlassMenu {
         ) { [weak self] event in
             guard let self else { return event }
             // The margin round the glass is not the menu.
-            let size = self.panel.frame.size
             let p = event.locationInWindow
-            let onGlass =
-                p.x >= GlassMenu.margin && p.y >= GlassMenu.margin
-                && p.x <= size.width - GlassMenu.margin
-                && p.y <= size.height - GlassMenu.margin
+            let onGlass = self.glass.frame.contains(p)
             let mine = (event.window === self.panel) && onGlass
             let esc = event.type == .keyDown && event.keyCode == 53
             let onAnchor: Bool = {

@@ -1,4 +1,5 @@
 import AppKit
+import YattUI
 
 /// Which tasks an agent has just read or changed, and whose sign marks them.
 @MainActor
@@ -22,20 +23,11 @@ enum AgentPresence {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// The agent's own app icon where it is installed; sparkles otherwise.
+    /// Whose sign marks the task.
     static var icon: NSImage {
-        let name = (UserDefaults.standard.string(forKey: clientKey) ?? "").lowercased()
-        let apps = [
-            "claude": "com.anthropic.claudefordesktop", "codex": "com.openai.codex",
-            "cursor": "com.todesktop.230313mzl4w4u92",
-        ]
-        if let id = apps.first(where: { name.contains($0.key) })?.value,
-           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-        let symbol = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-            .applying(.init(paletteColors: [.secondaryLabelColor]))
-        return NSImage(systemSymbolName: "sparkles", accessibilityDescription: "Агент")?
-            .withSymbolConfiguration(symbol) ?? NSImage()
+        let kind = AgentStickers.kind(of: UserDefaults.standard.string(forKey: clientKey) ?? "")
+        let image = AgentStickers.image(kind)
+        image.accessibilityDescription = L10n.Agent.presence
+        return image
     }
 }

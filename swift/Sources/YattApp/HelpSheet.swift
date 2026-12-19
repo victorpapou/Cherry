@@ -1,4 +1,5 @@
 import AppKit
+import YattUI
 
 private final class ListDocument: NSView {
     override var isFlipped: Bool { true }
@@ -28,7 +29,7 @@ private final class PanelWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
-/// Radian's «Done»: a light solid capsule with a hairline, not glass.
+/// Metrics's «Done»: a light solid capsule with a hairline, not glass.
 final class SheetButton: NSButton {
     override var isHighlighted: Bool {
         didSet { needsDisplay = true }
@@ -129,20 +130,20 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
     /// The editor's keys, which the menus do not carry or name otherwise.
     /// The section comes first. Several combos are separated by « / ».
     static let editorEntries: [Entry] = [
-        .section("Редактирование"),
-        .action("Новая задача", "↩"),
-        .action("Удалить пустую задачу", "⌫"),
-        .action("Вложить / вынести", "⇥ / ⇧⇥"),
-        .action("Выше / ниже в колонке", "⌘↑ / ⌘↓"),
-        .action("В соседнюю колонку", "⌘← / ⌘→"),
-        .action("Открыть спейс по номеру", "⌘1 / ⌘9"),
-        .action("Выделить пункт целиком", "⎋"),
-        .action("Дублировать", "⌘D"),
-        .action("Перетащить копию", "⌥"),
-        .action("Добавить пункт в выделение", "⌘"),
-        .action("Открыть в боковой панели", "⌥"),
-        .action("Лог времени", "⌘L"),
-        .action("Расширить выделение пунктов", "⇧↑ / ⇧↓"),
+        .section(L10n.HelpSheet.sectionEditing),
+        .action(L10n.HelpSheet.newTask, "↩"),
+        .action(L10n.HelpSheet.deleteEmpty, "⌫"),
+        .action(L10n.HelpSheet.indent, "⇥ / ⇧⇥"),
+        .action(L10n.HelpSheet.moveVertical, "⌘↑ / ⌘↓"),
+        .action(L10n.HelpSheet.moveAcross, "⌘← / ⌘→"),
+        .action(L10n.HelpSheet.openSpace, "⌘1 / ⌘9"),
+        .action(L10n.HelpSheet.selectItem, "⎋"),
+        .action(L10n.HelpSheet.duplicate, "⌘D"),
+        .action(L10n.HelpSheet.dragCopy, "⌥"),
+        .action(L10n.HelpSheet.addToSelection, "⌘"),
+        .action(L10n.HelpSheet.openInspector, "⌥"),
+        .action(L10n.HelpSheet.timeLog, "⌘L"),
+        .action(L10n.HelpSheet.extendSelection, "⇧↑ / ⇧↓"),
     ]
 
     private static let ownPrefix = "yatt."
@@ -183,7 +184,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             let rows = keyed(submenu).map { Entry.action($0.title, keyCombo(for: $0)) }
             guard !rows.isEmpty else { continue }
             // The app menu has no title of its own.
-            entries.append(.section(submenu.title.isEmpty ? "Приложение" : submenu.title))
+            entries.append(.section(submenu.title.isEmpty ? L10n.HelpSheet.sectionApp : submenu.title))
             entries.append(contentsOf: rows)
         }
         return entries
@@ -213,7 +214,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         case "\u{1b}": return "⎋"
         case "\u{8}", "\u{7F}": return "⌫"
         case "\u{F728}": return "⌦"
-        case " ": return "Пробел"
+        case " ": return L10n.Common.keySpace
         case "\u{F700}": return "↑"
         case "\u{F701}": return "↓"
         case "\u{F702}": return "←"
@@ -253,7 +254,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         /// The app icon's picture has this much clear room around its tile.
         static let iconClear: CGFloat = 3
         static let gap: CGFloat = 16
-        /// Radian's sheet (owner 2026-12-13): the app's icon on top, a glass
+        /// Metrics's sheet (owner 2026-12-13): the app's icon on top, a glass
         /// slab with wide corners, one button across the foot.
         static let icon: CGFloat = 32
         static let radius: CGFloat = 32
@@ -265,12 +266,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         static let sectionExtra: CGFloat = 8
     }
 
-    /// The panel over the main window, as Radian shows its own (owner
+    /// The panel over the main window, as Metrics shows its own (owner
     /// 2026-12-13). Not `beginSheet`: a system sheet draws its own plate
     /// behind the glass, with tighter corners — a second, white frame.
     func makePanelWindow() -> NSWindow {
         let window = PanelWindow(contentViewController: self)
-        window.title = "Сочетания клавиш"
+        window.title = L10n.HelpSheet.title
         window.styleMask = [.borderless]
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -330,13 +331,13 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         Keyboard.practised = entries.flatMap { entry -> [Set<String>] in
             guard case .action(_, let keys) = entry else { return [] }
             return keys.components(separatedBy: " / ").map {
-                Set(Self.plates(of: $0).map { $0 == "Пробел" ? "␣" : $0 })
+                Set(Self.plates(of: $0).map { $0 == L10n.Common.keySpace ? "␣" : $0 })
             }
         }.filter { !$0.isSubset(of: Keyboard.modifiers) }
 
         // The window's heading above the list (owner request 2026-12-12:
         // the first section of the menu must not stand in for the title).
-        let title = NSTextField(labelWithString: "Сочетания клавиш")
+        let title = NSTextField(labelWithString: L10n.HelpSheet.title)
         title.font = .systemFont(ofSize: 15, weight: .bold)
         title.textColor = .labelColor
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -350,12 +351,12 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         // scrollbar beside the rows, not over them.
         let table = NSTableView()
         let actionColumn = NSTableColumn(identifier: .init("action"))
-        actionColumn.title = "Действие"
+        actionColumn.title = L10n.HelpSheet.action
         actionColumn.width = 300
         actionColumn.minWidth = 120
         table.addTableColumn(actionColumn)
         let keysColumn = NSTableColumn(identifier: .init("keys"))
-        keysColumn.title = "Сочетание"
+        keysColumn.title = L10n.HelpSheet.combo
         keysColumn.width = 160
         keysColumn.minWidth = 80
         keysColumn.resizingMask = .autoresizingMask
@@ -403,7 +404,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
         // «Понятно» closes the sheet: ⏎ is the default button, Esc rides a
         // hidden cancel button — the standard sheet pattern.
-        let done = SheetButton(title: "Понятно", target: self, action: #selector(close))
+        let done = SheetButton(title: L10n.Common.ok, target: self, action: #selector(close))
         done.isBordered = false
         done.font = .systemFont(ofSize: 13, weight: .semibold)
         done.keyEquivalent = "\r"
@@ -474,7 +475,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
             let glass = NSGlassEffectView(frame: root.bounds)
             glass.cornerRadius = Metrics.radius
             glass.autoresizingMask = [.width, .height]
-            // Frosted enough to read over anything behind, as Radian's is.
+            // Frosted enough to read over anything behind, as Metrics's is.
             let frost = Frost(frame: root.bounds)
             frost.autoresizingMask = [.width, .height]
             frost.radius = Metrics.radius
@@ -731,6 +732,8 @@ final class PanelSheet: NSObject {
     private let plate: NSView
     private let scrim: Scrim
     private weak var host: NSWindow?
+
+    static var isFree: Bool { shown == nil }
 
     /// `onScrimClick` answers a click outside the plate; `nil` (the space
     /// sheets) leaves those clicks to nothing.

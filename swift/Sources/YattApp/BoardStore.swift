@@ -133,7 +133,13 @@ final class BoardStore {
         if let id = core.runningSpace() { selectSpace(id) }
     }
 
+    /// Every change of data passes here (read-only until the update).
+    private func gate() throws {
+        guard UpdateLock.allowsEdit() else { throw UpdateRequired() }
+    }
+
     func createSpace(name: String) throws {
+        try gate()
         selectSpace(try adding { try core.createSpace(name: name) })
     }
 
@@ -144,12 +150,14 @@ final class BoardStore {
     }
 
     func renameSpace(_ id: String, name: String) throws {
+        try gate()
         try core.renameSpace(space: id, name: name)
         spaces = core.spaces()
         spaceDidChange()
     }
 
     func setSpaceColor(_ id: String, _ color: UInt8) throws {
+        try gate()
         try core.setSpaceColor(space: id, color: color)
         spaces = core.spaces()
         refreshAccent()
@@ -164,11 +172,13 @@ final class BoardStore {
 
     /// The tabs have already taken their places: nothing is drawn anew.
     func moveSpace(_ id: String, to index: Int) throws {
+        try gate()
         try core.moveSpace(space: id, to: UInt32(max(0, index)))
         spaces = core.spaces()
     }
 
     func deleteSpace(_ id: String) throws {
+        try gate()
         try core.deleteSpace(space: id)
         openSpace(currentSpace)
         spaceDidChange()
@@ -179,33 +189,39 @@ final class BoardStore {
     }
 
     func addColumn(name: String) throws {
+        try gate()
         _ = try core.addColumn(space: currentSpace, name: name, icon: "tray")
         columnsChanged()
     }
 
     /// A column for any space, the open one or not.
     func addColumn(name: String, icon: String, space: String) throws -> ColumnId {
+        try gate()
         let id = try core.addColumn(space: space, name: name, icon: icon)
         columnsChanged()
         return id
     }
 
     func updateColumn(_ id: ColumnId, name: String, icon: String) throws {
+        try gate()
         try core.updateColumn(column: id, name: name, icon: icon)
         columnsChanged()
     }
 
     func moveColumn(_ id: ColumnId, to index: Int) throws {
+        try gate()
         try core.moveColumn(column: id, index: UInt32(max(index, 0)))
         columnsChanged()
     }
 
     func setDoneColumn(_ id: ColumnId) throws {
+        try gate()
         try core.setDoneColumn(column: id)
         columnsChanged()
     }
 
     func deleteColumn(_ id: ColumnId, moveTo: ColumnId?) throws {
+        try gate()
         try core.deleteColumn(column: id, moveTo: moveTo)
         columnsChanged()
     }
@@ -297,6 +313,8 @@ final class BoardStore {
     @discardableResult
     func dispatch(_ commands: [Command]) throws -> UInt64? {
         guard !commands.isEmpty else { return nil }
+        // Read-only: stopping the timer is the one change still taken.
+        if commands != [.timerStop] { try gate() }
         let command: Command
         if commands.count == 1 {
             command = commands[0]

@@ -37,8 +37,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     /// A click on the icon while something is ticked.
     var onSweep: (() -> Void)?
     private let badge = DoneBadge()
-    private let iconControl = HeaderControl("Убрать готовые в «Готово»")
-    private let titleControl = HeaderControl("Значок колонки")
+    private let iconControl = HeaderControl(L10n.Column.sweepDone)
+    private let titleControl = HeaderControl(L10n.Column.iconColumn)
     private let pencil = NSImageView()
     private var pencilShown = false
     private let titleFade = CAGradientLayer()
@@ -240,7 +240,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         // A plate under the sign only where a click does something.
         iconControl.fills = count > 0
         iconControl.round = 10
-        iconControl.toolTip = count > 0 ? "Убрать готовые в «Готово»" : nil
+        iconControl.toolTip = count > 0 ? L10n.Column.sweepDone : nil
         if appears {
             badge.alphaValue = 0
             Glide.alpha(badge, to: 1, law: Motion.fast.eased)
@@ -438,6 +438,17 @@ extension NSAttributedString.Key {
 /// но ломает межстрочный интервал, поэтому сдвигаем отрисовку фрагмента
 /// целиком: геометрия строк, переносы и интервалы не меняются.
 final class CenteredTextLayoutFragment: NSTextLayoutFragment {
+    /// The column whose marks (the note, the agent) follow this line: drawn
+    /// with the words, on the same surface, they cannot slide apart.
+    weak var marked: ColumnTextView?
+
+    /// Room past the last letter for the marks.
+    override var renderingSurfaceBounds: CGRect {
+        super.renderingSurfaceBounds.union(CGRect(
+            x: 0, y: -4, width: layoutFragmentFrame.width + 60, height: layoutFragmentFrame.height + 8
+        ))
+    }
+
     override func draw(at renderingOrigin: CGPoint, in context: CGContext) {
         // Shift by where TextKit actually put the baseline, not by a formula
         // of what it should have done: the formula left the text ~0.7 pt
@@ -474,6 +485,11 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
             in: context
         )
         context.restoreGState()
+        // TextKit draws on the main thread.
+        nonisolated(unsafe) let (fragment, canvas) = (self, context)
+        MainActor.assumeIsolated {
+            fragment.marked?.drawMarks(of: fragment, at: renderingOrigin, in: canvas)
+        }
     }
 }
 
@@ -558,6 +574,10 @@ private final class DecorationOverlay: NSView {
 }
 
 final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerDelegate, PointerZones {
+    override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
+        UpdateLock.allowsEdit() && super.shouldChangeText(in: range, replacementString: replacementString)
+    }
+
     /// The column shown; in page mode, the column that holds the task.
     private(set) var column: ColumnId
     let store: BoardStore
@@ -652,16 +672,39 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     /// Page mode: ↓ on the last line leaves the list for the text below.
-    var onMoveDownPastEnd: (() -> Void)?
+    var onMoveDownPastEnd: ((_ x: CGFloat) -> Void)?
 
     override func moveDown(_ sender: Any?) {
-        let before = selectedRange()
+        if isPage, caretOnLine(last: true), let leave = onMoveDownPastEnd {
+            leave(caretWindowX)
+            return
+        }
         super.moveDown(sender)
-        let length = (string as NSString).length
-        if isPage, before.length == 0, selectedRange().location == length,
-           before.location == length
-        {
-            onMoveDownPastEnd?()
+    }
+
+    /// Set by the board: animates several ticked tasks at once.
+    var onTickMany: ((Set<String>, () -> Void) -> Void)?
+
+    private func tickPicked(_ done: Bool) {
+        let editors = BlockPick.ids.isEmpty ? [self] : peers?() ?? [self]
+        // From the bottom up: subtasks before the parent that takes them
+        // along, and «Готово» receives the tasks in their own order.
+        let picked = editors.reversed().flatMap { editor in
+            editor.rows.indices.reversed().filter { editor.isPicked($0) }.map { editor.rows[$0] }
+        }.filter { $0.done != done }
+        guard !picked.isEmpty else { return }
+        var failed = false
+        let toggle = { [store] in
+            do { try store.dispatch(picked.map { .toggle(id: $0.id) }) } catch { failed = true }
+        }
+        if let onTickMany {
+            onTickMany(Set(picked.map(\.taskId)), toggle)
+        } else {
+            toggle()
+        }
+        if failed {
+            NSSound.beep()
+            store.reloadAll()
         }
     }
 
@@ -801,7 +844,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             guard let note else { continue }
             Glide.value(self, "note-\(note)", from: noteFold[note] ?? 0, to: to, law: Motion.fast.eased) { [weak self] value in
                 self?.noteFold[note] = value
-                self?.overlay?.needsDisplay = true
+                self?.redrawMarks()
             }
         }
         hoveredNote = id
@@ -927,8 +970,114 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var litBranches: Set<String> = []
     var hiddenBranches: [String: CGFloat] = [:]
     var drawnBranches: [String: CGFloat] = [:]
-    func redrawDecorations() { overlay?.needsDisplay = true }
-    @objc private func agentMoved() { overlay?.needsDisplay = true }
+    func redrawDecorations() {
+        overlay?.needsDisplay = true
+        redrawMarks()
+        if !orbits.isEmpty { DispatchQueue.main.async { [weak self] in self?.syncOrbits() } }
+    }
+    @objc private func agentMoved() {
+        shimmers.values.forEach { $0.removeFromSuperlayer() }
+        shimmers = [:]
+        syncOrbits()
+        redrawDecorations()
+    }
+
+    /// Note sheets circling an agent's sign, by task.
+    private var orbits: [String: NoteOrbit] = [:]
+
+    private func wantsOrbit(_ index: Int) -> Bool {
+        rows[index].hasNote && AgentPresence.shows(rows[index].taskId) && !noteFlying.contains(rows[index].taskId)
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func syncOrbits() {
+        // A task or its note gone: its sheet goes at once.
+        for (id, view) in orbits where !rows.contains(where: { $0.taskId == id && $0.hasNote }) {
+            view.removeFromSuperview()
+            orbits[id] = nil
+        }
+        guard let overlay, window != nil else { return }
+        for index in rows.indices {
+            let id = rows[index].taskId
+            guard let rect = noteBadge(index) else { continue }
+            let wanted = wantsOrbit(index)
+            if let view = orbits[id] {
+                view.centre(on: rect)
+                // Read again on its way down: it goes up anew.
+                if wanted, view.isLeaving {
+                    view.removeFromSuperview()
+                    orbits[id] = nil
+                } else {
+                    if !wanted {
+                        view.leave { [weak self, weak view] in
+                            guard let self, let view, orbits[id] === view else { return }
+                            orbits[id] = nil
+                            redrawDecorations()
+                            DispatchQueue.main.async { view.removeFromSuperview() }
+                        }
+                    }
+                    continue
+                }
+            }
+            if wanted { orbits[id] = NoteOrbit(around: rect, in: overlay, sign: AgentPresence.icon) }
+        }
+    }
+
+    private var shimmers: [String: CALayer] = [:]
+
+    /// A band of light runs along the words of a task an agent is at: the
+    /// words themselves, in the paper's colour, seen through a moving slit.
+    private func shimmer(_ index: Int) {
+        let id = rows[index].taskId
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let overlay, let ground = overlay.layer,
+              let manager = textLayoutManager, let content = manager.textContentManager,
+              index + firstRowParagraph < paragraphStarts.count,
+              let location = content.location(
+                  content.documentRange.location, offsetBy: paragraphStarts[index + firstRowParagraph]),
+              let fragment = manager.textLayoutFragment(for: location)
+        else { return }
+        let origin = textContainerOrigin
+        let frame = fragment.layoutFragmentFrame
+        let bounds = fragment.renderingSurfaceBounds
+        let room = bounds.offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
+        let key = "\(rows[index].title)|\(room)"
+        if shimmers[id]?.name == key { return }
+        shimmers[id]?.removeFromSuperlayer()
+        let scale = window?.backingScaleFactor ?? 2
+        let words = NSImage(size: room.size, flipped: true) { [effectiveAppearance] rect in
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                guard let context = NSGraphicsContext.current?.cgContext else { return }
+                fragment.draw(at: CGPoint(x: -bounds.minX, y: -bounds.minY), in: context)
+                context.setBlendMode(.sourceIn)
+                context.setFillColor(Palette.contentBG.withAlphaComponent(0.7).cgColor)
+                context.fill(rect)
+            }
+            return true
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let layer = CALayer()
+        layer.name = key
+        layer.frame = room
+        layer.contents = words.layerContents(forContentsScale: scale)
+        layer.contentsScale = scale
+        let slit = CAGradientLayer()
+        slit.frame = CGRect(origin: .zero, size: room.size)
+        slit.startPoint = CGPoint(x: 0, y: 0.5)
+        slit.endPoint = CGPoint(x: 1, y: 0.5)
+        slit.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        slit.locations = [-0.6, -0.3, 0]
+        let run = CABasicAnimation(keyPath: "locations")
+        run.fromValue = [-0.6, -0.3, 0]
+        run.toValue = [1, 1.3, 1.6]
+        run.duration = Motion.Time.sweep
+        run.repeatCount = .infinity
+        slit.add(run, forKey: "run")
+        layer.mask = slit
+        ground.addSublayer(layer)
+        CATransaction.commit()
+        shimmers[id] = layer
+    }
 
     var hidesTree = false {
         didSet { needsDisplay = true }
@@ -948,6 +1097,61 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             index, lineTop: textContainerOrigin.y + fragment.layoutFragmentFrame.minY,
             originX: textContainerOrigin.x
         )
+    }
+
+    /// A picture of the dragged rows as they will wrap `shift` levels from
+    /// where they are: indented there for the shot and put back at once —
+    /// nothing of it reaches the screen.
+    func picture(of rowIds: [String], shifted shift: Int) -> (image: NSImage, split: CGFloat)? {
+        guard let storage = textStorage else { return nil }
+        let indices = rows.indices.filter { rowIds.contains(rows[$0].id) }
+        guard let first = rowIds.first else { return nil }
+        func indent(by levels: Int) {
+            storage.beginEditing()
+            for index in indices {
+                let paragraph = index + firstRowParagraph
+                guard paragraph < paragraphStarts.count, paragraphStarts[paragraph] < storage.length
+                else { continue }
+                let range = (storage.string as NSString)
+                    .paragraphRange(for: NSRange(location: paragraphStarts[paragraph], length: 0))
+                guard let old = storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
+                    as? NSParagraphStyle, let style = old.mutableCopy() as? NSMutableParagraphStyle
+                else { continue }
+                style.headIndent += CGFloat(levels) * Layout.nestingStep
+                style.firstLineHeadIndent += CGFloat(levels) * Layout.nestingStep
+                storage.addAttribute(.paragraphStyle, value: style, range: range)
+                rows[index].depth = .init(Int(rows[index].depth) + levels)
+            }
+            storage.endEditing()
+        }
+        // The drag's pictures lie over the text; they stay out of the shot.
+        let covers = subviews.compactMap { $0 as? DragStage }.filter { !$0.isHidden }
+        covers.forEach { $0.isHidden = true }
+        indent(by: shift)
+        liftedRow = first
+        rendersAll = true
+        defer {
+            indent(by: -shift)
+            liftedRow = nil
+            rendersAll = false
+            covers.forEach { $0.isHidden = false }
+            needsDisplay = true
+        }
+        let frames = rowBlocks().filter { rowIds.contains($0.rowId) }.map(\.frame)
+        guard let frame = frames.dropFirst().reduce(frames.first, { $0?.union($1) }),
+              let rep = bitmapImageRepForCachingDisplay(in: frame)
+        else { return nil }
+        cacheDisplay(in: frame, to: rep)
+        let image = NSImage(size: frame.size)
+        image.addRepresentation(rep)
+        return (image, textEnd(of: first, block: frames[0].height))
+    }
+
+    /// How far down a row's block its words end: what hangs under them (its
+    /// pictures) starts there.
+    func textEnd(of rowId: String, block height: CGFloat) -> CGFloat {
+        let images = rows.first { $0.id == rowId }?.images ?? []
+        return height - TaskImages.blockHeight(images) - Layout.rowSpacing / 2
     }
 
     /// Where the first block starts (under the Backlog's placeholder line).
@@ -1186,6 +1390,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let overlay = DecorationOverlay(frame: bounds)
         overlay.owner = self
         overlay.autoresizingMask = [.width, .height]
+        // Drawn anew at every size: stretched old pixels slid the note marks
+        // away from their words while the window was pulled.
+        overlay.layerContentsRedrawPolicy = .duringViewResize
+        overlay.layerContentsPlacement = .topLeft
         self.overlay = overlay
         NotificationCenter.default.addObserver(
             self, selector: #selector(agentMoved), name: AgentPresence.changed, object: nil
@@ -1202,7 +1410,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         textLayoutFragmentFor location: any NSTextLocation,
         in textElement: NSTextElement
     ) -> NSTextLayoutFragment {
-        CenteredTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
+        let fragment = CenteredTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
+        fragment.marked = self
+        return fragment
     }
 
     // MARK: - Rows
@@ -1257,10 +1467,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         (isPage && index > 0 ? 8 : Layout.rowSpacing)
             + TaskImages.blockHeight(list[index].images)
             + (isTitleRow(index) && list.count > 1 ? Self.subtasksHeaderHeight : 0)
-            + (isTitleRow(index) && props != nil ? Self.propsHeight : 0)
+            + (isTitleRow(index) && props != nil ? propsHeight : 0)
     }
 
-    static let propsHeight: CGFloat = 64
+    /// The room the properties take; changing it lays the title out again.
+    var propsHeight: CGFloat = 0 {
+        didSet { if oldValue != propsHeight, props != nil { roomForProps() } }
+    }
 
     /// Moves the page's big checkbox sideways: a note window stands it under
     /// its yellow light.
@@ -1275,13 +1488,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             oldValue?.removeFromSuperview()
             if let props { addSubview(props) }
             needsLayout = true
-            guard (oldValue == nil) != (props == nil), !rows.isEmpty, let textStorage,
-                  let range = titleRange(0) else { return }
-            textStorage.setAttributes(
-                rowAttributes(0, in: rows), range: (string as NSString).paragraphRange(for: range)
-            )
-            needsDisplay = true
+            guard (oldValue == nil) != (props == nil) else { return }
+            roomForProps()
         }
+    }
+
+    private func roomForProps() {
+        needsLayout = true
+        guard !rows.isEmpty, let textStorage, let range = titleRange(0) else { return }
+        textStorage.setAttributes(
+            rowAttributes(0, in: rows), range: (string as NSString).paragraphRange(for: range)
+        )
+        needsDisplay = true
     }
 
     private func placeProps() {
@@ -1290,8 +1508,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         else { return }
         props.frame = NSRect(
             x: textContainerOrigin.x,
-            y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + 6,
-            width: bounds.width - textContainerOrigin.x, height: Self.propsHeight - 8
+            y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + TaskProps.lead,
+            width: bounds.width - textContainerOrigin.x, height: propsHeight - TaskProps.lead - 2
         )
     }
 
@@ -1366,6 +1584,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
 
         let focus = currentFocus()
+        let caretWasSeen = caretRow.flatMap(rowArea).map { $0.intersects(visibleRect) } ?? true
         let text = render(effective)
         let attributed = attributedText(effective)
         // Attributes carry the checkbox state, so compare the whole attributed
@@ -1406,9 +1625,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                   index + firstRowParagraph < paragraphStarts.count
         {
             let titleLength = (rows[index].title as NSString).length
+            // A caret scrolled out of view stays there: a tick further down
+            // must not pull the column back to it.
             setCaret(
                 paragraphStarts[index + firstRowParagraph]
-                    + min(focus.offset, titleLength)
+                    + min(focus.offset, titleLength),
+                reveal: caretWasSeen
             )
         } else {
             clampSelection()
@@ -1611,6 +1833,53 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         refreshHeight(viewportHeight: viewportHeight)
     }
 
+    // The scroll view resizes the editor by itself, before anyone asks: the
+    // old line breaks are only here to be seen.
+    override func setFrameSize(_ newSize: NSSize) {
+        var newSize = newSize
+        // A tick at the bottom must not pull the column down the screen: what
+        // is in view stays, and the room left empty goes as it is scrolled
+        // away. Held here: AppKit shrinks the view by itself as rows leave.
+        if !isPage, let scroll = enclosingScrollView, scroll.contentView.bounds.minY > 0.5 {
+            let seen = scroll.contentView.bounds.maxY - scroll.contentInsets.bottom
+            newSize.height = max(newSize.height, min(seen, frame.height))
+        }
+        guard frame.width > 1, abs(frame.width - newSize.width) > 0.5 else {
+            return super.setFrameSize(newSize)
+        }
+        let anchor = topRow()
+        super.setFrameSize(newSize)
+        strideCache.removeAll()
+        // The words take their new breaks in the same frame as the marks
+        // and pictures around them.
+        textLayoutManager?.textViewportLayoutController.layoutViewport()
+        if let anchor {
+            refreshHeight()
+            hold(anchor)
+        }
+    }
+
+    /// The first row in view and how far under the top it stands; nil at the
+    /// very top, which stays put by itself.
+    private func topRow() -> (rowId: String, offset: CGFloat)? {
+        guard !isPage, window != nil, !rows.isEmpty, rows.count <= 300,
+              let top = enclosingScrollView?.contentView.bounds.minY, top > 0.5,
+              let block = rowBlocks().first(where: { $0.frame.maxY > top })
+        else { return nil }
+        return (block.rowId, block.frame.minY - top)
+    }
+
+    /// What was at the top stays at the top, however the rows above wrap.
+    private func hold(_ anchor: (rowId: String, offset: CGFloat)) {
+        guard let scroll = enclosingScrollView,
+              let block = rowBlocks().first(where: { $0.rowId == anchor.rowId })
+        else { return }
+        let clip = scroll.contentView
+        let spot = NSPoint(x: clip.bounds.minX, y: block.frame.minY - anchor.offset)
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: spot, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
     private func refreshHeight(viewportHeight: CGFloat? = nil) {
         if isPage, let layoutManager = textLayoutManager {
             // A page is short and sits inside the pane's scroll view: lay it
@@ -1626,7 +1895,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 return false
             }
             var bottom = last?.layoutFragmentFrame.maxY ?? 0
-            if rows.count <= 1, props != nil { bottom += Self.propsHeight }
+            if rows.count <= 1, props != nil { bottom += propsHeight }
             // The room kept after the last row for its pictures is not part
             // of its frame: without it the note below ran under them.
             if rows.count > 1, let row = rows.last {
@@ -2226,7 +2495,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard let id = translator.touchedTaskIds(rows: liveRows(), selection: selectedRange()).first
         else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.allowedContentTypes = [.image, .mpeg4Movie, .quickTimeMovie]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK else { return }
@@ -2414,11 +2683,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return (rows[index].taskId, max(0, selection.location - paragraphStarts[paragraph]))
     }
 
-    func setCaret(_ offset: Int) {
+    func setCaret(_ offset: Int, reveal: Bool = true) {
         let length = (string as NSString).length
         let clamped = min(max(offset, 0), length)
         setSelectedRange(NSRange(location: clamped, length: 0))
-        if window?.firstResponder === self {
+        if reveal, window?.firstResponder === self {
             scrollRangeToVisible(selectedRange())
         }
     }
@@ -2501,23 +2770,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 onDragTask?(rows[index].taskId, event)
                 return
             }
-            flushPendingRename()
-            do {
-                // A ticked task glides to «Готово».
-                var failure: Error?
-                let toggle = { [store] in
-                    do { try store.dispatch([.toggle(id: row.id)]) } catch { failure = error }
-                }
-                if let onTick {
-                    onTick(row.taskId, toggle)
-                } else {
-                    toggle()
-                }
-                if let failure { throw failure }
-            } catch {
-                NSSound.beep()
-                store.reloadAll()
-            }
+            tick(row)
             return
         }
 
@@ -2536,14 +2789,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             return
         }
 
-        // A picture drags its task; a plain click looks at it.
+        // A picture drags its task; a double click looks at it.
         if let index = pictureRow(at: point) {
             if startsDrag(event) {
                 if !isPage { onDragTask?(rows[index].taskId, event) }
             } else {
                 window?.makeFirstResponder(self)
-                let hit = pictureSet(at: point)
-                PicturePreview.shared.show(paths: rows[index].images, at: hit?.index ?? 0, from: self)
+                if event.clickCount == 2 {
+                    let hit = pictureSet(at: point)
+                    PicturePreview.shared.show(paths: rows[index].images, at: hit?.index ?? 0, from: self)
+                }
             }
             return
         }
@@ -2575,7 +2830,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func checkboxRow(at point: NSPoint) -> TaskRow? {
         guard let layoutManager = textLayoutManager else { return nil }
-        if isPage, !rows.isEmpty,
+        if isPage, !titleCheckPinned, !rows.isEmpty,
            checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x)
            .insetBy(dx: -10, dy: -10).contains(point)
         {
@@ -2622,7 +2877,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// 20 under the title, 32 above the first subtask, rule 8 after the word.
     private func drawSubtasksHeader(top: CGFloat, originX: CGFloat) {
         let label = NSAttributedString(
-            string: "Подзадачи",
+            string: L10n.Column.subtasks,
             attributes: [
                 .font: NSFont.systemFont(ofSize: Typography.detailTaskSize),
                 .foregroundColor: Palette.textSecondary,
@@ -2663,7 +2918,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // Once the rows are in and laid out, a new plate has its place.
         DispatchQueue.main.async { [weak self] in
             for row in changed where row.hasNote { self?.sail(row.taskId, arrives: true) }
-            self?.overlay?.needsDisplay = true
+            self?.redrawDecorations()
         }
     }
 
@@ -2672,6 +2927,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             noteFlying.remove(id)
             return
         }
+        orbits.removeValue(forKey: id)?.removeFromSuperview()
         let done: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             // Written or wiped while it flew: only now does the next one go.
@@ -2679,8 +2935,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 sail(id, arrives: row.hasNote)
             } else {
                 noteFlying.remove(id)
+                syncOrbits()
             }
-            self.overlay?.needsDisplay = true
+            self.redrawDecorations()
         }
         if arrives {
             NoteLanding.fly(to: rect, in: overlay, done: done)
@@ -2720,9 +2977,48 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         )
     }
 
+    fileprivate func drawMarks(of fragment: NSTextLayoutFragment, at point: CGPoint, in context: CGContext) {
+        guard let paragraph = paragraphIndex(for: fragment.rangeInElement.location) else { return }
+        let index = paragraph - firstRowParagraph
+        guard rows.indices.contains(index) else { return }
+        let frame = fragment.layoutFragmentFrame
+        context.saveGState()
+        // The marks are measured in the editor's coordinates.
+        context.translateBy(
+            x: point.x - textContainerOrigin.x - frame.minX,
+            y: point.y - textContainerOrigin.y - frame.minY
+        )
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            drawNoteBadge(index)
+            drawAgentMark(index)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        context.restoreGState()
+    }
+
+    /// The paragraphs' own views draw the marks: when a mark changes they
+    /// are the ones to redraw.
+    private func redrawMarks() {
+        func walk(_ view: NSView) {
+            for sub in view.subviews where !(sub is DragStage) {
+                if String(describing: type(of: sub)) == "_NSTextViewportElementView" {
+                    sub.needsDisplay = true
+                } else {
+                    walk(sub)
+                }
+            }
+        }
+        walk(self)
+    }
+
     /// The agent's sign after the words of a task it is at.
     private func drawAgentMark(_ index: Int) {
         guard AgentPresence.shows(rows[index].taskId), !isTitleRow(index), let at = lineEnd(index) else { return }
+        shimmer(index)
+        // With a note, the sign is in the middle of its sheet's ring.
+        if orbits[rows[index].taskId] != nil || wantsOrbit(index) { return }
         let x = at.x + 6 + (rows[index].hasNote ? Self.badgeSize.width + 5 : 0)
         AgentPresence.icon.draw(
             in: NSRect(x: min(x, bounds.width - 18), y: at.y - 7.5, width: 15, height: 15),
@@ -2732,7 +3028,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
-        guard let rect = noteBadge(index), !noteFlying.contains(rows[index].taskId) else { return }
+        guard let rect = noteBadge(index), !noteFlying.contains(rows[index].taskId),
+              orbits[rows[index].taskId] == nil, !wantsOrbit(index) else { return }
         // A search that found the note lights its plate.
         if store.noteMatches(rows[index]) {
             SoftSelection.found.setFill()
@@ -2842,34 +3139,27 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         var frame = CheckboxMotion.Frame(state)
         if rowIndex >= 0 {
             // A box first seen under the caret was just typed into being.
-            frame = checkboxMotion.frame(
-                for: rows[rowIndex].taskId, state: state,
-                born: isCaretLine(index), redraw: self
-            )
+            if !(titleCheckPinned && isTitleRow(rowIndex)) {
+                frame = checkboxMotion.frame(
+                    for: rows[rowIndex].taskId, state: state,
+                    born: isCaretLine(index), redraw: self
+                )
+            }
         }
-        if rowIndex >= 0, rows[rowIndex].id == liftedRow {
+        if titleCheckPinned, rowIndex >= 0, isTitleRow(rowIndex) {
+            // The pane draws it, above the scrolling page.
+        } else if rowIndex >= 0, rows[rowIndex].id == liftedRow {
             // Its handle stands here while it is dragged.
         } else if rowIndex >= 0, isTitleRow(rowIndex) {
-            // The same checkbox, enlarged as a whole.
-            let scale = rect.width / Layout.checkboxSize
-            context.saveGState()
-            context.translateBy(x: rect.minX, y: rect.minY)
-            context.scaleBy(x: scale, y: scale)
-            drawCheckbox(
-                CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
-                frame: frame, in: context
-            )
-            context.restoreGState()
+            drawEnlarged(rect, frame: frame, in: context)
         } else {
             drawCheckbox(rect, frame: frame, in: context)
         }
         if rowIndex >= 0 {
-            drawNoteBadge(rowIndex)
-            drawAgentMark(rowIndex)
         }
         if rowIndex >= 0, isTitleRow(rowIndex), rows.count > 1 {
             drawSubtasksHeader(
-                top: origin.y + max(textHeight + (props == nil ? 0 : Self.propsHeight), lineHeight(rowIndex)) + Layout.rowSpacing,
+                top: origin.y + max(textHeight + (props == nil ? 0 : propsHeight), lineHeight(rowIndex)) + Layout.rowSpacing,
                 originX: origin.x
             )
         }
@@ -3158,7 +3448,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     override var needsDisplay: Bool {
-        didSet { if needsDisplay { overlay?.needsDisplay = true } }
+        didSet { if needsDisplay { redrawDecorations() } }
     }
 
     /// Where the empty line after the last "\n" starts, in the text
@@ -3218,6 +3508,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
+        // One selection in the app: it goes where the keys go.
+        if ok, selectedRange().length > 0 {
+            setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+        }
         overlay?.needsDisplay = true
         return ok
     }
@@ -3301,6 +3595,20 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
+    private var drawnPlates: [NSRect] = []
+
+    /// Rows that wrap anew (the column narrows, a level changes) move the
+    /// plates under them, and AppKit repaints only the letters: a plate
+    /// would be left standing where its row was.
+    override func textViewportLayoutControllerDidLayout(_ controller: NSTextViewportLayoutController) {
+        super.textViewportLayoutControllerDidLayout(controller)
+        if selectionPlates() != drawnPlates { needsDisplay = true }
+        // The ⌥ fill is a view of its own: it stays with its task.
+        if let highlight, let area = rowArea(highlight.row), highlight.frame != area {
+            highlight.frame = area
+        }
+    }
+
     /// TextKit's own highlight never shows: the plates and `SoftSelection`
     /// stand for it.
     fileprivate func hushTextHighlight() { SoftSelection.hush(self) }
@@ -3308,7 +3616,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         plateFill.setFill()
-        for plate in selectionPlates() {
+        drawnPlates = selectionPlates()
+        for plate in drawnPlates {
             if isPage {
                 NSBezierPath.smooth(plate, radius: Layout.cardRadius).fill()
             } else {
@@ -3479,6 +3788,70 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private let checkboxMotion = CheckboxMotion()
+    private let titleMotion = CheckboxMotion()
+
+    /// The page's big checkbox is drawn by the pane and stays at the head of
+    /// the note while the page scrolls.
+    var titleCheckPinned = false
+
+    /// Where the big checkbox stands on the page, in the editor's own space.
+    func titleCheckRect() -> NSRect? {
+        guard isPage, !rows.isEmpty else { return nil }
+        return checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x)
+    }
+
+    func drawTitleCheck(in rect: CGRect, view: NSView, context: CGContext) {
+        guard isPage, let row = rows.first else { return }
+        let empty = (paragraphTitle(at: firstRowParagraph) ?? row.title).isEmpty
+        let frame = titleMotion.frame(
+            for: row.taskId, state: empty ? .placeholder : (row.done ? .checked : .unchecked),
+            born: false, redraw: view
+        )
+        drawEnlarged(rect, frame: frame, in: context)
+    }
+
+    /// The same checkbox, enlarged as a whole.
+    private func drawEnlarged(_ rect: CGRect, frame: CheckboxMotion.Frame, in context: CGContext) {
+        let scale = rect.width / Layout.checkboxSize
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.minY)
+        context.scaleBy(x: scale, y: scale)
+        drawCheckbox(
+            CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
+            frame: frame, in: context
+        )
+        context.restoreGState()
+    }
+
+    func tickTitle() {
+        guard let row = rows.first else { return }
+        tick(row)
+    }
+
+    private func tick(_ row: TaskRow) {
+        flushPendingRename()
+        // A box of a picked task ticks every picked one.
+        if let index = rows.firstIndex(where: { $0.id == row.id }), isPicked(index) {
+            tickPicked(!row.done)
+            return
+        }
+        do {
+            // A ticked task glides to «Готово».
+            var failure: Error?
+            let toggle = { [store] in
+                do { try store.dispatch([.toggle(id: row.id)]) } catch { failure = error }
+            }
+            if let onTick {
+                onTick(row.taskId, toggle)
+            } else {
+                toggle()
+            }
+            if let failure { throw failure }
+        } catch {
+            NSSound.beep()
+            store.reloadAll()
+        }
+    }
 
     /// Something is painted over the rows (focus, search, a cut).
     private var veiled: Bool {
@@ -3504,7 +3877,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let frame = fragment.layoutFragmentFrame
             // A subtask's line runs up to its parent, far above the row: past
             // the redrawn area go on to the end of the task.
-            if frame.minY >= relativeRect.maxY {
+            // A page's big checkbox stands above its title's line: a strip
+            // redrawn there alone still has to reach that row.
+            if frame.minY >= relativeRect.maxY + (self.isPage ? Self.iconArea : 0) {
                 guard let paragraph = self.paragraphIndex(for: fragment.rangeInElement.location),
                       self.rows.indices.contains(paragraph - self.firstRowParagraph),
                       self.rows[paragraph - self.firstRowParagraph].depth > 0
@@ -3582,7 +3957,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // compensation; the hint follows them (owner 2026-12-13).
         let baseline = lineTop + lineHeight / 2 + font.capHeight / 2 - 0.5
         let string = NSAttributedString(
-            string: Strings.emptyTaskHint,
+            string: L10n.Task.placeholder,
             attributes: [.font: font, .foregroundColor: Palette.textPlaceholder]
         )
         string.draw(at: CGPoint(
@@ -3610,7 +3985,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // old asc/desc box formula left the placeholder behind.
         let baseline = viewTop + lineHeight / 2 + font.capHeight / 2 - 0.5
         let label = NSAttributedString(
-            string: Strings.placeholder,
+            string: L10n.Column.placeholder,
             attributes: [
                 .font: font,
                 .foregroundColor: Palette.textPlaceholder,

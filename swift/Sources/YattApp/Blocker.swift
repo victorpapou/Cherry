@@ -3,6 +3,7 @@ import ApplicationServices
 import UniformTypeIdentifiers
 import UserNotifications
 import YattFFIBindings
+import YattUI
 
 /// How a forbidden page or app gets shut. Swapped whole if the way changes
 /// (a network filter, another platform); the rules stay in the core.
@@ -17,7 +18,8 @@ protocol BlockEnforcer {
 @MainActor
 final class Blocker: ObservableObject {
     static private(set) var current: Blocker?
-    static let words = "Ты долбоёб, тебе сюда нельзя, пока не закончишь работать"
+    /// The product words (owner 2026-12-18): the joke text is gone.
+    static var words: String { L10n.Blocker.message }
 
     @Published private(set) var rules: BlockRules
     private(set) var active = false

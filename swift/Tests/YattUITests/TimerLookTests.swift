@@ -2,6 +2,7 @@ import XCTest
 import YattFFIBindings
 
 @testable import YattApp
+@testable import YattUI
 
 /// Phase 4c: the pure status-bar logic — the v1 label rules and the
 /// «redraw only when the minute, the phase or the state changes» key.
@@ -12,21 +13,21 @@ final class TimerLookTests: XCTestCase {
     // MARK: minutesLabel (v1 `minutes_label`)
 
     func testMinutesLabelUnderAMinute() {
-        XCTAssertEqual(minutesLabel(59_999), "<1 мин")
-        XCTAssertEqual(minutesLabel(0), "<1 мин")
+        XCTAssertEqual(minutesLabel(59_999), L10n.Duration.underMinute)
+        XCTAssertEqual(minutesLabel(0), L10n.Duration.underMinute)
     }
 
     func testMinutesLabelWholeMinutes() {
-        XCTAssertEqual(minutesLabel(60_000), "1 мин")
-        XCTAssertEqual(minutesLabel(24 * 60_000), "24 мин")
+        XCTAssertEqual(minutesLabel(60_000), L10n.Duration.minutesLong(1))
+        XCTAssertEqual(minutesLabel(24 * 60_000), L10n.Duration.minutesLong(24))
         // v1: past an hour the label switches to the hours form.
-        XCTAssertEqual(minutesLabel(61 * 60_000), "1 ч 01 мин")
+        XCTAssertEqual(minutesLabel(61 * 60_000), L10n.Duration.hoursMinutesLong(1, "01"))
     }
 
     func testMinutesLabelHours() {
         // v1: «1 ч 05 мин» — zero-padded minutes.
-        XCTAssertEqual(minutesLabel(65 * 60_000), "1 ч 05 мин")
-        XCTAssertEqual(minutesLabel(125 * 60_000), "2 ч 05 мин")
+        XCTAssertEqual(minutesLabel(65 * 60_000), L10n.Duration.hoursMinutesLong(1, "05"))
+        XCTAssertEqual(minutesLabel(125 * 60_000), L10n.Duration.hoursMinutesLong(2, "05"))
     }
 
     // MARK: formatClock (v1 `format_clock`, rounds up)
@@ -91,7 +92,7 @@ final class TimerLookTests: XCTestCase {
             remaining: 24 * 60_000, planned: 25 * 60_000
         ))
         XCTAssertEqual(look.disc!, 24.0 / 25.0, accuracy: 0.0001)
-        XCTAssertEqual(look.label, "24 мин")
+        XCTAssertEqual(look.label, L10n.Duration.minutesLong(24))
         XCTAssertFalse(look.dimmed)
     }
 
@@ -109,7 +110,7 @@ final class TimerLookTests: XCTestCase {
             remaining: nil, planned: nil, elapsed: 12 * 60_000
         ))
         XCTAssertNil(look.disc)
-        XCTAssertEqual(look.label, "12 мин")
+        XCTAssertEqual(look.label, L10n.Duration.minutesLong(12))
     }
 
     func testIdleStopwatchLookHasNoLabel() {

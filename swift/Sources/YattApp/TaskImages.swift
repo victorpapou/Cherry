@@ -1,5 +1,7 @@
+import AVFoundation
 import AppKit
 import ImageIO
+import UniformTypeIdentifiers
 import YattUI
 
 /// The images of a task under its text: one image, two side by side, or from
@@ -90,7 +92,14 @@ enum TaskImages {
             return CGSize(width: diameter * 0.8, height: diameter * 0.6)
         }
         let scale = diameter / hypot(size.width, size.height)
-        return CGSize(width: size.width * scale, height: size.height * scale)
+        return CGSize(width: size.width * scale, height: max(size.height * scale, Layout.imageMinHeight))
+    }
+
+    /// The middle of `image` with the proportions of `size` (aspect fill).
+    static func fill(_ image: CGSize, to size: CGSize) -> CGRect {
+        let scale = max(size.width / image.width, size.height / image.height)
+        let crop = CGSize(width: size.width / scale, height: size.height / scale)
+        return CGRect(x: (image.width - crop.width) / 2, y: (image.height - crop.height) / 2, width: crop.width, height: crop.height)
     }
 
     /// Where each picture goes, back to front, in block coordinates: the
@@ -156,15 +165,15 @@ enum TaskImages {
         if let image = thumbnail(path) {
             Palette.imageBacking.setFill()
             rect.fill()
-            // `rect` already has the image's proportions.
             image.draw(
-                in: rect, from: NSRect(origin: .zero, size: image.size),
+                in: rect, from: fill(image.size, to: rect.size),
                 operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
             )
         } else {
             NSColor.quaternaryLabelColor.setFill()
             rect.fill()
         }
+        if isVideo(path) { drawPlayBadge(in: rect) }
         NSGraphicsContext.restoreGraphicsState()
         // A hair just outside the image (it keeps its whole frame) and a rim
         // inside; under the pointer the outline darkens, no thicker.
@@ -193,7 +202,10 @@ enum TaskImages {
     static func pasteboardImageFiles(_ pasteboard: NSPasteboard) -> (paths: [String], cleanup: () -> Void)? {
         if let urls = pasteboard.readObjects(
             forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: ["public.image"]]
+            options: [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [
+                UTType.image.identifier, UTType.mpeg4Movie.identifier,
+                UTType.quickTimeMovie.identifier, "com.apple.m4v-video",
+            ]]
         ) as? [URL], !urls.isEmpty {
             return (urls.map(\.path), {})
         }
@@ -213,8 +225,41 @@ enum TaskImages {
         return ([url.path], { try? FileManager.default.removeItem(at: url) })
     }
 
+    static func isVideo(_ path: String) -> Bool {
+        UTType(filenameExtension: (path as NSString).pathExtension)?.conforms(to: .movie) == true
+    }
+
+    /// The first frame of a video, standing for it until it plays.
+    private static func poster(_ path: String) -> NSImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1120, height: 1120)
+        guard let cg = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    /// The mark that tells a video from a picture.
+    static func drawPlayBadge(in rect: CGRect) {
+        let side = min(44, min(rect.width, rect.height) * 0.6)
+        let circle = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
+        NSColor.black.withAlphaComponent(0.5).setFill()
+        NSBezierPath(ovalIn: circle).fill()
+        let triangle = NSBezierPath()
+        triangle.move(to: CGPoint(x: circle.minX + side * 0.39, y: circle.minY + side * 0.3))
+        triangle.line(to: CGPoint(x: circle.minX + side * 0.39, y: circle.maxY - side * 0.3))
+        triangle.line(to: CGPoint(x: circle.minX + side * 0.71, y: circle.midY))
+        triangle.close()
+        NSColor.white.setFill()
+        triangle.fill()
+    }
+
     static func thumbnail(_ path: String) -> NSImage? {
         if let hit = cache.object(forKey: path as NSString) { return hit }
+        if isVideo(path) {
+            guard let image = poster(path) else { return nil }
+            cache.setObject(image, forKey: path as NSString)
+            return image
+        }
         guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,

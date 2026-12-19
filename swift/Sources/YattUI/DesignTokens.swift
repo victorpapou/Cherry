@@ -62,28 +62,16 @@ public enum Palette {
     public static var checkboxOn: NSColor { accent }
     /// Checkmark on a filled checkbox — as in the system checkbox (white).
     public static let checkmark = NSColor.alternateSelectedControlTextColor
-    /// Interior of an unchecked checkbox. Owner-approved exception to the
-    /// «system colors only» rule: a custom dynamic color via
-    /// `NSColor(name:dynamicProvider:)` (the only such token). History:
-    /// 2026-12-11 Sketch had `#121212` on dark / white on light; 2026-12-12
-    /// (фаза 4d) that was pinned as the token. Later on 2026-12-12 the owner
-    /// rejected both Sketch values — dark `#121212` sits *below* the column
-    /// background `#1E1E1E` (must be lighter) and light `#FFFFFF` is invisible
-    /// on the near-white column — and delegated the choice («подбери фон для
-    /// нее пж»). Picked: dark `#333333` — noticeably lighter than the column
-    /// background `#1E1E1E`, the same quiet neutral plate tone the mock uses
-    /// for the header capsule fill; light `#E6E6E6` — clearly visible on the
-    /// white column and ≈ what `NSColor.systemFill` resolves to over white
-    /// (≈228), i.e. the system's own quiet fill, not an accent.
-    /// `Type new task`'s placeholder stays fill-less.
-    public static let checkboxOffFill = NSColor(name: nil) { appearance in
-        switch appearance.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark]) {
-        case .darkAqua, .vibrantDark:
-            return NSColor(srgbRed: 0x33 / 255.0, green: 0x33 / 255.0, blue: 0x33 / 255.0, alpha: 1) // rgb(51, 51, 51)
-        default:
-            return NSColor(srgbRed: 0xE6 / 255.0, green: 0xE6 / 255.0, blue: 0xE6 / 255.0, alpha: 1) // rgb(230, 230, 230)
-        }
-    }
+    /// Interior of an unchecked checkbox. Owner 2026-12-18: the fill works
+    /// on transparency only — a translucent ink, so the selection plate
+    /// (and any ground) shows through the box. The neutral shade is kept:
+    /// 0.095 white over the dark column `#1E1E1E` composites to the old
+    /// `#333333`; 0.095 black over the near-white column composites to the
+    /// old `#E6E6E6`. History: 2026-12-12 it was the one owner-approved
+    /// opaque custom color (dark `#333333` / light `#E6E6E6`); on white
+    /// selection plates the opaque grey read dead, so the owner moved it
+    /// to alpha. `Type new task`'s placeholder stays fill-less.
+    public static let checkboxOffFill = ink(0.095)
     /// Live Sketch: both Active/False and Inactive/False use `#4D4D4D`
     /// (1.5 Inside), so both borders map to the same system color.
     /// A half-point frame, barely there, as in the owner's picture
@@ -114,6 +102,10 @@ public enum Palette {
     public static let headerGlyph = NSColor.labelColor
     /// The 🍅 chevron — one tone lighter as well (owner 2026-12-12).
     public static let headerGlyphMuted = NSColor.secondaryLabelColor
+    /// A bare icon button (no glass, no fill of its own): at rest and under
+    /// the pointer. Glass buttons take `headerGlyph`.
+    public static let iconRest = NSColor.secondaryLabelColor
+    public static let iconHover = NSColor.labelColor
 }
 
 /// Geometry from `design/tokens.md` §3–§6.
@@ -201,10 +193,27 @@ public enum Layout {
     /// Sketch Check States → Image: the images sit under the text after a gap
     /// of 10 in a stack with 4 pt padding top and bottom (64 high).
     public static let imageGap: CGFloat = 10
+    /// A picture or video in the note that was never resized is at most this
+    /// high (owner 2026-12-19: a tall narrow one was huge).
+    public static let mediaMaxHeight: CGFloat = 360
+    /// The grid a pull on the handle steps along, as Notion's resizer does
+    /// (read from its app, 2026-12-19): 48 pt, and 12 pt under 144.
+    public static let mediaStep: CGFloat = 48
+    public static let mediaFineStep: CGFloat = 12
+    public static let mediaFineBelow: CGFloat = 144
+    public static let imageMinPull: CGFloat = 36
+    public static let videoMinPull: CGFloat = 96
+    /// Stored for «as wide as the note», however wide that is.
+    public static let mediaFullWidth: CGFloat = 10_000
     public static let imageStackPad: CGFloat = 4
     /// Every task picture is inscribed in a circle of this diameter.
     public static let imageCircleDiameter: CGFloat = 76
-    public static let imageRadius: CGFloat = 12
+    /// Owner 2026-12-19: a very wide picture is never a flat strip — it is
+    /// at least this high, its sides cropped. A 16:9 one is not touched.
+    public static let imageMinHeight: CGFloat = 36
+    /// Owner 2026-12-19: «делай у всех 8» — same radius for single images
+    /// and stacks (was 12 for a single one).
+    public static let imageRadius: CGFloat = 8
     /// Sketch «Картинка» (2026-12-12): three borders, bottom to top — 2 pt
     /// Outside (3 since 2026-12-12) in the window fill (#1e1e1e), 0.5 pt Outside #121212, 1 pt
     /// Inside white 25% (#ffffff40); all Normal blend.
@@ -319,12 +328,8 @@ public enum Typography {
 /// Interface strings, verbatim from the Sketch mock. Column titles live in
 /// `ColumnId.presentations` — the column template — not here.
 public enum Strings {
-    public static let appTitle = "Начать"
-    /// Sketch: «Type new task» (7C85A125) — без многоточия.
-    public static let placeholder = "Type new task"
-    /// Hint on a task line with no text (owner 2026-12-12).
-    public static let emptyTaskHint = "Что будем делать"
-    public static let subtasks = "Подзадачи"
+    public static var appTitle: String { L10n.App.title }
+    public static var subtasks: String { L10n.Column.subtasks }
 }
 
 /// SF Symbol names. The glyphs are the system font's symbols, never bundled art.
@@ -384,15 +389,15 @@ public enum AccentChoice: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .system: "Как в системе"
-        case .blue: "Синий"
-        case .purple: "Фиолетовый"
-        case .pink: "Розовый"
-        case .red: "Красный"
-        case .orange: "Оранжевый"
-        case .yellow: "Жёлтый"
-        case .green: "Зелёный"
-        case .graphite: "Графит"
+        case .system: L10n.Accent.system
+        case .blue: L10n.Accent.blue
+        case .purple: L10n.Accent.purple
+        case .pink: L10n.Accent.pink
+        case .red: L10n.Accent.red
+        case .orange: L10n.Accent.orange
+        case .yellow: L10n.Accent.yellow
+        case .green: L10n.Accent.green
+        case .graphite: L10n.Accent.graphite
         }
     }
 }

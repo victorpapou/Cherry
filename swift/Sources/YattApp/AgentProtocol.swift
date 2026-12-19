@@ -1,4 +1,5 @@
 import Foundation
+import YattUI
 
 /// The MCP the agent speaks: JSON-RPC, one message a line. The same in the
 /// bridge (`Yatt --mcp`, which the agent starts) and in the app.
@@ -10,7 +11,7 @@ enum AgentProtocol {
 
     typealias Call = (_ name: String, _ arguments: [String: Any]) throws -> String
 
-    static let closed = "Yatt закрыт или доступ для агентов выключен: откройте Yatt → Настройки → Общие."
+    static var closed: String { L10n.Agent.closed }
 
     /// The answer to one message; nil for a notification.
     static func reply(to line: Data, call: Call) -> Data? {
@@ -40,7 +41,7 @@ enum AgentProtocol {
             } catch let error as Failure {
                 (text, failed) = (error.message, true)
             } catch {
-                (text, failed) = ("Не получилось: \(error)", true)
+                (text, failed) = (L10n.Agent.failed(error.localizedDescription), true)
             }
             answer["result"] = ["content": [["type": "text", "text": text]], "isError": failed]
         default:
@@ -83,8 +84,10 @@ enum AgentProtocol {
                  ["id": "string", "column": "string"], required: ["id", "column"]),
             tool("delete_task", "Delete one task; its subtasks move up a level, as with the hand. The board's undo (⌘Z) brings it back.",
                  ["id": "string"], required: ["id"]),
-            tool("append_note", "Add markdown to the end of a task's note.",
+            tool("append_note", "Add markdown to the end of a task's note. ![name](path or http link) puts the picture or video itself there (a video must be a local file).",
                  ["id": "string", "markdown": "string"], required: ["id", "markdown"]),
+            tool("edit_note", "Change or remove part of a task's note. old_text is copied from get_task and must occur once; an empty new_text removes it. A picture or video is removed by passing its whole ![…](…) line.",
+                 ["id": "string", "old_text": "string", "new_text": "string"], required: ["id", "old_text"]),
             tool("add_column", "New column in a space; icon is an SF Symbol name.",
                  ["space": "string", "name": "string", "icon": "string"], required: ["space", "name"]),
         ]

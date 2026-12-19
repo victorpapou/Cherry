@@ -52,6 +52,7 @@ final class BoardView: NSView {
     private(set) weak var pomodoroAnchorView: NSView?
     private var timerState: TimerState?
     private let timerBar = TimerBar()
+
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
     private let headerRule = HeaderRule()
@@ -88,6 +89,21 @@ final class BoardView: NSView {
         needsLayout = true
     }
 
+    /// Стопка тостов над островком (owner 2026-12-19).
+    lazy var toasts: ToastCenter = ToastCenter(host: self) { [weak self] view in
+        guard let self else { return }
+        // Под пилюлей: тост выезжает из-за островка, она рисуется поверх.
+        self.addSubview(view, positioned: .below, relativeTo: self.timerBar)
+    }
+
+    /// The report of a crash since the last launch (owner 2026-12-18).
+    /// `demo` (`YATT_CRASH_TOAST`) кладёт под пилюлю ещё и карточку, чтобы
+    /// сравнить оба облика и посмотреть стопку.
+    func showCrashToast(_ report: URL, demo: Bool = false) {
+        if demo { toasts.add(CrashToast.card(report)) }
+        toasts.add(CrashToast.pill(report))
+    }
+
     /// Over the columns, in the middle of the footer (owner 2026-12-12).
     private func configureTimerBar() {
         timerBar.onPlay = { [weak self] in self?.onPlay?() }
@@ -118,6 +134,9 @@ final class BoardView: NSView {
             y: area.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
             width: width, height: TimerBar.height
         )
+        // Стопка над островком (the view is flipped: above is a smaller
+        // y); раскладка — дело центра, подъём — анимации.
+        toasts.place(centerX: area.midX, anchorY: frame.minY - 6)
         // Other buttons: the island flows to its new width about its middle.
         // A resize of the window moves it at once.
         let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
@@ -252,6 +271,10 @@ final class BoardView: NSView {
     /// When a column editor of this board holds the focus, its pending Rename
     /// is flushed first and it restores the caret by TaskId afterwards.
     func performUndo(redo: Bool) {
+        // A table cell being typed in is saved first, so undo reverts it.
+        if window?.firstResponder is TableView.Cell {
+            window?.makeFirstResponder(nil)
+        }
         (window?.firstResponder as? PageBodyTextView)?.flush()
         let editor = focusedColumnEditor()
         editor?.performUndo(redo: redo)
@@ -308,7 +331,7 @@ final class BoardView: NSView {
         spaceTabs.onAdd = { [weak self] in
             guard let self, let window else { return }
             SpaceSheet.ask(
-                "Новый спейс", name: "", icon: SpaceIcons.standard, color: .systemGray, in: window
+                L10n.Space.new, name: "", icon: SpaceIcons.standard, color: .systemGray, in: window
             ) { name, icon in
                 do {
                     try self.store.createSpace(name: name)
@@ -320,7 +343,7 @@ final class BoardView: NSView {
             guard let self, let space = store.spaces.first(where: { $0.id == id }) else { return }
             guard let window else { return }
             SpaceSheet.ask(
-                "Спейс", name: space.name, icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray, in: window
+                L10n.Space.dialog, name: space.name, icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray, in: window
             ) { name, icon in
                 do { try self.store.renameSpace(id, name: name) } catch { NSSound.beep() }
                 self.setIcon(icon, for: id)
@@ -340,9 +363,15 @@ final class BoardView: NSView {
         store.onSpaceWillChange = { [weak self] in self?.departing = self?.snapshotColumns() }
     }
 
-    func selectSpace(_ id: String) {
+    /// `tick`: a tap under the finger when the space really turns. The
+    /// swipe passes false, it has tapped already as it armed.
+    func selectSpace(_ id: String, tick: Bool = true) {
         flushPendingEdits()
+        let before = store.currentSpace
         store.selectSpace(id)
+        if tick, store.currentSpace != before {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
     }
 
     private func rebuildColumns() {
@@ -463,7 +492,7 @@ final class BoardView: NSView {
             return SwipeTarget(icon: SpaceIcons.of(id), color: SpacePalette.color(space.color) ?? .systemGray)
         }
         columnsScroll.turn = { [weak self] forward in
-            if let id = self?.neighbour(forward) { self?.selectSpace(id) }
+            if let id = self?.neighbour(forward) { self?.selectSpace(id, tick: false) }
         }
         columnsScroll.hasVerticalScroller = false
         columnsScroll.hasHorizontalScroller = false
@@ -533,7 +562,7 @@ private final class ColumnsContainerView: NSView {
     private(set) var columns: [ColumnInfo]
     private let columnMenu: ColumnMenu
     var tabs: SpaceTabs?
-    private let addColumn = HeaderControl("Новая колонка")
+    private let addColumn = HeaderControl(L10n.ColumnMenu.newColumn)
     private let addColumnGlyph = NSImageView()
     private var drag: TaskDrag?
     private let slide = TaskSlide()
@@ -574,6 +603,13 @@ private final class ColumnsContainerView: NSView {
                     spring: Motion.slow.bouncy1, change: change
                 )
             }
+            view.editor.onTickMany = { [weak self] taskIds, change in
+                guard let self else { return change() }
+                self.slide.run(
+                    taskIds: taskIds, editors: self.columnViews.map(\.editor),
+                    spring: Motion.slow.bouncy1, change: change
+                )
+            }
             view.onSweep = { [weak self] in self?.sweepDone(column) }
             view.editor.peers = { [weak self] in self?.columnViews.map(\.editor) ?? [] }
             view.editor.onDragTask = { [weak self] taskId, event in
@@ -584,25 +620,29 @@ private final class ColumnsContainerView: NSView {
         columnMenu.editTitle = { [weak self] id in
             self?.columnViews.first { $0.column == id }?.editTitle()
         }
-        for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
-            columnViews[index].headerMenu = columnMenu.menu(for: column, at: index, of: columns.count)
+        for (column, view) in zip(columns, columnViews) {
+            view.headerMenu = columnMenu.menu(for: column.id)
         }
         columnViews.forEach { $0.footer = Layout.columnFooterHeight }
-        for (column, view) in zip(columns, columnViews) {
+        for (column, view) in zip(columns.map(\.id), columnViews) {
             view.onTitle = { [weak self, weak view] anchor in
-                self?.columnMenu.pickIcon(column, at: anchor) { view?.preview($0) }
+                guard let menu = self?.columnMenu, let now = menu.info(column) else { return }
+                menu.pickIcon(now, at: anchor) { view?.preview($0) }
             }
-            view.onRename = { [weak self] in self?.columnMenu.rename(column, to: $0) }
+            view.onRename = { [weak self] name in
+                guard let menu = self?.columnMenu, let now = menu.info(column) else { return }
+                menu.rename(now, to: name)
+            }
         }
         addColumnGlyph.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
-        addColumnGlyph.contentTintColor = Palette.textSecondary
+        addColumnGlyph.contentTintColor = Palette.iconRest
         addColumnGlyph.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
         addColumn.addSubview(addColumnGlyph)
         addColumn.fills = true
         addColumn.onHover = { [weak self] over in
-            self?.addColumnGlyph.contentTintColor = over ? .secondaryLabelColor : Palette.textSecondary
+            self?.addColumnGlyph.contentTintColor = over ? Palette.iconHover : Palette.iconRest
         }
-        addColumn.toolTip = "Новая колонка"
+        addColumn.toolTip = L10n.ColumnMenu.newColumn
         addColumn.onClick = { [weak self] in self?.askColumn() }
         // Shows only under the mouse, at the last column's header.
         addColumn.alphaValue = 0

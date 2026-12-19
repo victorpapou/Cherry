@@ -4,7 +4,7 @@ import QuartzCore
 /// The motion engine of the v1 popover, ported one to one from
 /// `crates/yatt-macos/src/animation/` (law.rs, clock.rs, value.rs, tuning.rs).
 /// A value with a velocity chases a target on a 120 Hz clock; the presets
-/// are the v1 numbers, measured from the Radian reference recording.
+/// are the v1 numbers, measured from the reference recording.
 
 /// Where a value is and how fast it goes (v1 `law.rs State`).
 struct MotionState: Equatable {
@@ -289,11 +289,38 @@ enum Motion {
 
     /// The same five steps in seconds, for what a spring cannot drive.
     enum Time {
+        /// A note's sheet flying in and twisting off.
+        static let noteLand: CFTimeInterval = 1.1
+        static let noteFall: CFTimeInterval = 0.6
+        /// The sheet going up into its ring round the agent's sign, and back.
+        static let orbitIn: CFTimeInterval = 0.7
+        static let orbitOut: CFTimeInterval = 0.7
         static let faster = 0.1
         static let fast = 0.2
         static let normal = 0.25
         static let slow = 0.4
         static let slower = 0.55
+        /// One pass of the shimmer over a task an agent is at.
+        static let sweep = 1.4
+        /// One round of a spinning ring.
+        static let turn = 0.8
+        /// An icon's plate swelling, then settling back.
+        static let swellUp = 0.18
+        static let swellDown = 0.45
+        /// The least a working indicator turns before it gives way to the result.
+        static let minSpin = 0.6
+        /// A symbol replacing another, start to rest.
+        static let symbolSwap = 0.5
+    }
+
+    /// A line too long for its place runs round: points per second, the
+    /// rest before each round (s), the space before it comes again (pt) and
+    /// how far its edges melt (pt) — as far as a tab's name melts.
+    enum Marquee {
+        static let speed: CGFloat = 30
+        static let pause = 2.0
+        static let gap: CGFloat = 32
+        static let fade: CGFloat = 32
     }
 
     /// Specks adrift around something that asks for a click: how many, how
@@ -354,6 +381,11 @@ enum Glide {
         live[Key(owner: ObjectIdentifier(view), name: "x")] != nil
     }
 
+    /// Едет ли ещё по y: стопки тостов двигаются только вертикально.
+    static func isMovingY(_ view: NSView) -> Bool {
+        live[Key(owner: ObjectIdentifier(view), name: "y")] != nil
+    }
+
     /// Puts the view there now, taking it off whatever it was doing along x:
     /// for what is carried by the hand.
     static func hold(_ view: NSView, x: CGFloat, width: CGFloat) {
@@ -381,6 +413,20 @@ enum Glide {
         value(view, "alpha", from: view.alphaValue, to: target, law: law, apply: {
             view.alphaValue = min(max($0, 0), 1)
         }, done: done)
+    }
+
+    /// Position and size together, for plates that move and change shape.
+    static func frame(_ view: NSView, to rect: NSRect, spring: Spring) {
+        origin(view, to: rect.origin, spring: spring)
+        let law = PointSpring(spring: spring)
+        value(view, "fw", from: view.frame.width, to: rect.width, law: law, apply: {
+            view.setFrameSize(NSSize(width: $0, height: view.frame.height))
+            view.layoutSubtreeIfNeeded()
+        })
+        value(view, "fh", from: view.frame.height, to: rect.height, law: law, apply: {
+            view.setFrameSize(NSSize(width: view.frame.width, height: $0))
+            view.layoutSubtreeIfNeeded()
+        })
     }
 
     static func origin(

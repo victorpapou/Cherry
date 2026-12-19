@@ -34,12 +34,12 @@ final class TimerBar: NSView, PointerZones {
         }
         skip.run = { [weak self] in self?.onSkip?() }
         stop.run = { [weak self] in self?.onStop?() }
-        chevron.set(symbol: "chevron.down", title: nil, tip: "Длительности", size: 9)
+        chevron.set(symbol: "chevron.down", title: nil, tip: L10n.TimerBar.durations, size: 9)
         chevron.fixedWidth = 20
         chevron.padding.right = 2
         chevron.tint = Palette.textSecondary
-        skip.set(symbol: "forward.end.fill", title: nil, tip: "Пропустить перерыв")
-        stop.set(symbol: "stop.fill", title: nil, tip: "Стоп")
+        skip.set(symbol: "forward.end.fill", title: nil, tip: L10n.TimerBar.skipBreak)
+        stop.set(symbol: "stop.fill", title: nil, tip: L10n.TimerBar.stop)
         show(nil)
     }
 
@@ -57,7 +57,7 @@ final class TimerBar: NSView, PointerZones {
             let isPomodoro = state.mode == .pomodoro
             let onBreak = isPomodoro && state.phase != .work
             let time = formatClock(isPomodoro ? state.remainingMs ?? 0 : state.elapsedMs)
-            let tip = state.isRunning ? "Пауза" : "Продолжить"
+            let tip = state.isRunning ? L10n.Common.pause : L10n.Common.resume
             // The button that started the mode becomes its clock. A pomodoro
             // shows no play or pause: its words dim while it waits.
             let clock = isPomodoro ? tomato : start
@@ -66,7 +66,7 @@ final class TimerBar: NSView, PointerZones {
                 tomato.padding.left = 0
                 tomato.run = { [weak self] in self?.onPlay?() }
                 tomato.set(
-                    symbol: nil, title: (onBreak ? "Перерыв " : "\(SymbolName.tomato) ") + time,
+                    symbol: nil, title: onBreak ? L10n.TimerBar.breakLabel(time) : "\(SymbolName.tomato) " + time,
                     tip: tip, kind: onBreak ? "break" : "pomodoro", dim: !state.isRunning
                 )
             } else {
@@ -79,11 +79,11 @@ final class TimerBar: NSView, PointerZones {
             island.items = [clock] + (onBreak ? [skip] : []) + [stop]
         } else {
             start.run = { [weak self] in self?.onPlay?() }
-            start.set(symbol: "play.fill", title: nil, tip: "Секундомер")
+            start.set(symbol: "play.fill", title: nil, tip: L10n.TimerBar.stopwatch)
             tomato.run = { [weak self] in self?.onPomodoro?() }
             tomato.fixedWidth = TimerBar.height - 6
             tomato.padding.left = 2
-            tomato.set(symbol: nil, title: SymbolName.tomato, tip: "Помидор", kind: "tomato")
+            tomato.set(symbol: nil, title: SymbolName.tomato, tip: L10n.TimerBar.pomodoro, kind: "tomato")
             // One button to the eye, two to the click (owner 2026-12-12).
             tomato.join(chevron)
             chevron.join(tomato)
@@ -112,7 +112,7 @@ final class TimerBar: NSView, PointerZones {
 
 /// A button of its own: the whole tile takes the click, the hover fill stands
 /// 4 pt inside the island (owner 2026-12-12).
-private final class CapsuleButton: NSView {
+private final class CapsuleButton: HoverView {
     var run: (() -> Void)?
     var onHover: (() -> Void)?
     var isHovered: Bool { hovered }
@@ -138,8 +138,9 @@ private final class CapsuleButton: NSView {
         view.sizingOptions = []
         return view
     }()
-    private var hovered = false { didSet { paint(); partner?.paint(); onHover?() } }
-    private var pressed = false { didSet { paint() } }
+    override func hoverChanged() { paint(); partner?.paint(); onHover?() }
+    override func pressChanged() { paint() }
+    override func clicked(_ event: NSEvent) { run?() }
 
     /// Shares one fill with `other`, each rounded on its outer side only.
     func join(_ other: CapsuleButton?) {
@@ -226,30 +227,16 @@ private final class CapsuleButton: NSView {
     // The tile is one target: its picture and text are not.
     override func hitTest(_ point: NSPoint) -> NSView? { !leaving && frame.contains(point) ? self : nil }
     override var mouseDownCanMoveWindow: Bool { false }
-    /// A click counts while the durations menu holds the keyboard.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // A click counts while the durations menu holds the keyboard: HoverView
+    // takes the first mouse.
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-            owner: self
-        ))
         refreshHover()
     }
 
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
-    override func mouseDown(with event: NSEvent) { pressed = true }
-
     override func mouseDragged(with event: NSEvent) {
         pressed = bounds.contains(convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        pressed = false
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { run?() }
     }
 
     override func accessibilityPerformPress() -> Bool {

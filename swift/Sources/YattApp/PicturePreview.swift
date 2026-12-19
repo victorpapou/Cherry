@@ -1,3 +1,4 @@
+import AVKit
 import AppKit
 import Quartz
 
@@ -13,8 +14,8 @@ protocol PictureHost: NSView {
     func pictureRect(for path: String) -> NSRect?
 }
 
-/// Quick Look over a task's pictures, as in Finder (owner 2026-12-13): a click
-/// or Space over a picture opens it, the panel zooms out of the picture and
+/// Quick Look over a task's pictures, as in Finder (owner 2026-12-13): a double
+/// click (owner 2026-12-19) or Space over a picture opens it, the panel zooms out of the picture and
 /// back into it, the arrows walk the rest, Space and Esc close.
 @MainActor
 final class PicturePreview: NSObject, @preconcurrency QLPreviewPanelDataSource,
@@ -65,6 +66,8 @@ final class PicturePreview: NSObject, @preconcurrency QLPreviewPanelDataSource,
         let pointer = window.mouseLocationOutsideOfEventStream
         var view = content.hitTest(frame.convert(pointer, from: nil))
         while let current = view {
+            // A playing video keeps Space for itself.
+            if current is AVPlayerView { return false }
             if let host = current as? any PictureHost {
                 let point = host.convert(pointer, from: nil)
                 guard host.visibleRect.contains(point), let hit = host.pictureSet(at: point) else { return false }

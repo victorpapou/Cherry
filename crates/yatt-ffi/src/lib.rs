@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use yatt_core::{
@@ -21,6 +22,21 @@ use yatt_core::{
 
 thread_local! {
     static BOARD: RefCell<Option<Board>> = const { RefCell::new(None) };
+}
+
+/// The interface words from the core's Fluent files: one place for every
+/// platform, the Swift facade looks words up by key (owner 2026-12-18).
+#[uniffi::export]
+pub fn l10n_text(key: String, locale: String) -> String {
+    yatt_core::l10n::text(&key, &locale)
+}
+
+/// The same, with `{ $name }` placeholders filled from `args` (owner
+/// 2026-12-18): the words that carry a number, a name or an error.
+#[uniffi::export]
+pub fn l10n_text_args(key: String, locale: String, args: HashMap<String, String>) -> String {
+    let pairs: Vec<(&str, &str)> = args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    yatt_core::l10n::text_with(&key, &locale, &pairs)
 }
 
 /// A column's id, unique across spaces.
@@ -67,6 +83,9 @@ pub struct TaskRow {
     /// The page has words in it.
     #[uniffi(default = false)]
     pub has_note: bool,
+    /// The due date, `YYYY-MM-DD`.
+    #[uniffi(default = None)]
+    pub due: Option<String>,
 }
 
 /// Pomodoro durations, cycle rule and the two auto-starts
@@ -132,14 +151,34 @@ pub struct PageBlock {
     pub name: String,
     pub path: String,
     pub text: String,
+    pub width: u32,
 }
 
 #[derive(uniffi::Enum, Clone, Debug)]
 pub enum Command {
     /// Reorder a page block of task `id`: before `before`, or last.
+    /// Markdown at the end of the note; `![…](/path)` lines become pictures.
+    AppendNote {
+        id: String,
+        markdown: String,
+    },
     SetPageContent {
         id: String,
         items: Vec<PageItem>,
+    },
+    AddTable {
+        id: String,
+        markdown: String,
+    },
+    SetTable {
+        id: String,
+        block: String,
+        markdown: String,
+    },
+    SetMediaWidth {
+        id: String,
+        block: String,
+        width: u32,
     },
     MoveBlock {
         id: String,
@@ -171,6 +210,15 @@ pub enum Command {
     Rename {
         id: String,
         title: String,
+    },
+    MergeUp {
+        id: String,
+        title: String,
+        items: Vec<PageItem>,
+    },
+    SetDue {
+        id: String,
+        due: Option<String>,
     },
     Toggle {
         id: String,
@@ -521,6 +569,7 @@ impl Core {
                     name: b.name,
                     path: b.path,
                     text: b.text,
+                    width: b.width,
                 })
                 .collect()
         })
@@ -540,6 +589,12 @@ impl Core {
 
     pub fn flush(&self) -> Result<(), CoreError> {
         with_board(|board| board.flush())?.map_err(map_error)
+    }
+
+    /// Quitting: columns rebuilt without deleted tasks (no tombstones in the
+    /// files), trash older than a week erased, everything written.
+    pub fn shutdown(&self) -> Result<(), CoreError> {
+        with_board(|board| board.shutdown())?.map_err(map_error)
     }
 }
 
@@ -618,6 +673,7 @@ fn task_row(row: CoreTaskRow) -> TaskRow {
         parent: row.parent,
         images: row.images,
         has_note: row.has_note,
+        due: row.due,
     }
 }
 
@@ -637,6 +693,7 @@ fn to_core_command(cmd: Command) -> CoreCommand {
             parent,
             title,
         },
+        Command::AppendNote { id, markdown } => CoreCommand::AppendNote { id, markdown },
         Command::SetPageContent { id, items } => CoreCommand::SetPageContent {
             id,
             items: items
@@ -644,11 +701,23 @@ fn to_core_command(cmd: Command) -> CoreCommand {
                 .map(|i| yatt_core::PageItem { block: i.block, text: i.text })
                 .collect(),
         },
+        Command::MergeUp { id, title, items } => CoreCommand::MergeUp {
+            title,
+            id,
+            items: items
+                .into_iter()
+                .map(|i| yatt_core::PageItem { block: i.block, text: i.text })
+                .collect(),
+        },
+        Command::AddTable { id, markdown } => CoreCommand::AddTable { id, markdown },
+        Command::SetTable { id, block, markdown } => CoreCommand::SetTable { id, block, markdown },
+        Command::SetMediaWidth { id, block, width } => CoreCommand::SetMediaWidth { id, block, width },
         Command::MoveBlock { id, block, before } => CoreCommand::MoveBlock { id, block, before },
         Command::SetDone { id, done } => CoreCommand::SetDone { id, done },
         Command::Rename { id, title } => CoreCommand::Rename { id, title },
         Command::AddImage { id, path } => CoreCommand::AddImage { id, path },
         Command::RemoveImage { id, asset_id } => CoreCommand::RemoveImage { id, asset_id },
+        Command::SetDue { id, due } => CoreCommand::SetDue { id, due },
         Command::Toggle { id } => CoreCommand::Toggle { id },
         Command::Delete { ids } => CoreCommand::Delete { ids },
         Command::Indent { id } => CoreCommand::Indent { id },

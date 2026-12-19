@@ -1,3 +1,4 @@
+import AVKit
 import AppKit
 import SwiftUI
 import Quartz
@@ -22,9 +23,9 @@ final class DetailPaneView: NSView {
             label.textColor = Palette.textSecondary
             return label
         }
-        let first = NSStackView(views: [KeycapView("⌥"), line("+ клик по задаче,")])
+        let first = NSStackView(views: [KeycapView("⌥"), line("+"), line(L10n.Detail.hintClick)])
         first.spacing = 6
-        let stack = NSStackView(views: [first, line("чтобы открыть её здесь")])
+        let stack = NSStackView(views: [first, line(L10n.Detail.hintOpen)])
         stack.orientation = .vertical
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -49,9 +50,49 @@ final class DetailPaneView: NSView {
     var bleeds = false
     private let topFade = CAGradientLayer()
 
-    private var watching = false
+    private let pinned = PinnedCheck()
+    /// A note window lets the big checkbox leave with the page and shows a
+    /// small one in its header instead.
+    var pinsCheck = true
+    var onScrolled: (() -> Void)?
 
-    @objc private func scrolledPage() { fadeHead() }
+    /// The title's first line has gone up under a header `height` tall.
+    func titleGone(under height: CGFloat) -> Bool {
+        guard let editor = page?.editor else { return false }
+        let foot = NSPoint(x: 0, y: editor.textContainerOrigin.y + Typography.detailTitleLineHeight)
+        return editor.convert(foot, to: self).y > bounds.maxY - height
+    }
+
+    @objc private func scrolledPage() {
+        placeCheck()
+        fadeHead()
+        onScrolled?()
+    }
+
+    /// How far the page has gone up from its rest.
+    private var scrolled: CGFloat {
+        scrollView.contentView.bounds.minY + scrollView.contentInsets.top
+    }
+
+    /// The big checkbox stands where it does at rest and stays there as the
+    /// page goes up; an overscroll carries it down with the page.
+    private func placeCheck() {
+        guard pinsCheck, let editor = page?.editor, let rect = editor.titleCheckRect() else {
+            pinned.isHidden = true
+            return
+        }
+        var frame = editor.convert(rect, to: self)
+        frame.origin.y -= max(0, scrolled)
+        pinned.editor = editor
+        pinned.isHidden = false
+        // Room around the box for its press to swell into.
+        pinned.frame = frame.insetBy(dx: -PinnedCheck.margin, dy: -PinnedCheck.margin)
+        pinned.needsDisplay = true
+    }
+
+    /// Between the checkbox's foot and the title's line.
+    private static let titleGap: CGFloat = 12
+    private static let fadeRamp: CGFloat = 32
 
     private func fadeHead() {
         guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
@@ -75,15 +116,20 @@ final class DetailPaneView: NSView {
         // At rest nothing that stands on the page is touched; the fade
         // grows to its full depth as the page goes up under the lights.
         let inset = scrollView.contentInsets.top
-        let scrolled = max(0, scrollView.contentView.bounds.minY + inset)
-        let solid = bleeds ? fadeTop : min(fadeTop, inset + scrolled)
-        if !watching {
-            watching = true
-            scrollView.contentView.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(scrolledPage),
-                name: NSView.boundsDidChangeNotification, object: scrollView.contentView
-            )
+        let up = max(0, scrolled)
+        var clear: CGFloat = 0
+        var solid = bleeds ? fadeTop : min(fadeTop, inset + up)
+        if !pinsCheck {
+            // Gone under the window's header, so the two never read at once.
+            clear = max(0, solid - Self.fadeRamp)
+        } else if !pinned.isHidden {
+            // Nothing shows through the checkbox that stays: the page is
+            // gone by its foot and whole a little below, never past the title
+            // at rest.
+            let box = pinned.frame.insetBy(dx: PinnedCheck.margin, dy: PinnedCheck.margin)
+            let foot = scrollView.frame.maxY - box.minY
+            solid = above + foot + min(Self.titleGap + up, Self.fadeRamp)
+            clear = max(0, solid - Self.fadeRamp)
         }
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
@@ -94,26 +140,60 @@ final class DetailPaneView: NSView {
         let steps = (0...8).map { CGFloat($0) / 8 }
         topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
             + [NSColor.black.cgColor]
-        topFade.locations = steps.map { NSNumber(value: Double(solid * $0 / height)) } + [1]
+        topFade.locations = steps.map { NSNumber(value: Double((clear + (solid - clear) * $0) / height)) } + [1]
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }
-    /// Time counted on the task, as a property under its title.
-    private func showTime(_ taskId: String, _ store: BoardStore) {
-        let time = store.core.taskTime(taskId: taskId)
-        guard time.totalMs >= 60_000 else {
-            page?.editor.props = nil
-            return
+
+    private var shownProps: (props: TaskProps, host: NSHostingView<TaskPropsView>, taskId: String)?
+    /// The parent named among the properties was clicked.
+    var onOpenTask: ((String) -> Void)?
+
+    /// The task's properties under its title. The hosting view is kept while
+    /// nothing changed, so its open menu or calendar survives a refresh.
+    func refreshProps() {
+        guard let editor = page?.editor, let taskId = editor.pageTaskId, let store = propsStore,
+              let props = TaskProps.make(taskId: taskId, store: store)
+        else { return }
+        if let shown = shownProps, shown.taskId == taskId, editor.props === shown.host {
+            guard shown.props != props else { return }
+            shown.host.rootView = propsView(props, taskId: taskId, store: store)
+            editor.propsHeight = props.height
+            shownProps = (props, shown.host, taskId)
+        } else {
+            let host = NSHostingView(rootView: propsView(props, taskId: taskId, store: store))
+            editor.propsHeight = props.height
+            editor.props = host
+            shownProps = (props, host, taskId)
         }
-        let today = DayLog.text(DayLog.minutes(Int(time.todayMs), step: 0))
-        let total = DayLog.text(DayLog.minutes(Int(time.totalMs), step: 0))
-        page?.editor.props = NSHostingView(rootView: HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                PropertyRow(symbol: "clock", name: "Сегодня", value: today, nameWidth: 110)
-                PropertyRow(symbol: "sum", name: "Всего", value: total, nameWidth: 110)
+    }
+
+    private weak var propsStore: BoardStore?
+
+    private func propsView(_ props: TaskProps, taskId: String, store: BoardStore) -> TaskPropsView {
+        func send(_ command: (String) -> Command) {
+            guard let id = Self.rowId(store, taskId) else { return }
+            page?.editor.flushPendingRename()
+            do { try store.dispatch([command(id)]) } catch { NSSound.beep() }
+        }
+        return TaskPropsView(
+            props: props,
+            move: { column in send { .move(ids: [$0], to: column, after: nil) } },
+            setDue: { date in send { .setDue(id: $0, due: date.map(TaskProps.day.string(from:))) } },
+            openParent: { [weak self] id in
+                if let open = self?.onOpenTask { open(id) } else {
+                    NotificationCenter.default.post(name: NoteWindows.open, object: id)
+                }
             }
-            CopyButton { "Сегодня: \(today), всего: \(total)" }.labelStyle(.iconOnly).buttonStyle(.borderless)
-        })
+        )
+    }
+
+    /// A click under the text goes on writing at its end.
+    override func mouseDown(with event: NSEvent) {
+        guard let text = bodyEditor, text.convert(event.locationInWindow, from: nil).y > text.bounds.maxY
+        else { return super.mouseDown(with: event) }
+        window?.makeFirstResponder(text)
+        text.setSelectedRange(NSRange(location: (text.string as NSString).length, length: 0))
     }
 
     /// ⌘↩ anywhere in a line of the note starts the next one.
@@ -146,6 +226,7 @@ final class DetailPaneView: NSView {
             if atTop { scrollView.contentView.scroll(to: NSPoint(x: 0, y: -top)) }
         }
         super.layout()
+        placeCheck()
         fadeHead()
     }
 
@@ -182,6 +263,15 @@ final class DetailPaneView: NSView {
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(contentStack)
         addSubview(emptyHint)
+        pinned.isHidden = true
+        addSubview(pinned)
+        // Placed again whenever the page scrolls or takes a new size.
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        document.postsFrameChangedNotifications = true
+        for (name, object) in [(NSView.boundsDidChangeNotification, scrollView.contentView as NSView),
+                               (NSView.frameDidChangeNotification, document)] {
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolledPage), name: name, object: object)
+        }
         // As wide as the pane allows, up to the cap.
         let fill = contentStack.widthAnchor.constraint(
             equalTo: document.widthAnchor, constant: -2 * Layout.paneContentX
@@ -238,17 +328,20 @@ final class DetailPaneView: NSView {
         guard let taskId, let store else {
             page = nil
             body = nil
+            placeCheck()
             return
         }
         let host = page ?? PageEditorHost(
             editor: ColumnTextView(column: column, store: store, pageTaskId: taskId)
         )
         page = host
+        host.editor.titleCheckPinned = pinsCheck
         if host.superview == nil {
             contentStack.insertArrangedSubview(host, at: 0)
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
-        showTime(taskId, store)
+        propsStore = store
+        refreshProps()
         if let iconMiddle, let editor = page?.editor {
             editor.iconShift = iconMiddle - editor.convert(editor.textContainerOrigin, to: self).x
                 - ColumnTextView.iconSize / 2
@@ -265,15 +358,30 @@ final class DetailPaneView: NSView {
             bodyHost.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
         bodyHost.reload()
-        host.editor.onMoveDownPastEnd = { [weak bodyHost] in
+        host.editor.onMoveDownPastEnd = { [weak bodyHost] x in
             guard let text = bodyHost?.text else { return }
             text.window?.makeFirstResponder(text)
-            text.setSelectedRange(NSRange(location: 0, length: 0))
+            text.placeCaret(windowX: x, lastLine: false)
         }
-        bodyHost.text.onMoveUpPastStart = { [weak host] in
+        bodyHost.text.onMoveUpPastStart = { [weak host] x in
             guard let editor = host?.editor else { return }
             editor.window?.makeFirstResponder(editor)
-            editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            editor.placeCaret(windowX: x, lastLine: true)
+        }
+        bodyHost.text.onMergeUp = { [weak host] words, rest in
+            guard let editor = host?.editor else { return }
+            editor.window?.makeFirstResponder(editor)
+            editor.flushPendingRename()
+            let end = (editor.string as NSString).length
+            editor.setSelectedRange(NSRange(location: end, length: 0))
+            guard let rest, let row = editor.fetchRows().first(where: { $0.taskId == taskId }) else { return }
+            do {
+                try store.dispatch([.mergeUp(id: row.id, title: row.title + words, items: rest)])
+            } catch {
+                NSSound.beep()
+                store.reloadAll()
+            }
+            editor.setSelectedRange(NSRange(location: end, length: 0))
         }
 
         host.editor.onEscape = { [weak self] in self?.onEscape?() }
@@ -283,6 +391,8 @@ final class DetailPaneView: NSView {
         }
         bodyHost.text.onEscape = { [weak self] in self?.onEscape?() }
         if !sameTask { scrollToTop() }
+        layoutSubtreeIfNeeded()
+        scrolledPage()
     }
 
     /// The page editor, for tests.
@@ -290,16 +400,48 @@ final class DetailPaneView: NSView {
     var bodyEditor: PageBodyTextView? { body?.text }
 }
 
+/// The page's big checkbox, held at the head of the note.
+// CUSTOM-VIEW: the same hand-drawn checkbox as in the text lines, which
+// cannot stay put inside the scrolling text view.
+final class PinnedCheck: NSView, PointerZones {
+    static let margin: CGFloat = 6
+    weak var editor: ColumnTextView?
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        editor?.drawTitleCheck(in: bounds.insetBy(dx: Self.margin, dy: Self.margin), view: self, context: context)
+    }
+
+    override func mouseDown(with event: NSEvent) { editor?.tickTitle() }
+
+    override func scrollWheel(with event: NSEvent) { editor?.enclosingScrollView?.scrollWheel(with: event) }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? { .pointingHand }
+}
+
 /// The body of a task page: ordinary text with pictures inside it, as in a
 /// markdown document. Saved after a short pause.
 final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZones {
+    override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
+        UpdateLock.allowsEdit() && super.shouldChangeText(in: range, replacementString: replacementString)
+    }
+
     private var store: BoardStore?
     private var lit = ""
     private var taskId = ""
     private var timer: Timer?
     private let overlay = PictureOverlay()
     private var wiggle: Frames?
-    var onMoveUpPastStart: (() -> Void)?
+    /// Videos that were started, by block; the rest show a still.
+    private var players: [String: NotePlayer] = [:]
+    private var tables: [String: TableView] = [:]
+    var onMoveUpPastStart: ((_ x: CGFloat) -> Void)?
+    /// ⌫ at the head of the text: the first line goes to the row above.
+    var onMergeUp: ((_ words: String, _ rest: [PageItem]?) -> Void)?
     var onEscape: (() -> Void)?
 
     static let textAttributes: [NSAttributedString.Key: Any] = {
@@ -376,6 +518,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private func redrawPictures() {
         overlay.frame = bounds
         overlay.needsDisplay = true
+        placePlayers()
+        placeTables()
         let range = selectedRange()
         let shaking = window?.firstResponder === self
             && pictures.contains { NSLocationInRange($0.location, range) }
@@ -435,7 +579,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         var hasPicture = false
         if let text = (textElement as? NSTextParagraph)?.attributedString {
             text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
-                if value is PictureAttachment { hasPicture = true }
+                if value is HeldBlock { hasPicture = true }
             }
         }
         return hasPicture
@@ -450,8 +594,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     private var blocks: [PageBlock] {
         guard let rowId, let store else { return [] }
-        return store.core.page(id: rowId).filter { $0.kind == "paragraph" || $0.kind == "image" }
+        return store.core.page(id: rowId).filter { $0.kind == "paragraph" || Self.isHeld($0.kind) }
     }
+
+    private static func isMedia(_ kind: String) -> Bool { kind == "image" || kind == "video" }
+    private static func isHeld(_ kind: String) -> Bool { isMedia(kind) || kind == "table" }
 
     // MARK: - Page <-> text
 
@@ -461,13 +608,28 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         let result = NSMutableAttributedString()
         for (index, block) in blocks.enumerated() {
             if index > 0 { result.append(NSAttributedString(string: "\n", attributes: textAttributes)) }
-            if block.kind == "image" {
+            if isMedia(block.kind) {
                 result.append(pictureText(PictureAttachment(block: block)))
+            } else if block.kind == "table" {
+                result.append(tableText(block))
             } else {
                 result.append(PageLists.shown(block.text, attributes: textAttributes))
             }
         }
+        if let last = blocks.last, isHeld(last.kind) {
+            result.append(NSAttributedString(string: "\n", attributes: textAttributes))
+        }
         return result
+    }
+
+    /// There is always a line to write on under a picture or a table.
+    private func ensureTail() {
+        guard let textStorage, textStorage.length > 0,
+              textStorage.attribute(.attachment, at: textStorage.length - 1, effectiveRange: nil) is HeldBlock
+        else { return }
+        let selection = selectedRange()
+        textStorage.append(NSAttributedString(string: "\n", attributes: Self.textAttributes))
+        setSelectedRange(selection)
     }
 
     private var pictures: [(location: Int, picture: PictureAttachment)] {
@@ -481,11 +643,22 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         return found
     }
 
+    private var held: [(location: Int, block: HeldBlock)] {
+        guard let textStorage else { return [] }
+        var found: [(Int, HeldBlock)] = []
+        textStorage.enumerateAttribute(
+            .attachment, in: NSRange(location: 0, length: textStorage.length)
+        ) { value, range, _ in
+            if let block = value as? HeldBlock { found.append((range.location, block)) }
+        }
+        return found
+    }
+
     /// Text typed against a picture goes to its own line.
     private func separatePictures() {
         guard let textStorage else { return }
         let newline = NSAttributedString(string: "\n", attributes: Self.textAttributes)
-        for (location, _) in pictures.reversed() {
+        for (location, _) in held.reversed() {
             let text = textStorage.string as NSString
             if location + 1 < text.length, text.character(at: location + 1) != 10 {
                 textStorage.insert(newline, at: location + 1)
@@ -507,6 +680,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             // Nothing but the separator means there is no paragraph here.
             if piece.isEmpty || (afterPicture && beforePicture && piece == "\n") { return }
             if afterPicture, piece.hasPrefix("\n") { piece.removeFirst() }
+            // The writing line kept under a last block is not stored empty.
+            if afterPicture, !beforePicture, piece.isEmpty { return }
             if beforePicture, piece.hasSuffix("\n") { piece.removeLast() }
             let found = text.range(of: piece, options: [], range: NSRange(location: start, length: end - start))
             let source = piece.isEmpty || found.location == NSNotFound
@@ -514,7 +689,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                 : textStorage.map { PageLists.markdown($0.attributedSubstring(from: found)) } ?? piece
             result.append(PageItem(block: "", text: source))
         }
-        for (location, picture) in pictures {
+        for (location, picture) in held {
             paragraph(to: location, beforePicture: true)
             result.append(PageItem(block: picture.blockId, text: ""))
             start = location + 1
@@ -527,21 +702,59 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// Takes the stored body, unless an edit is still waiting to be saved.
     func reload() {
         guard timer == nil, !hasMarkedText() else { return }
-        let stored = blocks.map {
-            $0.kind == "image" ? PageItem(block: $0.id, text: "") : PageItem(block: "", text: $0.text)
+        let fresh = blocks
+        let stored = fresh.map {
+            Self.isHeld($0.kind) ? PageItem(block: $0.id, text: "") : PageItem(block: "", text: $0.text)
         }
-        if items == stored { return }
-        let fresh = Self.render(blocks)
-        let selection = selectedRange()
-        textStorage?.setAttributedString(fresh)
+        if items == stored {
+            for (_, block) in held {
+                guard let table = block as? TableAttachment,
+                      let text = fresh.first(where: { $0.id == table.blockId })?.text,
+                      text != table.markdown
+                else { continue }
+                table.markdown = text
+                table.widths = TableMarkdown.widths(text)
+                tables[table.blockId]?.load(text)
+                resize(table, to: TableMarkdown.cells(text), force: true)
+            }
+            // Same text; a width may have changed (undo, the other window).
+            for (location, picture) in pictures {
+                guard let block = fresh.first(where: { $0.id == picture.blockId }),
+                      CGFloat(block.width) != picture.target
+                else { continue }
+                picture.target = CGFloat(block.width)
+                resize(picture, at: location, to: picture.target)
+            }
+            return
+        }
+        let text = Self.render(fresh)
+        var selection = selectedRange()
+        // Under the caret, a change from outside is an undo or a redo: the
+        // caret goes to what came back, as in Notion.
+        if window?.firstResponder === self, let end = Self.changeEnd(from: string, to: text.string) {
+            selection = NSRange(location: end, length: 0)
+        }
+        textStorage?.setAttributedString(text)
         restyle()
         redrawPictures()
-        setSelectedRange(NSRange(location: min(selection.location, fresh.length), length: 0))
+        setSelectedRange(NSRange(location: min(selection.location, text.length), length: 0))
         needsDisplay = true
         NotificationCenter.default.post(name: NSText.didChangeNotification, object: self)
     }
 
+    /// Where the changed stretch of `new` ends; nil when the words are the same.
+    static func changeEnd(from old: String, to new: String) -> Int? {
+        let a = Array(old.utf16), b = Array(new.utf16)
+        guard a != b else { return nil }
+        var head = 0
+        while head < min(a.count, b.count), a[head] == b[head] { head += 1 }
+        var tail = 0
+        while tail < min(a.count, b.count) - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+        return b.count - tail
+    }
+
     func flush() {
+        tables.values.forEach { $0.commit() }
         guard timer != nil else { return }
         timer?.invalidate()
         timer = nil
@@ -562,12 +775,15 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func didChangeText() {
         super.didChangeText()
         if !hasMarkedText() {
+            ensureTail()
             formatMarker()
             formLinks(all: pasting)
+            renumber()
             restyle()
         }
         redrawPictures()
         needsDisplay = true
+        followSlash()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.flush() }
@@ -575,6 +791,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     private var pasting = false
+    let slashMenu = SlashMenu()
 
     @objc private func linkArrived() {
         guard let textStorage, !hasMarkedText() else { return }
@@ -598,27 +815,58 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         typingAttributes = Self.textAttributes
     }
 
-    /// A copied chip is its address.
-    private func copySpelled() {
-        guard let textStorage, selectedRange().length > 0 else { return }
-        let part = textStorage.attributedSubstring(from: selectedRange())
-        guard !PageLinks.chips(in: part).isEmpty else { return }
+    /// The pasteboard gets the selection as markdown: a box, a bullet or a
+    /// chip is spelled out, not left as an unknown character.
+    private func spell(_ part: NSAttributedString?) {
+        guard let part, part.length > 0 else { return }
+        var held = false
+        part.enumerateAttribute(.attachment, in: NSRange(location: 0, length: part.length)) { value, _, _ in
+            if value is HeldBlock { held = true }
+        }
+        let markdown = PageLists.markdown(part)
+        guard !held, markdown != part.string else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(PageLists.markdown(part), forType: .string)
+        NSPasteboard.general.setString(markdown, forType: .string)
+    }
+
+    private var selectedPart: NSAttributedString? {
+        textStorage?.attributedSubstring(from: selectedRange())
     }
 
     override func copy(_ sender: Any?) {
+        let part = selectedPart
         super.copy(sender)
-        copySpelled()
+        spell(part)
     }
 
     override func cut(_ sender: Any?) {
-        let part = textStorage?.attributedSubstring(from: selectedRange())
+        let part = selectedPart
         super.cut(sender)
-        if let part, !PageLinks.chips(in: part).isEmpty {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(PageLists.markdown(part), forType: .string)
+        spell(part)
+    }
+
+    /// Pasted markdown lists and headings arrive as lists and headings.
+    private func pasteMarkdown() -> Bool {
+        guard let textStorage, let text = NSPasteboard.general.string(forType: .string),
+              text.range(of: "(?m)^ *(- |[0-9]+\\. |## |---$)", options: .regularExpression) != nil
+        else { return false }
+        let shown = NSMutableAttributedString(
+            attributedString: PageLists.shown(text, attributes: Self.textAttributes)
+        )
+        var range = selectedRange()
+        let start = caretLine.location
+        if let own = PageLists.marker(textStorage, at: start), range.location >= start + own.length,
+           let first = PageLists.marker(shown, at: 0), first.sign == nil
+        {
+            if range.location == start + own.length {
+                // The empty item (or its head) takes the pasted marker.
+                range = NSRange(location: start, length: NSMaxRange(range) - start)
+            } else {
+                shown.deleteCharacters(in: NSRange(location: 0, length: first.length))
+            }
         }
+        insertText(shown, replacementRange: range)
+        return true
     }
 
     // MARK: - Lists
@@ -631,6 +879,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// bullet or a checkbox.
     private func formatMarker() {
         guard let textStorage, selectedRange().length == 0 else { return }
+        if changeMarker() { return }
         let line = caretLine
         var typed = (string as NSString).substring(
             with: NSRange(location: line.location, length: selectedRange().location - line.location)
@@ -638,8 +887,20 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         let tabs = typed.prefix { $0 == "\t" }.count
         typed.removeFirst(tabs)
         let replacement: NSAttributedString
-        if typed.range(of: "^(•  |- )?\\[[ xX]?\\] $", options: .regularExpression) != nil {
+        let attributes = Self.textAttributes
+        if tabs == 0, typed != "---", let sign = PageLists.Sign.allCases.first(where: { $0.prefix == typed }) {
+            replacement = PageLists.signed(sign, attributes: attributes)
+        } else if tabs == 0, typed == "---" {
+            let divider = NSMutableAttributedString(attributedString: PageLists.signed(.divider, attributes: attributes))
+            divider.append(NSAttributedString(string: "\n", attributes: attributes))
+            replacement = divider
+        } else if typed.range(of: "^(•  |- )?\\[[ xX]?\\] $", options: .regularExpression) != nil {
             replacement = PageLists.box(checked: typed.lowercased().contains("x"), attributes: Self.textAttributes)
+        } else if typed.range(of: "^•  [0-9]+\\. $", options: .regularExpression) != nil {
+            // A bullet that gets a number becomes a numbered item.
+            replacement = NSAttributedString(
+                string: String(typed.dropFirst(PageLists.bullet.count)), attributes: Self.textAttributes
+            )
         } else if typed == "- " || typed == "* " {
             replacement = NSAttributedString(string: PageLists.bullet, attributes: Self.textAttributes)
         } else {
@@ -649,6 +910,63 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             in: NSRange(location: line.location + tabs, length: typed.utf16.count), with: replacement
         )
         setSelectedRange(NSRange(location: line.location + tabs + replacement.length, length: 0))
+    }
+
+    /// A marker typed at the head of an item turns it into the other kind.
+    private func changeMarker() -> Bool {
+        guard let textStorage else { return false }
+        let line = caretLine
+        let caret = selectedRange().location
+        guard let marker = PageLists.marker(textStorage, at: line.location),
+              caret > line.location + marker.length
+        else { return false }
+        let head = line.location + marker.length
+        let typed = (string as NSString).substring(with: NSRange(location: head, length: caret - head))
+        let attributes = Self.textAttributes
+        var indent = marker.indent
+        let replacement: NSAttributedString
+        if typed == "- " || typed == "* " {
+            replacement = NSAttributedString(string: PageLists.bullet, attributes: attributes)
+        } else if typed.range(of: "^\\[[ xX]?\\] $", options: .regularExpression) != nil {
+            replacement = PageLists.box(checked: typed.lowercased().contains("x"), attributes: attributes)
+        } else if typed.range(of: "^[0-9]+\\. $", options: .regularExpression) != nil {
+            replacement = NSAttributedString(string: typed, attributes: attributes)
+        } else if typed == PageLists.Sign.subheading.prefix {
+            replacement = PageLists.signed(.subheading, attributes: attributes)
+            indent = 0
+        } else {
+            return false
+        }
+        let start = line.location + (indent == 0 ? 0 : indent)
+        textStorage.replaceCharacters(in: NSRange(location: start, length: caret - start), with: replacement)
+        setSelectedRange(NSRange(location: start + replacement.length, length: 0))
+        return true
+    }
+
+    private func renumber() {
+        guard let textStorage, selectedRange().length == 0 else { return }
+        let before = textStorage.string
+        let caret = PageLists.renumber(textStorage, caret: selectedRange().location)
+        if textStorage.string != before { setSelectedRange(NSRange(location: caret, length: 0)) }
+    }
+
+    /// The dot of each bullet: the board's 4 pt, on the axis of the icons
+    /// above. The `•` it stands for is kept in the text, unpainted.
+    private func drawDots() {
+        guard let textStorage else { return }
+        let text = textStorage.string as NSString
+        var start = 0
+        NSColor.secondaryLabelColor.setFill()
+        while start < text.length {
+            if let marker = PageLists.marker(textStorage, at: start), marker.next == PageLists.bullet,
+               let line = SoftSelection.rects(self, NSRange(location: start + marker.indent, length: 1)).first
+            {
+                let x = textContainerOrigin.x + CGFloat(marker.indent) * PageLists.indentStep
+                    + Layout.checkboxSize / 2
+                NSBezierPath(ovalIn: NSRect(x: x - 2, y: line.midY - 3, width: 4, height: 4)).fill()
+            }
+            start = NSMaxRange(text.lineRange(for: NSRange(location: start, length: 0)))
+        }
     }
 
     /// List items hang their wrapped lines under the text and sit closer
@@ -661,12 +979,16 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         // A marker that is gone takes its spacing with it.
         textStorage.removeAttribute(.kern, range: NSRange(location: 0, length: textStorage.length))
         textStorage.addAttribute(
+            .font, value: NSFont.systemFont(ofSize: Typography.taskSize),
+            range: NSRange(location: 0, length: textStorage.length)
+        )
+        textStorage.addAttribute(
             .foregroundColor, value: Palette.textPrimary,
             range: NSRange(location: 0, length: textStorage.length)
         )
         while start < text.length {
             let line = text.lineRange(for: NSRange(location: start, length: 0))
-            if !(textStorage.attribute(.attachment, at: start, effectiveRange: nil) is PictureAttachment),
+            if !(textStorage.attribute(.attachment, at: start, effectiveRange: nil) is HeldBlock),
                let base = Self.textAttributes[.paragraphStyle] as? NSParagraphStyle,
                let style = base.mutableCopy() as? NSMutableParagraphStyle
             {
@@ -677,49 +999,182 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                             location: start + marker.indent, length: marker.length - marker.indent
                         )).size().width
                     style.paragraphSpacing = 8
-                    // A number is muted like a bullet, and its words start in
-                    // the same gutter.
-                    if let next = marker.next, next != PageLists.bullet {
-                        let range = NSRange(location: start + marker.indent, length: marker.length - marker.indent)
-                        let width = textStorage.attributedSubstring(from: range).size().width
-                        textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
-                        if width < PageLists.indentStep {
-                            textStorage.addAttribute(
-                                .kern, value: PageLists.indentStep - width,
-                                range: NSRange(location: NSMaxRange(range) - 1, length: 1)
-                            )
-                            style.headIndent = CGFloat(marker.indent + 1) * PageLists.indentStep
-                        }
-                    }
                     if marker.next == PageLists.bullet { bulletAt = start + marker.indent }
+                }
+                if let sign = PageLists.marker(textStorage, at: start)?.sign {
+                    Self.dress(sign, line: line, style: style, in: textStorage)
                 }
                 style.tabStops = []
                 style.defaultTabInterval = PageLists.indentStep
-                // A bullet stands a little in, and its words start where a
-                // task's do (one step).
+                // A bullet or a number stands a little in, on the icons'
+                // axis, and its words start where a task's do (one step).
+                var sign: (at: Int, length: Int, inset: CGFloat)?
+                let font = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: Typography.taskSize)]
                 if let bulletAt {
-                    let indent = CGFloat(bulletAt - start) * PageLists.indentStep
-                    let font = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: Typography.taskSize)]
-                    let marker = (PageLists.bullet as NSString).size(withAttributes: font).width
-                    style.firstLineHeadIndent = PageLists.bulletInset
+                    sign = (bulletAt, PageLists.bullet.utf16.count, PageLists.bulletInset)
+                    textStorage.addAttribute(
+                        .foregroundColor, value: NSColor.clear, range: NSRange(location: bulletAt, length: 1)
+                    )
+                } else if let marker = PageLists.marker(textStorage, at: start), marker.checked != nil {
+                    sign = (start + marker.indent, marker.length - marker.indent, 0)
+                } else if let marker = PageLists.marker(textStorage, at: start),
+                          let next = marker.next, next != PageLists.bullet
+                {
+                    let range = NSRange(location: start + marker.indent, length: marker.length - marker.indent)
+                    let digits = (text.substring(with: range).trimmingCharacters(in: .whitespaces) as NSString)
+                        .size(withAttributes: font).width
+                    sign = (range.location, range.length, max(0, Layout.checkboxSize / 2 - digits / 2))
+                    textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
+                }
+                if let sign {
+                    let indent = CGFloat(sign.at - start) * PageLists.indentStep
+                    // A box and its space are a step wide by themselves.
+                    let isBox = textStorage.attribute(.attachment, at: sign.at, effectiveRange: nil) != nil
+                    let width = isBox
+                        ? PageLists.indentStep
+                        : (text.substring(with: NSRange(location: sign.at, length: sign.length)) as NSString)
+                            .size(withAttributes: font).width
+                    style.firstLineHeadIndent = sign.inset
                     style.tabStops = (1...8).map {
-                        NSTextTab(textAlignment: .left, location: CGFloat($0) * PageLists.indentStep + PageLists.bulletInset)
+                        NSTextTab(textAlignment: .left, location: CGFloat($0) * PageLists.indentStep + sign.inset)
                     }
-                    style.headIndent = indent + PageLists.indentStep
-                    textStorage.addAttribute(
-                        .kern, value: PageLists.indentStep - PageLists.bulletInset - marker,
-                        range: NSRange(location: bulletAt + PageLists.bullet.utf16.count - 1, length: 1)
-                    )
-                    textStorage.addAttribute(
-                        .foregroundColor, value: NSColor.secondaryLabelColor,
-                        range: NSRange(location: bulletAt, length: 1)
-                    )
+                    let room = PageLists.indentStep - sign.inset - width
+                    style.headIndent = indent + max(PageLists.indentStep, sign.inset + width + min(0, room))
+                    if room != 0 {
+                        textStorage.addAttribute(
+                            // Not on the last space: a caret leaves that kern out.
+                            .kern, value: room, range: NSRange(location: sign.at + max(0, sign.length - 2), length: 1)
+                        )
+                    }
                 }
                 textStorage.addAttribute(.paragraphStyle, value: style, range: line)
             }
             start = NSMaxRange(line)
         }
         textStorage.endEditing()
+    }
+
+    private static func dress(
+        _ sign: PageLists.Sign, line: NSRange, style: NSMutableParagraphStyle, in text: NSTextStorage
+    ) {
+        // The sign's own indent is not a list's.
+        style.headIndent = 0
+        style.paragraphSpacing = 8
+        if sign == .subheading {
+            // The note's one heading: the text's size, heavier, with air above.
+            style.paragraphSpacingBefore = 8
+            text.addAttribute(
+                .font, value: NSFont.systemFont(ofSize: Typography.taskSize, weight: .semibold), range: line
+            )
+        }
+    }
+
+    /// The line of a divider.
+    private func drawSigns() {
+        guard let textStorage else { return }
+        let text = textStorage.string as NSString
+        var start = 0
+        while start < text.length {
+            let line = text.lineRange(for: NSRange(location: start, length: 0))
+            if PageLists.marker(textStorage, at: start)?.sign == .divider,
+               let area = SoftSelection.rects(self, line).first
+            {
+                NSColor.separatorColor.setFill()
+                NSRect(
+                    x: textContainerOrigin.x, y: area.midY.rounded(),
+                    width: bounds.width - textContainerOrigin.x * 2, height: 1
+                ).fill()
+            }
+            start = NSMaxRange(line)
+        }
+    }
+
+    // MARK: - «/»
+
+    /// Where the «/» that opened the menu stands.
+    private var slash: Int?
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        super.insertText(string, replacementRange: replacementRange)
+        guard string as? String == "/", !hasMarkedText(), let window else { return }
+        let at = selectedRange().location - 1
+        let text = self.string as NSString
+        let before = at > 0 ? text.character(at: at - 1) : 10
+        guard at >= 0, [10, 32, 9, 0xFFFC].contains(Int(before)) else { return }
+        slash = at
+        slashMenu.onPick = { [weak self] in self?.apply($0) }
+        slashMenu.onClose = { [weak self] in self?.slash = nil }
+        slashMenu.open(
+            at: firstRect(forCharacterRange: NSRange(location: at, length: 1), actualRange: nil), in: window
+        )
+    }
+
+    /// The menu follows what is typed after the «/», and goes with it.
+    private func followSlash() {
+        guard let slash else { return }
+        let text = string as NSString
+        let caret = selectedRange()
+        guard caret.length == 0, slash < text.length, caret.location > slash,
+              text.character(at: slash) == 47
+        else { return slashMenu.close() }
+        let query = text.substring(with: NSRange(location: slash + 1, length: caret.location - slash - 1))
+        let found = SlashBlock.matching(query)
+        if query.contains("\n") || query.hasPrefix(" ") || found.isEmpty { return slashMenu.close() }
+        slashMenu.show(found)
+    }
+
+    override func doCommand(by selector: Selector) {
+        if slash != nil {
+            switch selector {
+            case #selector(NSResponder.moveUp(_:)): return slashMenu.move(-1)
+            case #selector(NSResponder.moveDown(_:)): return slashMenu.move(1)
+            case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
+                return slashMenu.pick()
+            case #selector(NSResponder.cancelOperation(_:)): return slashMenu.close()
+            default: break
+            }
+        }
+        super.doCommand(by: selector)
+    }
+
+    /// Takes «/query» out and turns the line into the picked block.
+    func apply(_ block: SlashBlock) {
+        guard let slash, let textStorage else { return }
+        let typed = NSRange(location: slash, length: max(0, selectedRange().location - slash))
+        self.slash = nil
+        slashMenu.close()
+        insertText("", replacementRange: typed)
+        if block == .table {
+            insertTable(TableMarkdown.empty)
+            return
+        }
+        let attributes = Self.textAttributes
+        var line = caretLine
+        var caret = selectedRange().location
+        if block == .divider {
+            var content = (string as NSString).substring(with: line)
+            if content.hasSuffix("\n") { content.removeLast() }
+            let rule = NSMutableAttributedString()
+            if !content.isEmpty { rule.append(NSAttributedString(string: "\n", attributes: attributes)) }
+            rule.append(PageLists.signed(.divider, attributes: attributes))
+            rule.append(NSAttributedString(string: "\n", attributes: attributes))
+            insertText(rule, replacementRange: NSRange(location: line.location + content.utf16.count, length: 0))
+            return
+        }
+        let marker = PageLists.marker(textStorage, at: line.location)
+        let indent = marker?.indent ?? 0
+        line = NSRange(location: line.location + indent, length: max(0, (marker?.length ?? 0) - indent))
+        let head: NSAttributedString = switch block {
+        case .subheading: PageLists.signed(.subheading, attributes: attributes)
+        case .bullet: NSAttributedString(string: PageLists.bullet, attributes: attributes)
+        case .number: NSAttributedString(string: "1. ", attributes: attributes)
+        case .todo: PageLists.box(checked: false, attributes: attributes)
+        case .text, .divider, .table: NSAttributedString()
+        }
+        caret = max(line.location, caret - line.length) + head.length
+        insertText(head, replacementRange: line)
+        setSelectedRange(NSRange(location: caret, length: 0))
+        didChangeText()
     }
 
     func nextLine() {
@@ -743,6 +1198,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func insertNewline(_ sender: Any?) {
+        if tableFromLine() { return }
         guard let textStorage, selectedRange().length == 0,
               let marker = PageLists.marker(textStorage, at: caretLine.location)
         else {
@@ -751,6 +1207,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
         let line = caretLine
         let content = (string as NSString).substring(with: line).trimmingCharacters(in: .newlines)
+        // A subheading is one line.
+        if marker.sign != nil {
+            insertText("\n", replacementRange: selectedRange())
+            return
+        }
         // Return on an empty item goes a level up, then ends the list.
         if content.utf16.count <= marker.length {
             if marker.indent > 0 {
@@ -771,6 +1232,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     /// ⌫ right after a marker removes the whole marker.
     override func deleteBackward(_ sender: Any?) {
+        if deleteAtEdge() { return }
         let caret = selectedRange()
         let start = caretLine.location
         if caret.length == 0, let textStorage, let marker = PageLists.marker(textStorage, at: start),
@@ -798,9 +1260,31 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// item goes at most one level under the one above. `false` off a list.
     @discardableResult
     private func changeIndent(by step: Int) -> Bool {
+        let selection = selectedRange()
+        let text = string as NSString
+        let lines = text.lineRange(for: selection)
+        let firstEnd = NSMaxRange(text.lineRange(for: NSRange(location: selection.location, length: 0)))
+        guard selection.length > 0, NSMaxRange(selection) > firstEnd else { return changeLineIndent(by: step) }
+        var start = lines.location
+        var end = NSMaxRange(lines)
+        var listed = false
+        while start < end {
+            setSelectedRange(NSRange(location: start, length: 0))
+            let length = (string as NSString).length
+            listed = changeLineIndent(by: step) || listed
+            end += (string as NSString).length - length
+            start = NSMaxRange((string as NSString).lineRange(for: NSRange(location: start, length: 0)))
+        }
+        // The lines stay selected, for the next Tab.
+        let kept = listed ? NSRange(location: lines.location, length: end - lines.location) : selection
+        setSelectedRange(kept)
+        return listed
+    }
+
+    private func changeLineIndent(by step: Int) -> Bool {
         guard let textStorage else { return false }
         let start = caretLine.location
-        guard let marker = PageLists.marker(textStorage, at: start) else { return false }
+        guard let marker = PageLists.marker(textStorage, at: start), marker.sign == nil else { return false }
         var limit = 0
         if start > 0 {
             let above = (string as NSString).lineRange(for: NSRange(location: start - 1, length: 0))
@@ -839,12 +1323,14 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         hoveredLink = link(at: convert(event.locationInWindow, from: nil))?.range
+        overlay.hovered = media(under: convert(event.locationInWindow, from: nil))?.picture.blockId
         pointAtBox(event)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         hoveredLink = nil
+        overlay.hovered = nil
     }
 
     private var hoveredLink: NSRange? {
@@ -891,6 +1377,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? {
         let here = convert(point, from: nil)
+        for table in tables.values where table.frame.contains(here) {
+            if let cursor = table.cursor(at: table.convert(here, from: self)) { return cursor }
+        }
+        if handleHit(at: here) != nil { return .resizeLeftRight }
+        if media(under: here)?.picture.isVideo == true { return .pointingHand }
         return boxHit(at: here) != nil || link(at: here) != nil ? .pointingHand : nil
     }
 
@@ -909,8 +1400,13 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             formLinks(all: true)
             restyle()
         }
+        slashMenu.close()
         flush()
         let done = super.resignFirstResponder()
+        // One selection in the app: it goes where the keys go.
+        if done, selectedRange().length > 0 {
+            setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+        }
         needsDisplay = true
         DispatchQueue.main.async { [weak self] in self?.redrawPictures() }
         return done
@@ -920,6 +1416,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        drawDots()
+        drawSigns()
         for link in textStorage.map(PageLinks.chips) ?? [] {
             PageLinks.fill(in: window, hovered: link.range == hoveredLink).setFill()
             for plate in PageLinks.plates(self, link.range) {
@@ -945,19 +1443,49 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool
     ) {
+        var ranges = ranges
+        if ranges.count == 1, let range = ranges.first?.rangeValue, range.length == 0, let textStorage,
+           range.location < textStorage.length,
+           textStorage.attribute(.attachment, at: range.location, effectiveRange: nil) is PageLists.SignAttachment
+        {
+            // ← from the head of the words goes on to the line above.
+            let back = selectedRange() == NSRange(location: range.location + 1, length: 0) && range.location > 0
+            ranges = [NSValue(range: NSRange(location: range.location + (back ? -1 : 1), length: 0))]
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         SoftSelection.hush(self)
         needsDisplay = true
         typingAttributes = Self.textAttributes
         redrawPictures()
+        if slash != nil, !stillSelecting { DispatchQueue.main.async { [weak self] in self?.followSlash() } }
     }
 
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 
+    override func moveDown(_ sender: Any?) {
+        let x = caretWindowX
+        super.moveDown(sender)
+        enterTable(last: false, x: x)
+    }
+
+    override func moveLeft(_ sender: Any?) {
+        super.moveLeft(sender)
+        enterTable(last: true, x: .greatestFiniteMagnitude)
+    }
+
+    override func moveRight(_ sender: Any?) {
+        super.moveRight(sender)
+        enterTable(last: false, x: 0)
+    }
+
     override func moveUp(_ sender: Any?) {
-        let before = selectedRange()
+        if caretOnLine(last: false) {
+            onMoveUpPastStart?(caretWindowX)
+            return
+        }
+        let x = caretWindowX
         super.moveUp(sender)
-        if before.location == 0, before.length == 0 { onMoveUpPastStart?() }
+        enterTable(last: true, x: x)
     }
 
     // MARK: - Pictures: click, drag, paste
@@ -965,6 +1493,141 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private func picture(at point: NSPoint) -> (location: Int, picture: PictureAttachment)? {
         pictureFrames().first { $0.2.contains(point) }.map { ($0.0, $0.1) }
     }
+
+    // MARK: - Size and video
+
+    private func media(under point: NSPoint) -> (location: Int, picture: PictureAttachment, rect: NSRect)? {
+        pictureFrames().first { $0.2.insetBy(dx: -4, dy: 0).contains(point) }.map { ($0.0, $0.1, $0.2) }
+    }
+
+    private func handleHit(at point: NSPoint) -> (location: Int, picture: PictureAttachment, rect: NSRect)? {
+        guard let hit = media(under: point), ResizeHandle.zone(hit.rect).contains(point) else { return nil }
+        return hit
+    }
+
+    /// The right edge follows the pointer; the picture stays at the left and
+    /// keeps its proportions. A double click gives it back its own size.
+    private func pull(
+        _ hit: (location: Int, picture: PictureAttachment, rect: NSRect), with event: NSEvent
+    ) {
+        guard let window else { return }
+        // Text still waiting to be saved goes first.
+        flush()
+        let before = hit.picture.target
+        overlay.pulling = hit.picture.blockId
+        defer { overlay.pulling = nil }
+        if event.clickCount == 2 {
+            settle(hit.picture, on: 0, animated: false)
+            store(width: hit.picture)
+            return
+        }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp { break }
+            NSCursor.resizeLeftRight.set()
+            let moved = next.locationInWindow.x - event.locationInWindow.x
+            let step = ResizeHandle.snap(
+                hit.rect.width + moved,
+                minimum: hit.picture.isVideo ? Layout.videoMinPull : Layout.imageMinPull,
+                limit: bounds.width, full: Layout.mediaFullWidth
+            )
+            if step != hit.picture.target { settle(hit.picture, on: step, animated: true) }
+            autoscroll(with: next)
+        }
+        if hit.picture.target != before { store(width: hit.picture) }
+    }
+
+    /// Takes the picture to a width, gliding from the one it is drawn at.
+    private func settle(_ picture: PictureAttachment, on width: CGFloat, animated: Bool) {
+        picture.target = width
+        let apply = { [weak self] (value: CGFloat) in
+            guard let self, let location = pictures.first(where: { $0.picture === picture })?.location
+            else { return }
+            resize(picture, at: location, to: value)
+        }
+        guard animated, width > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            apply(width)
+            return
+        }
+        let drawn = picture.size(forWidth: bounds.width).width
+        Glide.value(
+            picture, "width", from: drawn, to: min(width, bounds.width), law: Motion.fast.eased,
+            apply: apply, done: { apply(picture.target) }
+        )
+    }
+
+    private func resize(_ picture: PictureAttachment, at location: Int, to width: CGFloat) {
+        guard let textStorage, location < textStorage.length else { return }
+        picture.width = width
+        textStorage.edited(.editedAttributes, range: NSRange(location: location, length: 1), changeInLength: 0)
+        redrawPictures()
+        needsDisplay = true
+        // The pane takes its height from the text.
+        NotificationCenter.default.post(name: NSText.didChangeNotification, object: self)
+    }
+
+    private func store(width picture: PictureAttachment) {
+        guard let rowId, let store else { return }
+        do {
+            try store.dispatch([.setMediaWidth(id: rowId, block: picture.blockId, width: UInt32(picture.target))])
+        } catch {
+            NSSound.beep()
+            store.reloadAll()
+        }
+    }
+
+    private func play(_ picture: PictureAttachment) {
+        guard players[picture.blockId] == nil else { return }
+        let view = NotePlayer()
+        view.controlsStyle = .inline
+        view.player = AVPlayer(url: URL(fileURLWithPath: picture.path))
+        view.wantsLayer = true
+        view.layer?.cornerRadius = Layout.imageRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        players[picture.blockId] = view
+        addSubview(view)
+        redrawPictures()
+        view.player?.play()
+    }
+
+    private func placePlayers() {
+        overlay.playing = Set(players.keys)
+        guard !players.isEmpty else { return }
+        let frames = pictureFrames()
+        for (block, view) in players {
+            if let found = frames.first(where: { $0.1.blockId == block }) {
+                view.frame = found.2
+            } else {
+                view.player?.pause()
+                view.removeFromSuperview()
+                players[block] = nil
+                overlay.playing.remove(block)
+            }
+        }
+    }
+
+    private func pauseVideos() {
+        players.values.forEach { $0.player?.pause() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowClosing), name: NSWindow.willCloseNotification, object: window
+            )
+        } else {
+            pauseVideos()
+        }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        pauseVideos()
+    }
+
+    @objc private func windowClosing() { pauseVideos() }
 
     // MARK: - Quick Look
 
@@ -980,6 +1643,10 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func mouseDown(with event: NSEvent) {
         if toggleBox(at: convert(event.locationInWindow, from: nil)) || openLink(with: event) { return }
+        if let handle = handleHit(at: convert(event.locationInWindow, from: nil)) {
+            pull(handle, with: event)
+            return
+        }
         guard let window, let hit = picture(at: convert(event.locationInWindow, from: nil)) else {
             super.mouseDown(with: event)
             return
@@ -992,6 +1659,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                 overlay.dropY = nil
                 if dragged {
                     movePicture(at: hit.location, to: dropIndex(at: convert(next.locationInWindow, from: nil)))
+                } else if hit.picture.isVideo {
+                    play(hit.picture)
                 } else if event.clickCount == 2 {
                     let paths = pictureFrames().map(\.1.path)
                     PicturePreview.shared.show(
@@ -1080,7 +1749,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         guard !hasMarkedText(), let files = TaskImages.pasteboardImageFiles(.general) else {
             pasting = true
             defer { pasting = false }
-            super.paste(sender)
+            if hasMarkedText() || !pasteMarkdown() { super.paste(sender) }
             return
         }
         insertPictures(paths: files.paths)
@@ -1124,36 +1793,328 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
     }
 
+    /// One placeholder, as in Notion: an empty note asks for a description,
+    /// an empty line under the caret tells about «/».
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard string.isEmpty else { return }
-        // No slash menu yet: the focused line tells what typing can do.
-        NSAttributedString(
-            string: window?.firstResponder === self
-                ? "Пишите: «- » список, «[] » чекбокс"
-                : "Начните писать описание…",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: Typography.taskSize),
-                .foregroundColor: Palette.textPlaceholder,
-            ]
-        ).draw(at: NSPoint(x: 0, y: 3))
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: Typography.taskSize),
+            .foregroundColor: Palette.textPlaceholder,
+        ]
+        guard window?.firstResponder === self else {
+            if string.isEmpty {
+                NSAttributedString(string: L10n.Detail.descriptionPlaceholder, attributes: attributes)
+                    .draw(at: NSPoint(x: 0, y: 3))
+            }
+            return
+        }
+        guard !hasMarkedText(), selectedRange().length == 0,
+              (string as NSString).substring(with: caretLine).trimmingCharacters(in: .newlines).isEmpty,
+              let window
+        else { return }
+        let caret = convert(window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
+        // «/» stands on a key.
+        let words = L10n.Detail.slashHint.components(separatedBy: "/")
+        var x = textContainerOrigin.x + 2
+        func say(_ text: String) {
+            let line = NSAttributedString(string: text, attributes: attributes)
+            line.draw(at: NSPoint(x: x, y: caret.midY - line.size().height / 2))
+            x += line.size().width
+        }
+        say(words[0])
+        guard words.count > 1 else { return }
+        let size = NSSize(width: Keycap.width("/"), height: Keycap.height)
+        NSImage(size: size, flipped: false) { rect in
+            MainActor.assumeIsolated { Keycap.draw("/", in: rect, pressed: false) }
+            return true
+        }.draw(
+            in: NSRect(x: x, y: caret.midY - size.height / 2 + 1.5, width: size.width, height: size.height),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
+        x += size.width
+        say(words[1])
+    }
+}
+
+extension PageBodyTextView {
+    fileprivate static func tableText(_ block: PageBlock) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.paragraphSpacing = 6
+        paragraph.paragraphSpacingBefore = 6
+        let text = NSMutableAttributedString(
+            attachment: TableAttachment(blockId: block.id, markdown: block.text)
+        )
+        text.addAttributes(
+            [.font: NSFont.systemFont(ofSize: Typography.taskSize), .paragraphStyle: paragraph],
+            range: NSRange(location: 0, length: text.length)
+        )
+        return text
+    }
+
+    /// ↩ on a line written `|a|b|` makes it the header of a table.
+    fileprivate func tableFromLine() -> Bool {
+        var line = caretLine
+        var typed = (string as NSString).substring(with: line)
+        if typed.hasSuffix("\n") {
+            typed.removeLast()
+            line.length -= 1
+        }
+        guard selectedRange() == NSRange(location: NSMaxRange(line), length: 0),
+              typed.hasPrefix("|"), typed.hasSuffix("|"), typed.count > 2
+        else { return false }
+        let header = TableMarkdown.cells(typed)[0]
+        let markdown = TableMarkdown.text([header, header.map { _ in "" }])
+        insertText("", replacementRange: line)
+        insertTable(markdown)
+        return true
+    }
+
+    @objc fileprivate func menuAddTable(_ sender: Any?) {
+        insertTable(TableMarkdown.empty)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        let item = NSMenuItem(title: L10n.Table.add, action: #selector(menuAddTable(_:)), keyEquivalent: "")
+        item.target = self
+        menu?.insertItem(item, at: 0)
+        menu?.insertItem(.separator(), at: 1)
+        return menu
+    }
+
+    /// The core appends the block; it is then moved to the caret.
+    func insertTable(_ markdown: String) {
+        guard let store, !hasMarkedText() else { return }
+        flush()
+        let caret = selectedRange()
+        let known = Set(blocks.map(\.id))
+        guard let rowId else { return }
+        do {
+            try store.dispatch([.addTable(id: rowId, markdown: markdown)])
+        } catch {
+            NSSound.beep()
+            return
+        }
+        guard let added = blocks.first(where: { !known.contains($0.id) }) else { return }
+        if let end = held.first(where: { $0.block.blockId == added.id })?.location {
+            setSelectedRange(caret)
+            movePicture(at: end, to: caret.location)
+        } else {
+            insertText(Self.tableText(added), replacementRange: caret)
+            separatePictures()
+            didChangeText()
+            flush()
+        }
+        redrawPictures()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            redrawPictures()
+            if let table = tables[added.id] {
+                table.focus(row: 0, column: 0)
+            }
+        }
+    }
+
+    private func resize(_ table: TableAttachment, to cells: [[String]], force: Bool = false) {
+        let width = bounds.width
+        let before = table.size(forWidth: width)
+        table.cells = cells
+        guard let textStorage, force || table.size(forWidth: width) != before,
+              let location = held.first(where: { $0.block === table })?.location
+        else { return }
+        textStorage.edited(.editedAttributes, range: NSRange(location: location, length: 1), changeInLength: 0)
+        redrawPictures()
+        needsDisplay = true
+        NotificationCenter.default.post(name: NSText.didChangeNotification, object: self)
+    }
+
+    /// The caret comes out of a table to the line above or below it.
+    private func leave(_ table: TableAttachment, down: Bool, x: CGFloat) {
+        guard let location = held.first(where: { $0.block === table })?.location else { return }
+        window?.makeFirstResponder(self)
+        let length = (string as NSString).length
+        // The line under or over the table; past the head, the title.
+        if !down, location == 0 {
+            setSelectedRange(NSRange(location: 0, length: 0))
+            onMoveUpPastStart?(x)
+            return
+        }
+        setSelectedRange(NSRange(location: down ? min(length, location + 2) : location - 1, length: 0))
+        guard let window else { return }
+        let line = window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil))
+        let point = convert(NSPoint(x: x, y: line.midY), from: nil)
+        setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
+    }
+
+    /// A pull that started in a cell and left the table selects in the note,
+    /// with the table taken whole.
+    private func spill(_ table: TableAttachment, down: Bool, to point: NSPoint) {
+        guard let window, let location = held.first(where: { $0.block === table })?.location else { return }
+        window.makeFirstResponder(self)
+        let anchor = down ? location : min((string as NSString).length, location + 1)
+        func pull(to point: NSPoint) {
+            let at = characterIndexForInsertion(at: convert(point, from: nil))
+            let other = down ? max(at, location + 1) : min(at, location)
+            setSelectedRange(NSRange(location: min(anchor, other), length: abs(anchor - other)))
+        }
+        pull(to: point)
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp { break }
+            autoscroll(with: next)
+            pull(to: next.locationInWindow)
+        }
+    }
+
+    /// ⌫ at the start of a line next to a block, or at the very head.
+    private func deleteAtEdge() -> Bool {
+        let caret = selectedRange()
+        let line = caretLine
+        guard caret.length == 0, caret.location == line.location, let textStorage else { return false }
+        let content = (string as NSString).substring(with: line).trimmingCharacters(in: .newlines)
+        if line.location == 0 {
+            if textStorage.length > 0, textStorage.attribute(.attachment, at: 0, effectiveRange: nil) is HeldBlock {
+                return true
+            }
+            guard PageLists.marker(textStorage, at: 0) == nil, let onMergeUp else { return false }
+            let first = NSRange(location: 0, length: (content as NSString).length)
+            let words = PageLinks.plain(textStorage.attributedSubstring(from: first)).string
+            // What was typed is its own step; the join is one more.
+            flush()
+            insertText("", replacementRange: line)
+            guard !words.isEmpty else {
+                flush()
+                onMergeUp(words, nil)
+                return true
+            }
+            timer?.invalidate()
+            timer = nil
+            separatePictures()
+            onMergeUp(words, items)
+            return true
+        }
+        guard let above = held.first(where: { $0.location == line.location - 2 }) else { return false }
+        // The writing line under a last block stays; an empty one elsewhere goes.
+        if content.isEmpty, NSMaxRange(line) < textStorage.length {
+            insertText("", replacementRange: line)
+        }
+        if let table = tables[above.block.blockId] {
+            table.focusEdge(last: true, x: .greatestFiniteMagnitude)
+        } else {
+            setSelectedRange(NSRange(location: above.location, length: 1))
+        }
+        return true
+    }
+
+    /// An arrow that would stop on a table's line goes into its cells.
+    fileprivate func enterTable(last: Bool, x: CGFloat) {
+        let line = caretLine
+        guard selectedRange().length == 0, let found = held.first(where: {
+            $0.block is TableAttachment && NSLocationInRange($0.location, line)
+        }) else { return }
+        tables[found.block.blockId]?.focusEdge(last: last, x: x)
+    }
+
+    private func store(_ markdown: String, in table: TableAttachment) {
+        guard let rowId, let store else { return }
+        table.markdown = markdown
+        table.widths = TableMarkdown.widths(markdown)
+        do {
+            try store.dispatch([.setTable(id: rowId, block: table.blockId, markdown: markdown)])
+        } catch {
+            NSSound.beep()
+            store.reloadAll()
+        }
+    }
+
+    private func delete(_ table: TableAttachment) {
+        guard let location = held.first(where: { $0.block === table })?.location else { return }
+        window?.makeFirstResponder(self)
+        insertText("", replacementRange: NSRange(location: location, length: 1))
+        flush()
+    }
+
+    fileprivate func placeTables() {
+        let blocks = held.compactMap { found in (found.block as? TableAttachment).map { (found.location, $0) } }
+        for (id, view) in tables where !blocks.contains(where: { $0.1.blockId == id }) {
+            view.removeFromSuperview()
+            tables[id] = nil
+        }
+        guard !blocks.isEmpty, let manager = textLayoutManager, let content = manager.textContentManager
+        else { return }
+        manager.ensureLayout(for: manager.documentRange)
+        for (location, table) in blocks {
+            guard let at = content.location(content.documentRange.location, offsetBy: location),
+                  let fragment = manager.textLayoutFragment(for: at),
+                  let line = fragment.textLineFragments.first
+            else { continue }
+            let view = tables[table.blockId] ?? {
+                let view = TableView()
+                view.load(table.markdown)
+                view.onChange = { [weak self, weak table] in
+                    if let table { self?.store($0, in: table) }
+                }
+                view.onResize = { [weak self, weak table] in
+                    if let table { self?.resize(table, to: $0) }
+                }
+                view.onExit = { [weak self, weak table] down, x in
+                    if let table { self?.leave(table, down: down, x: x) }
+                }
+                view.onSpill = { [weak self, weak table] down, point in
+                    if let table { self?.spill(table, down: down, to: point) }
+                }
+                view.onWidths = { [weak self, weak table] cells, widths in
+                    guard let table else { return }
+                    table.widths = widths
+                    self?.resize(table, to: cells, force: true)
+                }
+                view.onDelete = { [weak self, weak table] in
+                    if let table { self?.delete(table) }
+                }
+                view.onFocus = { [weak self, weak table] in
+                    guard let self, let table, selectedRange().length > 0,
+                          let at = held.first(where: { $0.block === table })?.location
+                    else { return }
+                    setSelectedRange(NSRange(location: at, length: 0))
+                }
+                tables[table.blockId] = view
+                addSubview(view)
+                return view
+            }()
+            view.load(table.markdown)
+            view.covered = window?.firstResponder === self
+                && NSLocationInRange(location, selectedRange())
+            view.frame = NSRect(
+                origin: NSPoint(
+                    x: textContainerOrigin.x,
+                    y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.minY
+                ),
+                size: table.size(forWidth: bounds.width)
+            )
+        }
     }
 }
 
 /// A picture inside the page text: it only reserves the room (full line width,
 /// its own proportions); `PictureOverlay` draws it. Attachment views were
 /// dropped by TextKit on relayout: pictures blinked and vanished while typing.
-final class PictureAttachment: NSTextAttachment {
-    let blockId: String
+final class PictureAttachment: HeldBlock {
     let path: String
     let picture: NSImage?
+    let isVideo: Bool
+    /// The width the person gave it; 0 for its own size. Main thread only.
+    nonisolated(unsafe) var width: CGFloat
+    /// Where `width` is going, and what is stored.
+    var target: CGFloat
 
     @MainActor
     init(block: PageBlock) {
-        blockId = block.id
+        isVideo = block.kind == "video"
+        width = CGFloat(block.width)
+        target = CGFloat(block.width)
         path = block.path
         picture = TaskImages.thumbnail(block.path)
         super.init(data: nil, ofType: nil)
+        blockId = block.id
         image = NSImage(size: NSSize(width: 1, height: 1))
         allowsTextAttachmentView = false
     }
@@ -1161,11 +2122,16 @@ final class PictureAttachment: NSTextAttachment {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The picture at its own proportions: the full width, narrower only
-    /// when that would make it taller than the cap.
-    nonisolated func size(forWidth width: CGFloat) -> CGSize {
-        guard let size = picture?.size, size.width > 0, size.height > 0 else { return .zero }
-        let scale = min(width / size.width, 560 / size.height)
+    /// At its own proportions: the full width, narrower when that would make
+    /// it taller than the cap. A resized one is as wide as it was made, the
+    /// line permitting.
+    nonisolated func size(forWidth available: CGFloat) -> CGSize {
+        // A file that does not read still holds a place to be seen and removed.
+        let size = picture.map(\.size) ?? CGSize(width: 16, height: 9)
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let scale = width > 0
+            ? min(width, available) / size.width
+            : min(available / size.width, Layout.mediaMaxHeight / size.height)
         return CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
     }
 
@@ -1182,6 +2148,23 @@ final class PictureAttachment: NSTextAttachment {
 /// ones get a ring and shake. Takes no clicks.
 private final class PictureOverlay: NSView {
     weak var owner: PageBodyTextView?
+    /// Videos whose player lies under this view.
+    var playing: Set<String> = []
+    /// The picture under the pointer and the one being resized show a handle.
+    var hovered: String? { didSet { if hovered != oldValue { showHandle() } } }
+    var pulling: String? { didSet { if pulling != oldValue { showHandle() } } }
+    private var handled: String?
+    private var handleAlpha: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    private func showHandle() {
+        let target = pulling ?? hovered
+        if let target { handled = target }
+        Glide.value(
+            self, "handleAlpha", from: handleAlpha, to: target == nil ? 0 : 1, law: Motion.fast.eased
+        ) { [weak self] in self?.handleAlpha = min(max($0, 0), 1) }
+    }
     /// Where a dragged picture would land.
     var dropY: CGFloat? {
         didSet {
@@ -1221,29 +2204,35 @@ private final class PictureOverlay: NSView {
         let selection = owner.selectedRange()
         let focused = window?.firstResponder === owner
         for (location, attachment, rect) in owner.pictureFrames() {
-            guard let image = attachment.picture else { continue }
+            let playing = playing.contains(attachment.blockId)
             let selected = focused && NSLocationInRange(location, selection)
             context.saveGState()
-            if selected {
+            if selected, !playing {
                 let angle = sin(CACurrentMediaTime() * 2 * .pi * 7) * min(0.008, 2 / rect.width)
                 context.translateBy(x: rect.midX, y: rect.midY)
                 context.rotate(by: angle)
                 context.translateBy(x: -rect.midX, y: -rect.midY)
             }
-            NSGraphicsContext.saveGraphicsState()
-            TaskImages.continuous(rect, Layout.imageRadius).addClip()
-            Palette.imageBacking.setFill()
-            rect.fill()
-            image.draw(
-                in: rect, from: NSRect(origin: .zero, size: image.size), operation: .sourceOver,
-                fraction: 1, respectFlipped: true, hints: nil
-            )
-            NSGraphicsContext.restoreGraphicsState()
+            if !playing {
+                NSGraphicsContext.saveGraphicsState()
+                TaskImages.continuous(rect, Layout.imageRadius).addClip()
+                Palette.imageBacking.setFill()
+                rect.fill()
+                attachment.picture?.draw(
+                    in: rect, from: NSRect(origin: .zero, size: attachment.picture?.size ?? .zero),
+                    operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+                )
+                if attachment.isVideo { TaskImages.drawPlayBadge(in: rect) }
+                NSGraphicsContext.restoreGraphicsState()
+            }
             if selected {
                 let ring = TaskImages.continuous(rect.insetBy(dx: 1.5, dy: 1.5), Layout.imageRadius - 1.5)
                 ring.lineWidth = 3
                 Palette.accent.setStroke()
                 ring.stroke()
+            }
+            if attachment.blockId == handled, handleAlpha > 0 {
+                ResizeHandle.draw(in: rect, alpha: handleAlpha)
             }
             context.restoreGState()
         }
@@ -1268,6 +2257,16 @@ extension PageBodyTextView: PictureHost {
 
     func pictureRect(for path: String) -> NSRect? {
         pictureFrames().first { $0.1.path == path }?.2
+    }
+}
+
+/// The player of a video in the note. The wheel scrolls the note, and the
+/// resize handle over its edge stays the text's.
+private final class NotePlayer: AVPlayerView {
+    override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        ResizeHandle.zone(frame).contains(point) ? nil : super.hitTest(point)
     }
 }
 

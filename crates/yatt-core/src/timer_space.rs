@@ -175,4 +175,57 @@ mod tests {
         assert_eq!(board.running_space(), None);
         fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn time_of_a_task_is_seen_while_another_space_runs_the_timer() {
+        let dir = std::env::temp_dir().join(format!("yatt-core-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        let other = board.create_space("Work").unwrap();
+        let mut log = TimeLog::open(&board.timer_dir(&other)).unwrap();
+        let at: jiff::Timestamp = "2026-01-01T10:00:00Z".parse().unwrap();
+        let end: jiff::Timestamp = "2026-01-01T10:05:00Z".parse().unwrap();
+        log.entry_opened("task".into(), "s".into(), at).unwrap();
+        log.entry_closed("task", "s", end).unwrap();
+        assert_eq!(board.task_time("task").total_ms, 300_000);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_due_date_is_set_undone_and_kept_by_a_rename() {
+        let dir = std::env::temp_dir().join(format!("yatt-core-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        let column = ColumnId::Backlog;
+        board
+            .dispatch(Command::Create { column, after: None, parent: None, title: "a".into() })
+            .unwrap();
+        let id = board.snapshot(column)[0].id.clone();
+        board.dispatch(Command::SetDue { id: id.clone(), due: Some("2026-12-24".into()) }).unwrap();
+        board.dispatch(Command::Rename { id: id.clone(), title: "b".into() }).unwrap();
+        assert_eq!(board.snapshot(column)[0].due.as_deref(), Some("2026-12-24"));
+        board.dispatch(Command::Undo).unwrap();
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(board.snapshot(column)[0].due, None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn joining_the_first_line_to_the_title_is_one_undo_step() {
+        let dir = std::env::temp_dir().join(format!("yatt-core-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        let column = ColumnId::Backlog;
+        board
+            .dispatch(Command::Create { column, after: None, parent: None, title: "a".into() })
+            .unwrap();
+        let id = board.snapshot(column)[0].id.clone();
+        let items = |text: &str| vec![PageItem { block: String::new(), text: text.into() }];
+        board.dispatch(Command::SetPageContent { id: id.clone(), items: items("b\nc") }).unwrap();
+        let before: Vec<String> = board.page(&id).into_iter().map(|b| b.text).collect();
+        let rest = items("c");
+        board.dispatch(Command::MergeUp { id: id.clone(), title: "ab".into(), items: rest }).unwrap();
+        assert_eq!(board.snapshot(column)[0].title, "ab");
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(board.snapshot(column)[0].title, "a");
+        assert_eq!(board.page(&id).into_iter().map(|b| b.text).collect::<Vec<_>>(), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

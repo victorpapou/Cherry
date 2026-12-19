@@ -72,7 +72,7 @@ final class SearchGlass: NSObject {
         field.focusRingType = .none
         field.font = NSFont.systemFont(ofSize: 13)
         field.textColor = .labelColor
-        field.placeholderAttributedString = Self.placeholder("Поиск")
+        field.placeholderAttributedString = Self.placeholder(L10n.Search.placeholder)
         field.alphaValue = 0
         field.isContinuous = true
         (field.cell as? NSTextFieldCell)?.isScrollable = true
@@ -85,7 +85,7 @@ final class SearchGlass: NSObject {
         mag.image = Self.inkSymbol()
         mag.imagePosition = .imageOnly
         mag.imageScaling = .scaleNone
-        mag.toolTip = "Поиск (⌘F)"
+        mag.toolTip = L10n.Search.tip
         self.mag = mag
 
         // The motion: the glass stretches out of the magnifier and folds back
@@ -251,7 +251,7 @@ final class SearchGlass: NSObject {
         let config = NSImage.SymbolConfiguration(
             pointSize: Typography.toolbarSearchIconSize, weight: .regular
         ).applying(NSImage.SymbolConfiguration(paletteColors: [Palette.headerGlyph]))
-        return NSImage(systemSymbolName: SymbolName.magnifyingglass, accessibilityDescription: "Поиск")?
+        return NSImage(systemSymbolName: SymbolName.magnifyingglass, accessibilityDescription: L10n.Search.placeholder)?
             .withSymbolConfiguration(config)
     }
 

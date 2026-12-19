@@ -1,6 +1,7 @@
 import AppKit
 import UserNotifications
 import YattFFIBindings
+import YattUI
 
 /// Phase 4c: the «Помидор готов» / «Перерыв закончился» notifications with
 /// action buttons. The texts are v1's, verbatim. The permission is
@@ -25,7 +26,6 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
     private var pendingStartPhase: Phase?
 
     private(set) var authorizationRequested = false
-    private var allowed = false
 
     /// Called when the first timer run starts (owner phase 4c).
     @MainActor
@@ -33,30 +33,38 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         guard !authorizationRequested else { return }
         authorizationRequested = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
-            [weak self] granted, _ in
-            Task { @MainActor in
-                self?.allowed = granted
-            }
+            granted, error in
+            if !granted { NSLog("Yatt notifications refused: %@", String(describing: error)) }
         }
     }
 
     /// Registers the two action sets: after work — «Начать перерыв» and
     /// «Пропустить», after a break — «Начать работу» (owner phase 4c).
+    /// Also takes the delegate: without it the system shows nothing while
+    /// the app is frontmost and the buttons answer to nobody.
     @MainActor
     func registerCategories() {
+        UNUserNotificationCenter.current().delegate = self
+        // For the logs when «nothing arrives»: what the system allows.
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            NSLog(
+                "Yatt notifications: authorization %ld, alerts %ld",
+                settings.authorizationStatus.rawValue, settings.alertSetting.rawValue
+            )
+        }
         let startBreak = UNNotificationAction(
             identifier: Self.startBreakAction,
-            title: "Начать перерыв",
+            title: L10n.Notif.startBreak,
             options: []
         )
         let skip = UNNotificationAction(
             identifier: Self.skipAction,
-            title: "Пропустить",
+            title: L10n.Common.skip,
             options: []
         )
         let startWork = UNNotificationAction(
             identifier: Self.startWorkAction,
-            title: "Начать работу",
+            title: L10n.Notif.startWork,
             options: []
         )
         let workDone = UNNotificationCategory(
@@ -97,20 +105,20 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         let category: String
         switch (phase, next) {
         case (.work, .longBreak):
-            title = "Помидор готов"
-            body = "Пора на длинный перерыв"
+            title = L10n.Notif.pomodoroDone
+            body = L10n.Notif.longBreak
             category = Self.workDoneCategory
         case (.work, _):
-            title = "Помидор готов"
-            body = "Пора на перерыв"
+            title = L10n.Notif.pomodoroDone
+            body = L10n.Notif.breakTime
             category = Self.workDoneCategory
         case (_, .work):
-            title = "Перерыв закончился"
-            body = "Пора работать"
+            title = L10n.Notif.breakOver
+            body = L10n.Notif.workTime
             category = Self.breakDoneCategory
         default:
-            title = "Фаза закончилась"
-            body = "Следующая фаза готова"
+            title = L10n.Notif.phaseOver
+            body = L10n.Notif.phaseNext
             category = Self.workDoneCategory
         }
         post(title: title, body: body, category: category)
@@ -118,7 +126,8 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
 
     @MainActor
     private func post(title: String, body: String, category: String) {
-        guard allowed else { return }
+        // No permission check here: the system drops what is not allowed, and
+        // a stored answer went stale when the switch was flipped in Settings.
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -175,6 +184,6 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         // Show the banner even when the app is frontmost, as v1 did.
-        completionHandler([.banner, .sound])
+        completionHandler([.banner, .list, .sound])
     }
 }

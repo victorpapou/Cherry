@@ -26,16 +26,7 @@ else
   NOTES="${RELEASE_NOTES:-Yatt $VERSION}"
 fi
 
-BRANCH="$(git branch --show-current)"
-if [ "$BRANCH" = "main" ]; then
-  echo "==> already on main, no alignment needed"
-else
-  echo "==> push $BRANCH"
-  git push origin "$BRANCH"
-  echo "==> main catches up with $BRANCH"
-  git push origin "$BRANCH:main"
-fi
-
+# Before any push: a dirty tree must not reach main and then fail.
 if [ -z "$(git status --porcelain)" ]; then
   echo "==> tree is clean, the tag will match the binary"
 elif [ "${SHIP_ALLOW_DIRTY:-0}" = "1" ]; then
@@ -44,6 +35,16 @@ else
   echo "error: the tree is dirty; commit or stash first (or SHIP_ALLOW_DIRTY=1)" >&2
   git status --short >&2
   exit 1
+fi
+
+BRANCH="$(git branch --show-current)"
+if [ "$BRANCH" = "main" ]; then
+  echo "==> already on main, no alignment needed"
+else
+  echo "==> push $BRANCH"
+  git push origin "$BRANCH"
+  echo "==> main catches up with $BRANCH"
+  git push origin "$BRANCH:main"
 fi
 
 echo "==> release $VERSION"

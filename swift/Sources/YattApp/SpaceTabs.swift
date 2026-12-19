@@ -55,6 +55,8 @@ final class SpaceTabs: NSView {
     /// Each space's own colour, by id: the drop ring takes it from here.
     private var colors: [String: UInt8] = [:]
     private var dropdown: GlassMenu?
+    /// The space the standing dropdown belongs to, for the plate's removal.
+    private var dropdownSpace: String?
     private var current = ""
     private var hovered: Int?
     /// The row's one «+»: it rides at the row's very end and scrolls with
@@ -97,10 +99,10 @@ final class SpaceTabs: NSView {
         // Same as the dots button: the default "Button" would come out if
         // the image ever stops drawing.
         addButton.title = ""
-        addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Новый спейс")
+        addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: L10n.Space.new)
         addButton.isBordered = false
-        addButton.contentTintColor = Palette.textSecondary
-        addButton.toolTip = "Новый спейс"
+        addButton.contentTintColor = Palette.iconRest
+        addButton.toolTip = L10n.Space.new
         addButton.target = self
         addButton.action = #selector(add)
         addButton.alphaValue = 0
@@ -217,12 +219,26 @@ final class SpaceTabs: NSView {
     /// An agent touched a space: its tab thinks until the calls stop.
     @objc private func agent(_ note: Notification) {
         guard let id = note.object as? String, window != nil else { return }
-        if thinking[id] == nil { faces(of: id).forEach { $0.think(true) } }
+        if thinking[id] == nil {
+            faces(of: id).forEach { $0.think(true) }
+            // The menu standing on this space pours the plate in at once
+            // (owner 2026-12-18).
+            if dropdownSpace == id, let menu = dropdown,
+               let content = menu.content as? TabMenu {
+                content.agentStarted()
+            }
+        }
         thinking[id]?.invalidate()
         let timer = Timer(timeInterval: 8, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.thinking[id] = nil
                 self?.faces(of: id).forEach { $0.think(false) }
+                // The menu standing on this space loses its info plate at
+                // once (owner 2026-12-18).
+                if self?.dropdownSpace == id, let menu = self?.dropdown,
+                   let content = menu.content as? TabMenu {
+                    content.agentStopped()
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -255,8 +271,14 @@ final class SpaceTabs: NSView {
         }
         for (index, space) in spaces.enumerated() {
             let tab = tabs[index]
-            let name = note?.space == space.id && space.id != current
-                ? "\(space.name) · \(note?.text ?? "")" : space.name
+            let name: String
+            if note?.space == space.id, space.id != current {
+                // A nameless space shows the note alone, no leading «·».
+                let text = note?.text ?? ""
+                name = space.name.isEmpty ? text : "\(space.name) · \(text)"
+            } else {
+                name = space.name
+            }
             tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
@@ -282,10 +304,13 @@ final class SpaceTabs: NSView {
         if !Glide.isMoving(plate) { moves.append((plate, plateWas - plate.frame.minX)) }
         for (view, travel) in moves where abs(travel) > 0.5 {
             view.wantsLayer = true
-            let slide = CASpringAnimation(perceptualDuration: 0.35, bounce: 0)
-            slide.keyPath = "transform.translation.x"
+            let law = Motion.normal.eased
+            let slide = CASpringAnimation(keyPath: "transform.translation.x")
             slide.fromValue = travel
             slide.toValue = 0
+            slide.mass = law.mass
+            slide.stiffness = law.stiffness
+            slide.damping = law.damping
             slide.duration = slide.settlingDuration
             view.layer?.add(slide, forKey: "close")
         }
@@ -328,6 +353,7 @@ final class SpaceTabs: NSView {
             popUp(current)
         }
         timer(clock?.look, on: clock?.space)
+        applyNumbers()
         for (id, doom) in doomed {
             faces(of: id).forEach { $0.doom(for: max(0, doom.end.timeIntervalSinceNow), of: Self.grace) }
         }
@@ -396,7 +422,7 @@ final class SpaceTabs: NSView {
     override func mouseMoved(with event: NSEvent) { hover(event) }
 
     override func mouseExited(with event: NSEvent) {
-        addButton.contentTintColor = Palette.textSecondary
+        addButton.contentTintColor = Palette.iconRest
         setHovered(nil)
     }
 
@@ -416,6 +442,7 @@ final class SpaceTabs: NSView {
         }
         super.viewDidMoveToWindow()
         watchClicks()
+        watchCommand()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
         if let window {
             NotificationCenter.default.addObserver(
@@ -470,6 +497,73 @@ final class SpaceTabs: NSView {
     /// Which landing the pending tidy-up belongs to.
     private var landing = 0
     private var clicks: Any?
+
+    /// While ⌘ is down the badges read their places instead of icons
+    /// (owner 2026-12-18) — the ⌘1…⌘9 cheat sheet. The numbers stand only
+    /// while ⌘ is down alone and nothing has been done since it went down:
+    /// any key or click cancels them until ⌘ is pressed afresh.
+    private var numbered = false {
+        didSet { applyNumbers() }
+    }
+
+    private var commandWatch: Any?
+    private var commandDown = false
+    private var commandClean = false
+
+    private func watchCommand() {
+        commandWatch.map(NSEvent.removeMonitor)
+        commandWatch = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        guard window != nil else { return }
+        commandWatch = NSEvent.addLocalMonitorForEvents(
+            matching: [.flagsChanged, .keyDown, .scrollWheel,
+                       .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            let type = event.type
+            let command = event.modifierFlags.contains(.command)
+            // Only ⌘ by itself, caps lock aside, counts as "holding".
+            let alone = event.modifierFlags
+                .intersection(.deviceIndependentFlagsMask)
+                .subtracting([.command, .capsLock]).isEmpty
+            MainActor.assumeIsolated {
+                self?.readCommand(type: type, command: command, alone: alone)
+            }
+            return event
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(commandOff),
+            name: NSWindow.didResignKeyNotification, object: window
+        )
+        commandDown = NSEvent.modifierFlags.contains(.command)
+        commandClean = false
+        numbered = false
+    }
+
+    private func readCommand(type: NSEvent.EventType, command: Bool, alone: Bool) {
+        if type == .flagsChanged {
+            if command && !commandDown { commandClean = true } // a fresh press
+            if commandDown && !alone { commandClean = false } // another key joined
+            if !command { commandClean = false }
+            commandDown = command
+            numbered = command && commandClean && alone
+        } else if commandDown {
+            // A key typed or a click made: the cheat sheet is over.
+            commandClean = false
+            numbered = false
+        }
+    }
+
+    @objc private func commandOff() {
+        commandDown = false
+        commandClean = false
+        numbered = false
+    }
+
+    private func applyNumbers() {
+        for (index, tab) in tabs.enumerated() {
+            tab.face.plateNumber(numbered ? index + 1 : nil)
+        }
+    }
 
     private func watchClicks() {
         clicks.map(NSEvent.removeMonitor)
@@ -565,6 +659,7 @@ final class SpaceTabs: NSView {
             tab.button.tag = index
             tab.button.toolTip = index < 9 ? "⌘\(index + 1)" : nil
         }
+        applyNumbers()
         // The face's place moves with the new order; it rides its glass
         // until both have landed.
         var x: CGFloat = 0
@@ -684,7 +779,7 @@ final class SpaceTabs: NSView {
 
     private func hover(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        addButton.contentTintColor = addButton.frame.contains(point) ? Palette.textPrimary : Palette.textSecondary
+        addButton.contentTintColor = addButton.frame.contains(point) ? Palette.iconHover : Palette.iconRest
         setHovered(tabs.firstIndex { $0.button.frame.contains(point) })
     }
 
@@ -801,19 +896,20 @@ final class SpaceTabs: NSView {
     private func popUp(_ id: String) {
         if dropdown?.isOpen == true {
             dropdown?.close()
+            dropdownSpace = nil
             return
         }
         guard doomed[id] == nil, let tab = tabs.first(where: { $0.id == id }) else { return }
-        var rows = [TabMenu.Row(symbol: "pencil", title: "Переименовать", role: .plain) {
+        var rows = [TabMenu.Row(symbol: "pencil", title: L10n.Common.rename, role: .plain) {
             [weak self] in self?.onRename?(id)
         }]
         if tabs.count - doomed.count > 1 {
-            rows.append(TabMenu.Row(symbol: "trash", title: "Удалить", role: .destructive) {
+            rows.append(TabMenu.Row(symbol: "trash", title: L10n.Common.delete, role: .destructive) {
                 [weak self] in self?.onDelete?(id)
             })
         }
         let color = shown.first { $0.id == id }?.color ?? 0
-        let content = TabMenu(rows, color: color, tryColor: { [weak self] tried in
+        let content = TabMenu(rows, busy: thinking[id] != nil, color: color, tryColor: { [weak self] tried in
             // Put on for a look; none takes the space's own back.
             guard let self, let own = shown.first(where: { $0.id == id })?.color else { return }
             faces(of: id).forEach { $0.tintPlate(tried ?? own) }
@@ -839,8 +935,19 @@ final class SpaceTabs: NSView {
         )) {
             [weak self] in self?.dropdown?.close()
         }
-        let opened = GlassMenu(content: content, width: content.frame.width, height: content.frame.height)
+        let opened = GlassMenu(
+            content: content, width: content.frame.width, height: content.frame.height,
+            headroom: TabMenu.headroom
+        )
+        content.onResize = { [weak opened] size in opened?.resize(to: size) }
+        opened.onToggle = { [weak self] open in
+            guard let self else { return }
+            // While the menu stands on its tab, the tab shows no dots.
+            self.faces(of: id).forEach { $0.menuOpen = open }
+            if !open { self.dropdownSpace = nil }
+        }
         dropdown = opened
+        dropdownSpace = id
         opened.toggle(anchor: tab.button)
     }
 
@@ -879,8 +986,6 @@ final class TabFace: NSView {
     private static let leading: CGFloat = 8
     private static let height: CGFloat = 30
     private static let badgeSize = NSSize(width: 21, height: 17)
-    private static let spacing: CGFloat = 6
-    private static let trailing: CGFloat = 8
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -898,20 +1003,70 @@ final class TabFace: NSView {
     var isHovered = false {
         didSet {
             guard isHovered != oldValue else { return }
-            Glide.alpha(more, to: (isHovered || thinkingAgent) && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+            // The face's own hover is the truth: while the menu is up the
+            // button never hears its exit, so the fill is dropped here.
+            if !isHovered { more.dropFill() }
+            // The dots wait out a dwell before standing (owner 2026-12-18,
+            // on every tab): the first, quick click is always the tab's
+            // own, the menu asks for a pause under the mouse.
+            dwell?.cancel()
+            dwell = nil
+            dotsArmed = false
+            if isHovered {
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated { self?.armDots() }
+                }
+                dwell = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.dwellTime, execute: work)
+            }
             tint()
+            stepAside()
             needsLayout = true
         }
     }
 
-    private var fullWidth: CGFloat { ceil(label.attributedStringValue.size().width) + 4 }
+    /// The dots' dwell: 700 ms of hover before they stand
+    /// (owner 2026-12-18).
+    private static let dwellTime: TimeInterval = 0.7
+    private var dwell: DispatchWorkItem?
+    private var dotsArmed = false
+
+    private func armDots() {
+        dwell = nil
+        guard isHovered, !isDoomed else { return }
+        dotsArmed = true
+        stepAside()
+        needsLayout = true
+    }
+
+    /// The menu is standing on this tab: it answers for itself, the dots
+    /// keep off (owner 2026-12-18).
+    var menuOpen = false
+
+    /// The dots stand while the agent works, or after the hover's dwell.
+    private var dotsShown: Bool {
+        if thinkingAgent { return !isDoomed }
+        return isHovered && !isDoomed && dotsArmed && !menuOpen
+    }
+
+    private var fullWidth: CGFloat { ceil(label.attributedStringValue.size().width) }
     /// A long name stops here and melts away; the whole of it is in «Переименовать».
     private var textWidth: CGFloat { min(fullWidth, 150) }
-    /// Short names don't make stubs.
-    private static let minWidth: CGFloat = 120
+    /// The label's own box: a 4 pt breath before the words and after them,
+    /// plus the tail slack — the increase lives in the text, not the plate
+    /// (owner 2026-12-18). The plate keeps its plain 8 on both ends.
+    private static let labelPad: CGFloat = 4
+    private static let tail: CGFloat = 4
+    private static let badgePad: CGFloat = 8
+
+    /// The words' box: pad, name, pad, tail.
+    private var labelWidth: CGFloat { 2 * Self.labelPad + textWidth + Self.tail }
 
     var width: CGFloat {
-        max(Self.minWidth, Self.leading + Self.badgeSize.width + Self.spacing + textWidth + Self.trailing)
+        // A nameless space hugs its badge: no minimum, no spare room
+        // (owner 2026-12-18 — the old minWidth 120 is gone).
+        if label.stringValue.isEmpty { return Self.leading + Self.badgeSize.width + Self.badgePad }
+        return Self.leading + Self.badgeSize.width + labelWidth + Self.badgePad
     }
 
     init() {
@@ -944,6 +1099,9 @@ final class TabFace: NSView {
     func timer(_ look: PlateTimer?) { badge.timer = look }
 
     func plateIcon(_ name: String) { badge.icon = name }
+
+    /// The tab's place while ⌘ is down (owner 2026-12-18).
+    func plateNumber(_ n: Int?) { badge.number = n }
 
     /// The plate pops when a pick lands (owner 2026-12-15); with an icon
     /// pick the sign bounces with it.
@@ -1074,7 +1232,7 @@ final class TabFace: NSView {
         let square = CABasicAnimation(keyPath: "path")
         square.fromValue = box(11, 5.5)
         square.toValue = box(12, 3.5)
-        square.duration = 0.25
+        square.duration = Motion.Time.normal
         square.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         shape.path = box(12, 3.5)
         shape.add(square, forKey: "square")
@@ -1093,15 +1251,15 @@ final class TabFace: NSView {
         let draw = CABasicAnimation(keyPath: "strokeEnd")
         draw.fromValue = 0
         draw.toValue = 1
-        draw.beginTime = CACurrentMediaTime() + 0.2
-        draw.duration = 0.2
+        draw.beginTime = CACurrentMediaTime() + Motion.Time.fast
+        draw.duration = Motion.Time.fast
         draw.fillMode = .backwards
         tick.add(draw, forKey: "draw")
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
-        fade.beginTime = CACurrentMediaTime() + 0.55
-        fade.duration = 0.25
+        fade.beginTime = CACurrentMediaTime() + Motion.Time.slower
+        fade.duration = Motion.Time.normal
         fade.fillMode = .both
         fade.isRemovedOnCompletion = false
         shape.add(fade, forKey: "fade")
@@ -1111,48 +1269,21 @@ final class TabFace: NSView {
     private(set) var thinkingAgent = false
 
     /// An agent is at work in this space: the «⋯» draws itself on and keeps
-    /// bouncing, the space's sign pulses and a gleam crosses the name now
-    /// and then.
+    /// bouncing. The badge no longer pulses, the gleam is gone
+    /// (owner 2026-12-18).
     func think(_ on: Bool) {
         layer?.mask = nil
         thinkingAgent = on
-        badge.pulses = on
+        stepAside()
         if on {
             more.agentWork(true)
             Glide.alpha(more, to: 1, law: Motion.faster.eased)
         } else {
             // The drawOff plays out while the button still stands.
             more.agentWork(false)
-            Glide.alpha(more, to: isHovered && !isDoomed ? 1 : 0, law: Motion.faster.eased)
+            Glide.alpha(more, to: dotsShown ? 1 : 0, law: Motion.faster.eased)
         }
         needsLayout = true
-        guard on else { return }
-        wantsLayer = true
-        layoutSubtreeIfNeeded()
-        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard !calm, bounds.width > 0 else { return }
-        // Three tabs wide, so it is solid wherever the gleam is not.
-        let wide = bounds.width * 3, half = 26 / wide
-        let gleam = CAGradientLayer()
-        gleam.bounds = CGRect(x: 0, y: 0, width: wide, height: bounds.height)
-        gleam.position = CGPoint(x: -40, y: bounds.midY)
-        gleam.startPoint = CGPoint(x: 0, y: 0.5)
-        gleam.endPoint = CGPoint(x: 1, y: 0.5)
-        let solid = NSColor.black.cgColor, thin = NSColor.black.withAlphaComponent(0.3).cgColor
-        gleam.colors = [solid, solid, thin, solid, solid]
-        gleam.locations = [0, 0.5 - half, 0.5, 0.5 + half, 1].map { NSNumber(value: Double($0)) }
-        // A quick pass, then a rest.
-        let run = CABasicAnimation(keyPath: "position.x")
-        run.fromValue = -40
-        run.toValue = bounds.width + 40
-        run.duration = 0.65
-        run.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        let rest = CAAnimationGroup()
-        rest.animations = [run]
-        rest.duration = 2.4
-        rest.repeatCount = .infinity
-        gleam.add(rest, forKey: "gleam")
-        layer?.mask = gleam
     }
 
     /// A call in this space came back wrong: the dots wiggle once, the work
@@ -1171,7 +1302,7 @@ final class TabFace: NSView {
         ring.forEach { $0.removeFromSuperlayer() }
         ring = []
         Glide.alpha(badge, to: 1, law: Motion.faster.eased)
-        if isHovered { Glide.alpha(more, to: 1, law: Motion.faster.eased) }
+        if dotsShown { Glide.alpha(more, to: 1, law: Motion.faster.eased) }
         // The name is written back from where the wipe had got to.
         if let wipe = label.layer?.mask as? CAGradientLayer {
             let from = wipe.presentation()?.position.x ?? wipe.position.x
@@ -1198,6 +1329,19 @@ final class TabFace: NSView {
         needsLayout = true
     }
 
+    /// A nameless tab has no mask: while the dots stand over it the badge
+    /// steps aside — dims to a whisper and blurs 2 pt, both ways eased
+    /// (owner 2026-12-18).
+    private func stepAside() {
+        let dots = dotsShown
+        // The dots' fade is every tab's own; the badge steps aside only on
+        // a nameless one.
+        Glide.alpha(more, to: dots ? 1 : 0, law: Motion.faster.eased)
+        guard label.stringValue.isEmpty else { return }
+        Glide.alpha(badge, to: dots ? 0.2 : 1, law: Motion.faster.eased)
+        badge.stepAside(dots)
+    }
+
     /// Static text: the colour never changes, only the opacity — 0.8 the
     /// idle tab, 1 under the mouse and on the open one; the плашка goes
     /// with it (owner 2026-12-15).
@@ -1209,7 +1353,9 @@ final class TabFace: NSView {
         if label.textColor != Palette.textPrimary { label.textColor = Palette.textPrimary }
         let on = isHovered || rest == Palette.textPrimary
         label.alphaValue = on ? 1 : 0.6
-        badge.alphaValue = on ? 1 : 0.9
+        // On a nameless tab the badge answers to the step-aside's own fade;
+        // a direct set here would jump it.
+        if !label.stringValue.isEmpty { badge.alphaValue = on ? 1 : 0.9 }
     }
 
     /// Slides in from the right edge to end just short of the button's
@@ -1225,13 +1371,19 @@ final class TabFace: NSView {
             width: Self.badgeSize.width, height: Self.badgeSize.height
         )
         label.frame = NSRect(
-            x: badge.frame.maxX + Self.spacing - 2, y: (bounds.height - height) / 2 + 1,
-            width: textWidth, height: height
+            x: badge.frame.maxX + Self.labelPad, y: (bounds.height - height) / 2 + 1,
+            width: labelWidth, height: height
         )
         // Concentric with the tab's round end.
         let side: CGFloat = 22
         let inset = (bounds.height - side) / 2
-        more.frame = NSRect(x: bounds.width - inset - side, y: inset, width: side, height: side)
+        // A nameless tab keeps the dots' own seat, just wider: same 4 pt
+        // inset as the usual button, but no fill of its own — the dimming
+        // badge and the dots carry the hover (owner 2026-12-18).
+        more.frame = label.stringValue.isEmpty
+            ? bounds.insetBy(dx: inset, dy: inset)
+            : NSRect(x: bounds.width - inset - side, y: inset, width: side, height: side)
+        more.showsFill = !label.stringValue.isEmpty
         slideFade()
     }
 
@@ -1248,7 +1400,9 @@ final class TabFace: NSView {
         let wide = textWidth + Self.fadeLength
         // A name that stops short of the button is left alone.
         let room = max(0, more.frame.minX - label.frame.minX)
-        let end = (isHovered || thinkingAgent) && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
+        // The name makes room for the dots only when they stand: during the
+        // dwell the mask keeps its parked seat (owner 2026-12-18).
+        let end = dotsShown && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
@@ -1264,20 +1418,28 @@ final class TabFace: NSView {
         CATransaction.commit()
     }
 
+    /// Where the dots take clicks: their own seat, and on a nameless tab the
+    /// pill's middle — the edges stay the tab's, a click there picks it.
+    private var dotsZone: NSRect {
+        guard label.stringValue.isEmpty else { return more.frame }
+        let side: CGFloat = 22
+        return NSRect(x: (bounds.width - side) / 2, y: 0, width: side, height: bounds.height)
+    }
+
     /// Only the dots take clicks, and only while they show.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        // The dots take a click only while the pointer is really on them:
-        // the hover flag alone can lag behind a row scrolled under a still
-        // hand, and then an invisible «⋯» would steal the tab's click.
-        guard isHovered, !isDoomed, hit === more, let window else { return nil }
+        // The dots take a click only while they stand: the hover flag alone
+        // can lag behind a row scrolled under a still hand, and then an
+        // invisible «⋯» would steal the tab's click.
+        guard dotsShown, hit === more, let window else { return nil }
         let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        return more.frame.contains(pointer) ? hit : nil
+        return dotsZone.contains(pointer) ? hit : nil
     }
 
     /// The dots show and the point of the window is on them.
     func isOnDots(_ point: NSPoint) -> Bool {
-        isHovered && !isDoomed && more.frame.contains(convert(point, from: nil))
+        dotsShown && more.frame.contains(convert(point, from: nil))
     }
 
     @objc private func showMore() { onMore?() }
@@ -1326,6 +1488,9 @@ private final class BadgeSign: ObservableObject {
     @Published var symbol = SpaceIcons.standard
     /// Bumped when an icon pick lands; the bump drives the system bounce.
     @Published var bounce = 0
+    /// The tab's place while ⌘ is down: the sign reads it instead of the
+    /// icon (owner 2026-12-18).
+    @Published var number: Int?
 }
 
 private struct BadgeSignView: View {
@@ -1333,23 +1498,33 @@ private struct BadgeSignView: View {
 
     var body: some View {
         // The glyph sits in its own box, centred by hand (`SpaceIcons.box`),
-        // and walks by the ink's mass onto the plate's middle.
+        // and walks by the ink's mass onto the plate's middle. While ⌘ is
+        // down the figure stands in its place, straight and centred.
         let box = SpaceIcons.box(of: sign.symbol, size: 8.5, weight: .semibold)
         let shift = SpaceIcons.opticalOffset(sign.symbol, size: 8.5, weight: .semibold)
-        Image(systemName: sign.symbol)
-            .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
-            .font(.system(size: 8.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: box.width, height: box.height)
-            .offset(shift)
-            .frame(maxWidth: .infinity, maxHeight: .infinity) // dead centre of the plate
-            // The sign fades over (owner 2026-12-15): no swap queue, the
-            // last change wins at once, however fast the mouse travels.
-            // Flattened first: fading under the plate's blend made it
-            // blink, as `SwapIcon` says.
-            .compositingGroup()
-            .contentTransition(.opacity)
-            .animation(.easeInOut(duration: Motion.Time.fast), value: sign.symbol)
+        Group {
+            if let number = sign.number {
+                Text("\(number)")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+            } else {
+                Image(systemName: sign.symbol)
+                    .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: box.width, height: box.height)
+                    .offset(shift)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity) // dead centre of the plate
+        // The sign fades over (owner 2026-12-15): no swap queue, the
+        // last change wins at once, however fast the mouse travels.
+        // Flattened first: fading under the plate's blend made it
+        // blink, as `SwapIcon` says.
+        .compositingGroup()
+        .contentTransition(.opacity)
+        .animation(.easeInOut(duration: Motion.Time.fast), value: sign.symbol)
+        .animation(.easeInOut(duration: Motion.Time.fast), value: sign.number)
     }
 }
 
@@ -1436,29 +1611,59 @@ private final class BadgeView: NSView {
         if iconBounces { sign.bounce += 1 }
     }
 
-    var pulses = false {
-        didSet {
-            guard pulses != oldValue, let host = subviews.first else { return }
-            host.wantsLayer = true
-            guard pulses else {
-                host.layer?.removeAnimation(forKey: "pulse")
-                return
-            }
-            let pulse = CABasicAnimation(keyPath: "opacity")
-            pulse.fromValue = 1
-            pulse.toValue = 0.35
-            pulse.duration = 0.7
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            host.layer?.add(pulse, forKey: "pulse")
+    /// The twin that stands over the sharp face while the dots cover it: the
+    /// badge's own snapshot, blurred 2 pt (owner 2026-12-18). A plain fade,
+    /// for the filter crossfade never rode.
+    private let blurred = CALayer()
+
+    /// Puts the blurred twin over the face, or takes it off; both ways a
+    /// fade, opacity being the one property that always rides.
+    func stepAside(_ on: Bool) {
+        wantsLayer = true
+        guard let layer = layer else { return }
+        if on, bounds.width > 0, let shot = bitmapImageRepForCachingDisplay(in: bounds) {
+            cacheDisplay(in: bounds, to: shot)
+            blurred.frame = bounds
+            blurred.contents = shot.cgImage
+            blurred.zPosition = 2
+            blurred.filters = Self.blur.map { [$0] }
+            if blurred.superlayer == nil { layer.addSublayer(blurred) }
         }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(Motion.Time.faster)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        blurred.opacity = on ? 1 : 0
+        CATransaction.commit()
+    }
+
+    /// The small blur the twin carries. `CAFilter` has no Swift interface —
+    /// the class itself is public on macOS, only the bindings are missing —
+    /// so it comes up through the bridge; without it the twin is a plain
+    /// copy and the step-aside stays a dim.
+    private static let blur = BadgeView.filter(radius: 2)
+
+    private static func filter(radius: Int) -> NSObject? {
+        guard let kind = NSClassFromString("CAFilter") as? NSObject.Type,
+              let any = kind.perform(NSSelectorFromString("filterWithName:"), with: "gaussianBlur")?
+                  .takeRetainedValue() as? NSObject
+        else { return nil }
+        any.setValue(radius, forKey: "inputRadius")
+        return any
     }
 
     var icon = SpaceIcons.standard {
         didSet {
             guard icon != oldValue else { return }
             showGlyph()
+        }
+    }
+
+    /// The tab's place while ⌘ is down: the sign reads it instead of the
+    /// icon (owner 2026-12-18).
+    var number: Int? {
+        didSet {
+            guard number != oldValue else { return }
+            sign.number = number
         }
     }
 
@@ -1613,7 +1818,7 @@ private final class DotsButton: NSButton {
         symbol.image = Self.dotsImage()
         symbol.imageScaling = .scaleNone
         tint()
-        toolTip = "Действия"
+        toolTip = L10n.Space.actions
         addSubview(round, positioned: .below, relativeTo: nil)
         addSubview(symbol)
         addTrackingArea(NSTrackingArea(
@@ -1626,6 +1831,13 @@ private final class DotsButton: NSButton {
     /// effects. DrawOn when the agent starts, bounce while it works,
     /// drawOff when it ends, wiggle on an error (owner 2026-12-17).
     private let symbol = NSImageView()
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // The symbol view owns the drawing, not the clicks: without this it
+        // answers first and the button never hears its own «⋯» (owner
+        // 2026-12-18 — the dots died on the tabs not under the glass).
+        bounds.contains(convert(point, from: superview)) ? self : nil
+    }
 
     /// The agent is at work in this space.
     func agentWork(_ on: Bool) {
@@ -1667,24 +1879,36 @@ private final class DotsButton: NSButton {
         symbol.frame = bounds
     }
 
+    /// Whether the fill shows under the mouse: the nameless tab takes it
+    /// off — the dimming badge and the dots are hover enough (owner
+    /// 2026-12-18).
+    var showsFill = true
+
     override func mouseEntered(with event: NSEvent) {
         hovered = true
-        round.show(true)
+        if showsFill { round.show(true) }
     }
     override func mouseExited(with event: NSEvent) {
         hovered = false
         round.show(false)
     }
 
-    /// The icon's tint: secondaryLabelColor without hover, labelColor on hover.
+    /// The face lost the pointer (a menu, a drag, another tab): the fill
+    /// must not outlive it, however the exit event went missing (owner
+    /// 2026-12-18).
+    func dropFill() {
+        hovered = false
+        round.show(false)
+    }
+
     private func tint() {
-        contentTintColor = hovered ? Palette.textPrimary : NSColor.secondaryLabelColor
+        contentTintColor = hovered ? Palette.iconHover : Palette.iconRest
         symbol.contentTintColor = contentTintColor
     }
 
     /// The ellipsis at bold weight; the point size is the image's current one.
     private static func dotsImage() -> NSImage? {
-        guard let image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Действия") else { return nil }
+        guard let image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: L10n.Space.actions) else { return nil }
         // Weight bold (owner 2026-12-17); the point size stays the default
         // (12 pt — the ink box 14×5 is unchanged).
         return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .bold))
@@ -1774,120 +1998,380 @@ final class TabMenu: NSView {
 
     private static let inset: CGFloat = 6
     private static let row: CGFloat = 30
-    /// The circles with the same 10 pt over and under them.
-    private static let paletteRow: CGFloat = 36
+    private static let width: CGFloat = 196
+    /// The swatches' band in their dropdown.
+    private static let paletteRow: CGFloat = 40
     private static let rule: CGFloat = 1
+    /// The agent-at-work info plate, its breath under it, and its air over.
+    private static let banner: CGFloat = 24
+    private static let bannerGap: CGFloat = 4
+    private static let bannerPad: CGFloat = 6
+
+    private enum Drop { case icon, color }
+
+    /// The most the menu may grow while open: the icons' grid and the
+    /// agent's plate.
+    static var headroom: CGFloat {
+        CGFloat((SpaceIcons.all.count + 5) / 6) * 30 + 16 + banner + bannerGap + bannerPad
+    }
+
     private let shut: () -> Void
     private let tryColor: (UInt8?) -> Void
-    private var restore: () -> Void = {}
-    private var picked: UInt8 = 0
+    private let pickColor: (UInt8) -> Void
+    private let previewIcon: (String) -> Void
+    private let pickIcon: (String) -> Void
+    private let iconChosen: () -> Void
+    private var sign: String
+    private var picked: UInt8
     private var swatches: [Swatch] = []
+    private var seats: [NSRect] = []
+    /// The chosen sign on its way between its row and its cell.
+    private let flyer = NSImageView()
     /// The held return to the space's own colour, cancelled when another
     /// swatch takes the pointer.
     private var revert: DispatchWorkItem?
+    /// The plate while it stands.
+    private var plate: NSView?
+    /// The plate's seat; one pass places the world from it.
+    private var plateLift: CGFloat = 0
+    private var iconRow: TabMenuRow!
+    private var colorRow: TabMenuRow!
+    private let line = NSBox()
+    private var actions: [TabMenuRow] = []
+    /// The bands under the rows; each one reveals its content as it grows.
+    private let iconShelf = DropShelf()
+    private let colorShelf = DropShelf()
+    /// Which dropdown is asked to stand, and how far each one is out.
+    private var open: Drop?
+    private var iconOut: CGFloat = 0
+    private var colorOut: CGFloat = 0
+    /// The glass follows every step through this single door.
+    var onResize: ((NSSize) -> Void)?
+
+    /// The plate as it stands in its seat: built the same for open and pour.
+    private func makePlate(width: CGFloat) -> NSView {
+        let info = NSView(frame: NSRect(
+            x: Self.inset, y: Self.bannerPad,
+            width: width - 2 * Self.inset, height: Self.banner
+        ))
+        info.wantsLayer = true
+        info.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.055).cgColor
+        info.layer?.cornerRadius = GlassMenu.radius - 6
+        info.layer?.cornerCurve = .continuous
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        icon.contentTintColor = .secondaryLabelColor
+        let text = NSTextField(labelWithString: L10n.Space.agentWorking)
+        text.font = .systemFont(ofSize: 12)
+        text.textColor = .secondaryLabelColor
+        let stack = NSStackView(views: [icon, text])
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        info.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: info.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: info.centerYAnchor),
+        ])
+        return info
+    }
 
     init(
-        _ rows: [Row], color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
+        _ rows: [Row], busy: Bool = false, color: UInt8, tryColor: @escaping (UInt8?) -> Void = { _ in },
         pick: @escaping (UInt8) -> Void,
         icon: (current: String, preview: (String) -> Void, pick: (String) -> Void, chosen: () -> Void),
         shut: @escaping () -> Void
     ) {
         self.shut = shut
         self.tryColor = tryColor
-        var tried = icon.current
-        restore = { icon.preview(tried) }
-        let grid = IconGrid(
-            SpaceIcons.all, current: icon.current,
-            // The preview only paints the plate; a hover is not a pick, it
-            // keeps its hands off what is kept (owner 2026-12-15).
-            preview: { icon.preview($0 ?? tried) },
-            pick: {
-                tried = $0
-                icon.pick($0)
-                // A real pick, not the hover preview: only here the plate
-                // is tossed (owner 2026-12-15).
-                icon.chosen()
-                shut()
-            }
-        )
-        let size = NSSize(
-            width: grid.frame.width,
-            height: grid.frame.height + CGFloat(rows.count) * Self.row + Self.paletteRow + 2 * Self.rule
-                + 2 * Self.inset
-        )
-        super.init(frame: NSRect(origin: .zero, size: size))
-        // The icons first, then the colours, then what else can be done.
-        let top = grid.frame.height
-        addSubview(grid)
-        grid.tint = SpacePalette.color(color) ?? .systemGray
-        // The colours stand between two lines, edge to edge.
-        for y in [top, top + Self.rule + Self.paletteRow] {
-            let line = NSBox(frame: NSRect(x: 0, y: y, width: size.width, height: Self.rule))
-            line.boxType = .separator
-            addSubview(line)
+        pickColor = pick
+        previewIcon = icon.preview
+        pickIcon = icon.pick
+        iconChosen = icon.chosen
+        sign = icon.current
+        picked = color
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 0))
+        // While an agent works here the menu opens with a quiet plate of
+        // info — no hover, no click; the chip says whose work it is
+        // (owner 2026-12-18).
+        if busy {
+            let info = makePlate(width: Self.width)
+            addSubview(info)
+            plate = info
+            plateLift = Self.bannerPad + Self.banner + Self.bannerGap
         }
-        for (index, row) in rows.enumerated() {
-            let view = TabMenuRow(row) { [weak self] in
+        // The two dropdowns first, each showing what is worn now.
+        iconRow = TabMenuRow(Row(symbol: sign, title: L10n.ColumnMenu.icon, role: .plain) {}, drops: true) {
+            [weak self] in self?.toggle(.icon)
+        }
+        colorRow = TabMenuRow(Row(symbol: "circle.fill", title: "", role: .plain) {}, drops: true) {
+            [weak self] in self?.toggle(.color)
+        }
+        showPicked()
+        line.boxType = .separator
+        actions = rows.map { row in
+            TabMenuRow(row) { [weak self] in
                 self?.shut()
                 row.action()
             }
-            view.frame = NSRect(
-                x: Self.inset, y: top + 2 * Self.rule + Self.paletteRow + Self.inset + CGFloat(index) * Self.row,
-                width: size.width - 2 * Self.inset, height: Self.row
-            )
-            addSubview(view)
         }
-        // The palette stands over the rows, and stays open while one tries.
-        picked = color
-        let count = UInt8(SpacePalette.count)
-        // As wide as the tab's «⋯» button, on the column the icons stand in.
-        let side: CGFloat = 22
-        let left = Self.inset + TabMenuRow.lead
-        let step = (size.width - 2 * left - side) / CGFloat(count - 1)
-        for number in 0..<count {
-            let swatch = Swatch(number) { [weak self, weak grid] in
-                self?.revert?.cancel()
-                self?.revert = nil
-                grid?.tint = SpacePalette.color(number) ?? .systemGray
-                self?.swatches.forEach { $0.chosen = $0.number == number }
-                self?.picked = number
-                pick(number)
-            }
-            swatch.onHover = { [weak self, weak grid] inside in
-                guard let self else { return }
-                if inside {
-                    // Another swatch took the pointer: the return is off.
-                    self.revert?.cancel()
-                    self.revert = nil
-                    grid?.tint = SpacePalette.color(number) ?? .systemGray
-                    self.tryColor(number)
-                } else {
-                    // Crossing a gap lands on the next swatch before this
-                    // runs, so the own colour never flashes through
-                    // (owner 2026-12-15).
-                    let step = DispatchWorkItem { [weak self, weak grid] in
-                        guard let self else { return }
-                        grid?.tint = SpacePalette.color(self.picked) ?? .systemGray
-                        self.tryColor(nil)
-                    }
-                    self.revert = step
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.faster, execute: step)
-                }
-            }
-            swatch.frame = NSRect(
-                x: left + CGFloat(number) * step, y: top + Self.rule + (Self.paletteRow - side) / 2,
-                width: side, height: side
-            )
-            // Half a step over the gaps, the whole band over and under.
-            swatch.pad = NSSize(width: max(0, (step - side) / 2), height: (Self.paletteRow - side) / 2)
-            swatch.chosen = number == color
-            swatches.append(swatch)
-            addSubview(swatch)
-        }
+        [iconRow, colorRow, line].forEach { addSubview($0) }
+        actions.forEach { addSubview($0) }
+        addSubview(iconShelf)
+        addSubview(colorShelf)
+        makeSwatches()
+        flyer.isHidden = true
+        addSubview(flyer)
+        layoutAll()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The rows' previews follow what is picked.
+    private func showPicked() {
+        let tint = SpacePalette.tint(picked)
+        iconRow.preview(symbol: sign, tint: Palette.textPrimary)
+        colorRow.preview(symbol: "circle.fill", tint: tint, title: SpacePalette.names[Int(picked)])
+    }
+
+    /// Everything stands from three numbers: the plate's seat and how far
+    /// each dropdown is out. A dropdown opens a band under its row and the
+    /// menu grows by it — in whole points, so nothing trembles.
+    private func layoutAll() {
+        let wide = Self.width - 2 * Self.inset
+        var y = plateLift.rounded() + Self.inset
+        iconRow.frame = NSRect(x: Self.inset, y: y, width: wide, height: Self.row)
+        y += Self.row
+        y += stand(iconShelf, at: y, out: iconOut)
+        colorRow.frame = NSRect(x: Self.inset, y: y, width: wide, height: Self.row)
+        y += Self.row
+        y += stand(colorShelf, at: y, out: colorOut)
+        line.frame = NSRect(x: 0, y: y + Self.inset, width: Self.width, height: Self.rule)
+        y += 2 * Self.inset + Self.rule
+        for view in actions {
+            view.frame = NSRect(x: Self.inset, y: y, width: wide, height: Self.row)
+            y += Self.row
+        }
+        ride()
+        let height = y + Self.inset
+        if height != frame.height {
+            setFrameSize(NSSize(width: Self.width, height: height))
+            onResize?(frame.size)
+        }
+    }
+
+    /// The worn colour and the worn sign ride from their row's end down into
+    /// their seats as the band opens, and back up as it shuts; everything
+    /// else only fades where it stands.
+    private func ride() {
+        rideColor(min(max(colorOut, 0), 1))
+        rideIcon(min(max(iconOut, 0), 1))
+    }
+
+    private func rideColor(_ out: CGFloat) {
+        let away = out > 0.001
+        colorRow.away = away
+        guard let box = colorShelf.subviews.first else { return }
+        for swatch in swatches {
+            let seat = seats[Int(swatch.number)]
+            let worn = swatch.number == picked
+            guard worn, away, out < 0.999 else {
+                if swatch.superview !== box { box.addSubview(swatch) }
+                swatch.frame = seat
+                swatch.ring = worn ? 1 : 0
+                continue
+            }
+            // Out of the band's veil while it travels.
+            if swatch.superview !== self { addSubview(swatch) }
+            let home = colorRow.dot.offsetBy(dx: colorRow.frame.minX, dy: colorRow.frame.minY)
+            swatch.frame = Self.between(home, seat.offsetBy(dx: 0, dy: colorShelf.frame.minY), out)
+            swatch.ring = min(max((out - 0.7) / 0.3, 0), 1)
+        }
+    }
+
+    private func rideIcon(_ out: CGFloat) {
+        let grid = iconShelf.subviews.first as? IconGrid
+        let seat = grid?.seat(of: sign)
+        let riding = out > 0.001 && out < 0.999 && seat != nil
+        iconRow.away = out > 0.001
+        seat?.icon.isHidden = riding
+        flyer.isHidden = !riding
+        guard riding, let seat else { return }
+        let home = iconRow.icon.frame.offsetBy(dx: iconRow.frame.minX, dy: iconRow.frame.minY)
+        flyer.image = seat.icon.image
+        flyer.contentTintColor = Palette.textPrimary
+        flyer.frame = Self.between(home, seat.cell.offsetBy(dx: 0, dy: iconShelf.frame.minY), out)
+    }
+
+    private static func between(_ a: NSRect, _ b: NSRect, _ t: CGFloat) -> NSRect {
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
+        return NSRect(
+            x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+            width: mix(a.width, b.width), height: mix(a.height, b.height)
+        )
+    }
+
+    /// Stands a band `out` of the way and says how tall it is.
+    private func stand(_ shelf: DropShelf, at y: CGFloat, out: CGFloat) -> CGFloat {
+        let t = min(max(out, 0), 1)
+        let height = ((shelf.subviews.first?.frame.height ?? 0) * t).rounded()
+        shelf.frame = NSRect(x: 0, y: y, width: Self.width, height: height)
+        shelf.isHidden = height == 0
+        shelf.reveal(t)
+        return height
+    }
+
+    /// A row opens its dropdown and shuts the other; a second click folds it.
+    private func toggle(_ which: Drop) {
+        if open == which { return fold() }
+        fold()
+        open = which
+        if which == .icon {
+            // Built anew: the chosen sign's wash stands where it is now.
+            iconShelf.subviews.forEach { $0.removeFromSuperview() }
+            iconShelf.addSubview(makeIcons())
+        }
+        glide(which, to: 1)
+    }
+
+    private func fold() {
+        guard let which = open else { return }
+        open = nil
+        revert?.cancel()
+        revert = nil
+        tryColor(nil)
+        previewIcon(sign)
+        glide(which, to: 0)
+    }
+
+    /// One value per dropdown with a spring each way, so a turn mid-way
+    /// keeps where it is and how fast it goes.
+    private func glide(_ which: Drop, to target: CGFloat) {
+        let icon = which == .icon
+        let law = DirectionalLaw(up: Motion.normal.eased, down: Motion.fast.eased, split: 0.5)
+        Glide.value(self, icon ? "icons" : "colors", from: icon ? iconOut : colorOut, to: target, law: law, apply: { [weak self] value in
+            guard let self else { return }
+            if icon { iconOut = value } else { colorOut = value }
+            layoutAll()
+        }, done: nil)
+    }
+
+    private func makeIcons() -> NSView {
+        // The sign is chosen in plain ink: the colour has its own row.
+        let grid = IconGrid(
+            SpaceIcons.all, current: sign, tint: Palette.textPrimary,
+            // The preview only paints the plate; a hover is not a pick, it
+            // keeps its hands off what is kept (owner 2026-12-15).
+            preview: { [weak self] name in
+                guard let self else { return }
+                previewIcon(name ?? sign)
+            },
+            pick: { [weak self] name in
+                guard let self else { return }
+                sign = name
+                pickIcon(name)
+                // A real pick, not the hover preview: only here the plate
+                // is tossed (owner 2026-12-15).
+                iconChosen()
+                showPicked()
+                fold()
+            }
+        )
+        return grid
+    }
+
+    private func makeSwatches() {
+        let box = DropContent(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.paletteRow))
+        // As wide as the tab's «⋯» button.
+        let side: CGFloat = 22
+        let left = Self.inset + TabMenuRow.lead
+        let step = (Self.width - 2 * left - side) / CGFloat(SpacePalette.count - 1)
+        for number in 0..<UInt8(SpacePalette.count) {
+            let swatch = Swatch(number) { [weak self] in
+                guard let self else { return }
+                revert?.cancel()
+                revert = nil
+                ripple(from: seats[Int(number)].offsetBy(dx: 0, dy: colorShelf.frame.minY), number)
+                picked = number
+                pickColor(number)
+                showPicked()
+                fold()
+            }
+            swatch.onHover = { [weak self] inside in
+                guard let self, open == .color else { return }
+                if inside {
+                    // Another swatch took the pointer: the return is off.
+                    revert?.cancel()
+                    revert = nil
+                    tryColor(number)
+                } else {
+                    // Crossing a gap lands on the next swatch before this
+                    // runs, so the own colour never flashes through
+                    // (owner 2026-12-15).
+                    let step = DispatchWorkItem { [weak self] in self?.tryColor(nil) }
+                    revert = step
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.faster, execute: step)
+                }
+            }
+            swatch.ring = number == picked ? 1 : 0
+            swatch.frame = NSRect(
+                x: left + CGFloat(number) * step, y: (Self.paletteRow - side) / 2,
+                width: side, height: side
+            )
+            // Half a step over the gaps, the whole band over and under.
+            swatch.pad = NSSize(width: max(0, (step - side) / 2), height: (Self.paletteRow - side) / 2)
+            swatches.append(swatch)
+            seats.append(swatch.frame)
+            box.addSubview(swatch)
+        }
+        colorShelf.addSubview(box)
+    }
+
+    /// A circle of the picked colour spreads from the click and melts.
+    private func ripple(from frame: NSRect, _ number: UInt8) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let wave = Ripple(frame: frame.insetBy(dx: -frame.width, dy: -frame.height))
+        wave.color = SpacePalette.tint(number)
+        addSubview(wave)
+        Glide.value(wave, "ripple", from: 0, to: 1, law: Motion.slow.eased, apply: { [weak wave] value in
+            wave?.spread = value
+        }, done: { [weak wave] in wave?.removeFromSuperview() })
+    }
+
+    /// The agent stopped while the menu stood: the plate fades as the menu
+    /// pours itself shut — everything rides up and the height animates
+    /// away, the way the settings' islands do (owner 2026-12-18).
+    func agentStopped() {
+        guard plate != nil else { return }
+        let full = Self.bannerPad + Self.banner + Self.bannerGap
+        Glide.value(self, "plate", from: full, to: 0, law: Motion.normal.eased, apply: { [weak self] value in
+            guard let self else { return }
+            plateLift = value
+            plate?.alphaValue = value / full
+            layoutAll()
+        }, done: { [weak self] in
+            self?.plate?.removeFromSuperview()
+            self?.plate = nil
+        })
+    }
+
+    /// The mirror: the agent started while the menu stood — the plate pours
+    /// in, everything rides down and the height grows (owner 2026-12-18).
+    func agentStarted() {
+        guard plate == nil else { return }
+        let info = makePlate(width: frame.width)
+        info.alphaValue = 0
+        addSubview(info)
+        plate = info
+        let full = Self.bannerPad + Self.banner + Self.bannerGap
+        Glide.value(self, "plate", from: 0, to: full, law: Motion.normal.eased, apply: { [weak self] value in
+            guard let self else { return }
+            plateLift = value
+            info.alphaValue = value / full
+            layoutAll()
+        }, done: nil)
+    }
 
     /// Shut with the pointer still on a try: the space's own comes back.
     override func viewWillMove(toWindow window: NSWindow?) {
@@ -1896,9 +2380,69 @@ final class TabMenu: NSView {
         revert?.cancel()
         revert = nil
         tryColor(nil)
-        restore()
+        previewIcon(sign)
     }
 
+    override var isFlipped: Bool { true }
+}
+
+/// CUSTOM-VIEW: the click's wave; AppKit has no control for it. Its middle
+/// third is where the clicked circle stands.
+private final class Ripple: NSView {
+    var color = NSColor.clear
+    var spread: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let t = min(max(spread, 0), 1)
+        let inset = bounds.width / 3 * (1 - t)
+        color.withAlphaComponent(0.5 * (1 - t)).setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: inset, dy: inset)).fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Clips a band's content while it grows and unveils it from the top down
+/// through a soft edge.
+private final class DropShelf: NSView {
+    private let veil = CAGradientLayer()
+    /// How much of the band's height the soft edge takes.
+    private static let soft = 0.5
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = true
+        veil.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    func reveal(_ t: CGFloat) {
+        subviews.first?.alphaValue = t
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard t < 1, let layer else {
+            self.layer?.mask = nil
+            return
+        }
+        let flipped = layer.contentsAreFlipped()
+        veil.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+        veil.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+        let edge = Double(t) * (1 + Self.soft)
+        veil.locations = [0, NSNumber(value: edge - Self.soft), NSNumber(value: edge)]
+        veil.frame = bounds
+        layer.mask = veil
+    }
+}
+
+private final class DropContent: NSView {
     override var isFlipped: Bool { true }
 }
 
@@ -2029,23 +2573,17 @@ enum SpacePalette {
     static func tint(_ number: UInt8) -> NSColor {
         color(number) ?? .systemGray
     }
-    static let names = ["Серый", "Синий", "Зелёный", "Оранжевый", "Красный", "Фиолетовый"]
+    static var names: [String] { L10n.Space.names }
 }
+
+
 
 private final class Swatch: NSView {
     let number: UInt8
     var onHover: ((Bool) -> Void)?
-    var chosen = false {
-        didSet {
-            guard chosen != oldValue else { return }
-            if window != nil {
-                let fade = CATransition()
-                fade.duration = Motion.Time.fast
-                wantsLayer = true
-                layer?.add(fade, forKey: "chosen")
-            }
-            needsDisplay = true
-        }
+    /// How much of the chosen ring it wears, 0 to 1.
+    var ring: CGFloat = 0 {
+        didSet { if ring != oldValue { needsDisplay = true } }
     }
     /// How far the hover zone reaches past the circle: across the gaps, so
     /// the preview never falls back to the space's own colour between the
@@ -2059,7 +2597,7 @@ private final class Swatch: NSView {
             // The step comes in softly, as everything in the menu does.
             if window != nil {
                 let fade = CATransition()
-                fade.duration = Motion.Time.fast
+                fade.duration = Motion.Time.faster
                 wantsLayer = true
                 layer?.add(fade, forKey: "hover")
             }
@@ -2112,12 +2650,12 @@ private final class Swatch: NSView {
         } else {
             base.setFill()
         }
-        NSBezierPath(ovalIn: chosen ? bounds.insetBy(dx: 3.5, dy: 3.5) : bounds).fill()
-        guard chosen else { return }
-        let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))
-        ring.lineWidth = 1.5
-        Palette.textPrimary.setStroke()
-        ring.stroke()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: 3.5 * ring, dy: 3.5 * ring)).fill()
+        guard ring > 0 else { return }
+        let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))
+        circle.lineWidth = 1.5
+        Palette.textPrimary.withAlphaComponent(ring).setStroke()
+        circle.stroke()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -2132,57 +2670,62 @@ private final class Swatch: NSView {
     }
 }
 
-private final class TabMenuRow: NSView {
+private final class TabMenuRow: HoverView {
     /// Where the icon's 22 slot (16 and 3 around) starts in the row.
     static let lead: CGFloat = 6
     private let fill = HoverFill(alpha: 0.055)
-    private let action: () -> Void
-
-    init(_ row: TabMenu.Row, action: @escaping () -> Void) {
-        self.action = action
-        super.init(frame: NSRect(x: 0, y: 0, width: 172, height: 30))
+    fileprivate let icon = NSImageView(frame: NSRect(x: TabMenuRow.lead + 3, y: 7, width: 16, height: 16))
+    private let title: NSTextField
+    init(_ row: TabMenu.Row, drops: Bool = false, action: @escaping () -> Void) {
+        title = NSTextField(labelWithString: row.title)
+        super.init(frame: NSRect(x: 0, y: 0, width: 184, height: 30))
+        onClick = action
         let color: NSColor = row.role == .destructive ? .systemRed : Palette.textPrimary
         fill.frame = bounds
         // The row is widened to the menu after this.
         fill.autoresizingMask = [.width, .height]
         fill.radius = GlassMenu.radius - 6
         addSubview(fill)
-        let icon = NSImageView(frame: NSRect(x: Self.lead + 3, y: 7, width: 16, height: 16))
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
         icon.contentTintColor = color
         addSubview(icon)
-        let title = NSTextField(labelWithString: row.title)
         title.font = .systemFont(ofSize: 13)
         title.textColor = color
         title.frame = NSRect(x: Self.lead + 23, y: 6, width: 135, height: 17)
         addSubview(title)
+        if drops {
+            // A dropdown shows what is worn now at its right end.
+            title.frame.origin.x = Self.lead + 3
+            icon.frame.origin.x = bounds.width - Self.lead - 19
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(row.title)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
+    }
+
+    /// The preview's circle, and whether it is away in the band below.
+    var dot: NSRect { icon.frame.insetBy(dx: 1, dy: 1) }
+    var away = false {
+        didSet { icon.isHidden = away }
+    }
+
+    func preview(symbol: String, tint: NSColor, title text: String? = nil) {
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon.contentTintColor = tint
+        if let text { title.stringValue = text }
+        setAccessibilityLabel(title.stringValue)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override func mouseEntered(with event: NSEvent) { fill.show(true, fading: false) }
-    override func mouseExited(with event: NSEvent) { fill.show(false, fading: false) }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // The menu is up over a window that may not be the active one.
+    override var trackingOptions: NSTrackingArea.Options {
+        [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+    }
+    override func hoverChanged() { fill.show(hovered, fading: false) }
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        action()
-        return true
-    }
 }
 
 /// Never drags the window; a right click opens its menu (the toolbar would

@@ -11,7 +11,7 @@ import YattUI
 enum TaskMenu {
     /// The one non-task item: the `auto_move_done` checkbox. Its target is
     /// the app delegate (always enabled, no editor needed).
-    static let settingsTitle = "Переносить выполненные в „Готово“"
+    static var settingsTitle: String { L10n.TaskMenu.autoMove }
 
     private static let leftArrow = String(
         UnicodeScalar(NSLeftArrowFunctionKey)!
@@ -27,7 +27,7 @@ enum TaskMenu {
 
         items.append(
             item(
-                "Отметить выполненной",
+                L10n.TaskMenu.markDone,
                 action: #selector(ColumnTextView.menuToggleDone(_:)),
                 key: "",
                 mask: [],
@@ -36,7 +36,7 @@ enum TaskMenu {
         )
         items.append(
             item(
-                "Сдвинуть вправо",
+                L10n.TaskMenu.indent,
                 action: #selector(ColumnTextView.menuIndentRight(_:)),
                 key: "\t",
                 mask: [],
@@ -45,7 +45,7 @@ enum TaskMenu {
         )
         items.append(
             item(
-                "Сдвинуть влево",
+                L10n.TaskMenu.outdent,
                 action: #selector(ColumnTextView.menuIndentLeft(_:)),
                 key: "\t",
                 mask: [.shift],
@@ -53,8 +53,8 @@ enum TaskMenu {
             )
         )
 
-        let moveTo = NSMenuItem(title: "Переместить в", action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: "Переместить в")
+        let moveTo = NSMenuItem(title: L10n.TaskMenu.moveTo, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: L10n.TaskMenu.moveTo)
         for column in ColumnId.all {
             let entry = NSMenuItem(
                 title: column.presentation.title,
@@ -73,7 +73,7 @@ enum TaskMenu {
         // by `validateMenuItem`.
         items.append(
             item(
-                "Переместить в предыдущую колонку",
+                L10n.TaskMenu.movePrev,
                 action: #selector(ColumnTextView.menuMoveToNeighbor(_:)),
                 key: leftArrow,
                 mask: [.command, .option],
@@ -83,7 +83,7 @@ enum TaskMenu {
         )
         items.append(
             item(
-                "Переместить в следующую колонку",
+                L10n.TaskMenu.moveNext,
                 action: #selector(ColumnTextView.menuMoveToNeighbor(_:)),
                 key: rightArrow,
                 mask: [.command, .option],
@@ -94,7 +94,7 @@ enum TaskMenu {
 
         items.append(
             item(
-                "Добавить картинку…",
+                L10n.TaskMenu.addPicture,
                 action: #selector(ColumnTextView.menuAddImage(_:)),
                 key: "",
                 mask: [],
@@ -103,7 +103,7 @@ enum TaskMenu {
         )
         items.append(
             item(
-                "Удалить",
+                L10n.TaskMenu.delete,
                 action: #selector(ColumnTextView.menuDelete(_:)),
                 key: "\u{8}",
                 mask: [.command],
@@ -127,7 +127,7 @@ enum TaskMenu {
             entry.target = target
             submenu.addItem(entry)
         }
-        let item = NSMenuItem(title: "Переместить в спейс", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: L10n.TaskMenu.moveToSpace, action: nil, keyEquivalent: "")
         item.submenu = submenu
         return item
     }

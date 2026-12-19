@@ -37,6 +37,28 @@ pub(crate) const BLOCKS: &[BlockKind] = &[
         from_markdown: |_| None,
     },
     BlockKind {
+        kind: "video",
+        enabled: true,
+        syntax: "![name](../attachments/<file>)",
+        to_markdown: |block| {
+            let file = std::path::Path::new(&block.path)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            format!("![{}](../attachments/{file})", block.name)
+        },
+        // Added as a file, like a picture.
+        from_markdown: |_| None,
+    },
+    BlockKind {
+        kind: "table",
+        enabled: true,
+        syntax: "| a | b |\n| --- | --- |\n| 1 | 2 |",
+        // The block's text is the markdown table itself.
+        to_markdown: |block| block.text.clone(),
+        from_markdown: |markdown| is_table(markdown).then(|| table_spec(markdown)),
+    },
+    BlockKind {
         kind: "quote",
         enabled: true,
         syntax: "> quoted text",
@@ -64,6 +86,21 @@ pub(crate) const BLOCKS: &[BlockKind] = &[
         from_markdown: |markdown| Some(text_spec(markdown)),
     },
 ];
+
+/// A header row, a `|---|` row, then any rows, every line starting with `|`.
+pub(crate) fn is_table(markdown: &str) -> bool {
+    let lines = markdown.lines().collect::<Vec<_>>();
+    lines.len() > 1
+        && lines.iter().all(|line| line.starts_with('|'))
+        && lines[1].contains('-')
+        && lines[1].chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+}
+
+pub(crate) fn table_spec(markdown: &str) -> BlockSpec {
+    let mut content = RichDocument::paragraph(markdown);
+    content.blocks[0].attrs.insert(KIND_ATTR.to_owned(), "table".into());
+    BlockSpec { kind: SectionKind::Text, content, children: vec![] }
+}
 
 fn text_spec(text: &str) -> BlockSpec {
     BlockSpec {
@@ -116,6 +153,7 @@ mod tests {
             name: "a.png".into(),
             path: "/d/attachments/u.png".into(),
             text: text.into(),
+            width: 0,
         }
     }
 
@@ -125,6 +163,8 @@ mod tests {
         assert_eq!(to_markdown(&block("quote", "x\ny")), "> x\n> y");
         assert_eq!(to_markdown(&block("board", "raw")), ":::board\nraw\n:::");
         assert_eq!(from_markdown("> x\n> y").kind, SectionKind::Quote);
+        assert_eq!(to_markdown(&block("table", "|a|\n|-|")), "|a|\n|-|");
+        assert!(is_table("| a |\n| --- |") && !is_table("| a |") && !is_table("|a|\n|b|"));
         assert_eq!(from_markdown("plain").kind, SectionKind::Text);
         let dialect = md_dialect();
         assert!(dialect.contains("quote") && dialect.contains("paragraph"));

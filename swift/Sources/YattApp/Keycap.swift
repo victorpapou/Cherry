@@ -71,8 +71,10 @@ enum Keyboard {
 /// face goes down into that edge.
 @MainActor
 enum Keycap {
-    private static let face: CGFloat = 17
-    private static let travel: CGFloat = 1.5
+    /// One key for the whole app (owner 2026-12-19): in a line of text, in the
+    /// empty pane and in the help sheet.
+    private static let face: CGFloat = 15
+    private static let travel: CGFloat = 2.5
     static let height = face + travel
     private static var font: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
 
@@ -83,8 +85,8 @@ enum Keycap {
     /// Draws into an unflipped `rect`.
     static func draw(_ text: String, in rect: NSRect, pressed: Bool, lit: Bool = false) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        // The edge under the face.
-        Palette.contentBG.setFill()
+        // The edge under the face: what says the key goes down.
+        NSColor(white: dark ? 0.19 : 0.85, alpha: 1).setFill()
         TaskImages.continuous(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face), 5).fill()
         let top = NSRect(
             x: rect.minX, y: rect.minY + (pressed ? 0.25 : travel), width: rect.width, height: face
@@ -122,7 +124,7 @@ final class KeycapView: NSView {
 
     init(_ text: String, combo: [String]? = nil) {
         self.text = text
-        let signs = combo?.map { $0 == "Пробел" ? "␣" : $0 }
+        let signs = combo?.map { $0 == L10n.Common.keySpace ? "␣" : $0 }
         self.combo = signs.map(Set.init)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -140,7 +142,7 @@ final class KeycapView: NSView {
 
     @objc private func keys() {
         let down = Keyboard.down
-        let sign = text == "Пробел" ? "␣" : text
+        let sign = text == L10n.Common.keySpace ? "␣" : text
         pressed = down.contains(sign) && (combo.map { down.isSubset(of: $0) } ?? true)
         lit = combo.map { down == $0 } ?? false
     }

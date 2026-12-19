@@ -1,4 +1,5 @@
 import AppKit
+import YattUI
 
 /// «Что нового» (owner 2026-12-15): слой поверх окна настроек — плашка с
 /// backdrop-blur (NSVisualEffectView `.withinWindow`: она живьём размывает
@@ -258,7 +259,7 @@ final class ReleaseHistoryController: NSViewController {
         // content melts under it towards the toolbar.
         root.addSubview(scroll)
 
-        let done = SheetButton(title: "Понятно", target: self, action: #selector(close))
+        let done = SheetButton(title: L10n.Common.ok, target: self, action: #selector(close))
         done.isBordered = false
         done.font = .systemFont(ofSize: 13, weight: .semibold)
         done.keyEquivalent = "\r"
@@ -479,7 +480,7 @@ final class ReleaseHistoryController: NSViewController {
         spinner.startAnimation(nil)
         loadingSpinner = spinner
 
-        let column = NSStackView(views: [spinner, whisper("Грузим обновления")])
+        let column = NSStackView(views: [spinner, whisper(L10n.History.loading)])
         column.orientation = .vertical
         column.alignment = .centerX
         column.spacing = Metrics.snippetGap
@@ -506,7 +507,7 @@ final class ReleaseHistoryController: NSViewController {
         stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
         if lines.isEmpty {
             stack.addArrangedSubview(whisper(
-                "Не удалось загрузить историю. Проверьте сеть и откройте ещё раз."
+                L10n.History.failed
             ))
             return
         }

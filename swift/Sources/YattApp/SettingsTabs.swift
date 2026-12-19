@@ -7,7 +7,7 @@ import SwiftUI
 /// the names need no melt masks, for no tab is ever dragged over them.
 final class SettingsTabs: NSView, TabStrip {
     static let gap: CGFloat = 4
-    static let height: CGFloat = Radian.tab.height
+    static let height: CGFloat = Metrics.tab.height
 
     var onSelect: ((SettingsModel.Page) -> Void)?
     var onPlaced: ((NSRect?) -> Void)?
@@ -33,7 +33,7 @@ final class SettingsTabs: NSView, TabStrip {
         strip.wantsLayer = true
         addSubview(strip)
         // The pill takes the tab's own corners, not a capsule's.
-        plate.pillRadius = Radian.tabRadius
+        plate.pillRadius = Metrics.tabRadius
         for page in SettingsModel.Page.allCases { make(page) }
         // A press on the glass is a press on the open tab: its face goes
         // inside for as long as the press lasts, and its plate answers with
@@ -71,7 +71,7 @@ final class SettingsTabs: NSView, TabStrip {
     }
 
     var fullWidth: CGFloat {
-        CGFloat(tabs.count) * Radian.tab.width + CGFloat(max(0, tabs.count - 1)) * Self.gap
+        CGFloat(tabs.count) * Metrics.tab.width + CGFloat(max(0, tabs.count - 1)) * Self.gap
     }    // The scroller rides any strip; the settings' row has no tail.
     var rowHeight: CGFloat { Self.height }
     var addNaturalX: CGFloat { fullWidth }
@@ -91,9 +91,9 @@ final class SettingsTabs: NSView, TabStrip {
         var x: CGFloat = 0
         for tab in tabs {
             if tab.page == current {
-                return NSRect(x: x, y: 0, width: Radian.tab.width, height: Self.height)
+                return NSRect(x: x, y: 0, width: Metrics.tab.width, height: Self.height)
             }
-            x += Radian.tab.width + Self.gap
+            x += Metrics.tab.width + Self.gap
         }
         return .zero
     }
@@ -107,7 +107,7 @@ final class SettingsTabs: NSView, TabStrip {
         button.tag = tabs.count
         button.setAccessibilityLabel(page.title)
         // The tab's corners, not a capsule's: the fill melts into them.
-        button.fill.radius = Radian.tabRadius
+        button.fill.radius = Metrics.tabRadius
         // The face carries the icon and the name together: on a ride it goes
         // inside the glass and travels with it, as the spaces' does. Flipped,
         // like the strip: the plate's own top is the tab's top.
@@ -210,7 +210,7 @@ final class SettingsTabs: NSView, TabStrip {
         var x: CGFloat = 0
         var spots: [NSRect] = []
         for tab in tabs {
-            let frame = NSRect(x: x, y: 0, width: Radian.tab.width, height: Self.height)
+            let frame = NSRect(x: x, y: 0, width: Metrics.tab.width, height: Self.height)
             spots.append(frame)
             tab.button.frame = frame
             // The face fills its button while it stands there; inside the
@@ -219,8 +219,8 @@ final class SettingsTabs: NSView, TabStrip {
             // The plate at 7.5 pt, the name's line box at 31.5: the same
             // places the old SwiftUI row put them.
             tab.icon.frame = NSRect(
-                x: (frame.width - Radian.iconSide) / 2, y: Self.iconTop,
-                width: Radian.iconSide, height: Radian.iconSide
+                x: (frame.width - Metrics.iconSide) / 2, y: Self.iconTop,
+                width: Metrics.iconSide, height: Metrics.iconSide
             )
             tab.icon.clipsToBounds = false
             tab.label.frame = NSRect(

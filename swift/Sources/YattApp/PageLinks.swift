@@ -35,7 +35,9 @@ enum PageLinks {
             let icon: CGFloat = 16, gap: CGFloat = 5, trail: CGFloat = 11
             let lead = (PageLinks.height - icon) / 2 + 2
             let text = ceil(label.size(withAttributes: [.font: font]).width)
-            let size = NSSize(width: lead + icon + gap + text + trail, height: PageLinks.height)
+            // No taller than the letters' own room, or the line grows; the
+            // plate around it is drawn apart, at `PageLinks.height`.
+            let size = NSSize(width: lead + icon + gap + text + trail, height: icon)
             image = NSImage(size: size, flipped: false) { rect in
                 MainActor.assumeIsolated {
                     let box = NSRect(x: lead, y: (rect.height - icon) / 2, width: icon, height: icon)

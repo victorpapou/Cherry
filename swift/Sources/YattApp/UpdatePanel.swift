@@ -23,8 +23,12 @@ enum AppVersion {
     /// `make_app.sh` without an explicit `YATT_VERSION` — it carries the last
     /// released version and shows the dev mark instead of the update arrow,
     /// so a local build never poses as a shipped one.
+    /// Тестовый крюк (owner 2026-12-19): тест форсирует режим, не пересобирая
+    /// бандл; в продукте всегда nil.
+    nonisolated(unsafe) static var isDevBuildOverride: Bool?
+
     static var isDevBuild: Bool {
-        !isBundled || Bundle.main.object(forInfoDictionaryKey: "YATTDevBuild") as? Bool == true
+        isDevBuildOverride ?? (!isBundled || Bundle.main.object(forInfoDictionaryKey: "YATTDevBuild") as? Bool == true)
     }
 
     /// «0.2.6» — the plain version for the settings row; a bare executable
@@ -42,6 +46,32 @@ enum AppVersion {
 }
 
 
+/// How loud the badge and the disc are (owner 2026-12-19): cool for an
+/// ordinary release, warm for a critical one, red with a lock while the app
+/// is read-only.
+enum UpdateTone: String {
+    case normal, critical, locked
+
+    var halo: NSColor {
+        switch self {
+        case .normal: .systemBlue
+        case .critical: .systemRed
+        case .locked: .systemPink
+        }
+    }
+
+    /// The core's gradient, top first.
+    var core: [NSColor] {
+        switch self {
+        case .normal: [.systemTeal, .systemCyan]
+        case .critical: [.systemYellow, .systemOrange]
+        case .locked: [.systemPink, .systemRed]
+        }
+    }
+
+    var symbol: String { self == .locked ? "lock.fill" : "arrow.up" }
+}
+
 /// What the badge by the traffic lights shows: it stands there only while a
 /// newer version is known, and turns a ring while the updater is at work.
 @MainActor
@@ -49,6 +79,13 @@ enum UpdateStatus {
     static let changed = Notification.Name("yatt.updateStatus")
     static var available = false {
         didSet { if oldValue != available { NotificationCenter.default.post(name: changed, object: nil) } }
+    }
+    /// The offered release is marked critical.
+    static var critical = false {
+        didSet { if oldValue != critical { NotificationCenter.default.post(name: changed, object: nil) } }
+    }
+    static var tone: UpdateTone {
+        UpdateLock.locked ? .locked : critical ? .critical : .normal
     }
     static var busy = false {
         didSet { if oldValue != busy { NotificationCenter.default.post(name: changed, object: nil) } }
@@ -80,6 +117,8 @@ final class UpdatePanelModel: ObservableObject {
             }
         }
     }
+    /// The found release is marked critical.
+    var critical = false
     /// The capsules under the text. `nil` hides one.
     @Published var primaryTitle: String?
     @Published var secondaryTitle: String?
@@ -94,36 +133,41 @@ final class UpdatePanelModel: ObservableObject {
 
     var heading: String {
         switch phase {
-        case .checking: "Проверяем обновления…"
-        case .found: "Доступно обновление"
-        case .downloading: "Скачиваем обновление…"
-        case .extracting: "Распаковываем обновление…"
-        case .ready: "Готово к установке"
-        case .installing: "Устанавливаем обновление…"
-        case .upToDate: "У вас последняя версия"
-        case .failed: "Не удалось обновить"
+        case .checking: L10n.Update.checking
+        case .found: L10n.Update.found
+        case .downloading: L10n.Update.downloading
+        case .extracting: L10n.Update.extracting
+        case .ready: L10n.Update.ready
+        case .installing: L10n.Update.installing
+        case .upToDate: L10n.Update.upToDate
+        case .failed: L10n.Update.failed
         }
     }
 
     var detail: String {
         switch phase {
         case .checking:
-            "Yatt \(AppVersion.short) ищет новую версию на GitHub."
+            L10n.Update.checkingDetail(AppVersion.short)
         case .found(let version):
-            "Yatt \(version) — у вас \(AppVersion.short)."
+            warned((critical ? L10n.Update.important + " " : "") + L10n.Update.foundDetail(version, AppVersion.short))
         case .downloading:
-            "Новая версия скачивается."
+            L10n.Update.downloadingDetail
         case .extracting:
-            "Новая версия готовится к установке."
+            L10n.Update.extractingDetail
         case .ready(let version):
-            "Yatt \(version) установится и перезапустится."
+            warned(L10n.Update.readyDetail(version))
         case .installing:
-            "Приложение закроется и откроется уже новым."
+            L10n.Update.installingDetail
         case .upToDate:
-            "Yatt \(AppVersion.short) — самая новая версия."
+            L10n.Update.upToDateDetail(AppVersion.short)
         case .failed(let message):
             message
         }
+    }
+
+    /// A release replaces a patched build: said before «Install», not after.
+    private func warned(_ text: String) -> String {
+        Patches.enabled ? text + " " + L10n.Update.patchesWarning : text
     }
 }
 
@@ -151,7 +195,7 @@ struct VersionBadge: View {
 /// a 60 pt sign over a centred heading and text, capsules across the foot.
 /// Sparkle's own driver draws a system alert; this one is drawn by the app,
 /// over its dimmed window.
-private struct UpdateDiscView: NSViewRepresentable {
+struct UpdateDiscView: NSViewRepresentable {
     func makeNSView(context: Context) -> UpdateDisc { UpdateDisc(frame: .zero) }
     func updateNSView(_ view: UpdateDisc, context: Context) {}
 }
@@ -249,6 +293,9 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     var prepareWindow: () -> Void = {}
 
     private var presented = false
+    /// A critical release found by the silent probe asks once per launch.
+    private var criticalPending = false
+    private var criticalShown = false
     private var userInitiated = false
     private var newVersion = ""
     private var cancellation: (() -> Void)?
@@ -278,6 +325,9 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         reply: @escaping (SPUUserUpdateChoice) -> Void
     ) {
         newVersion = appcastItem.displayVersionString
+        model.critical = appcastItem.isCriticalUpdate
+        UpdateStatus.critical = appcastItem.isCriticalUpdate
+        if appcastItem.isCriticalUpdate, state.userInitiated { criticalShown = true }
         UpdateStatus.available = true
         // Found by a check nobody asked for: the badge is the whole notice.
         guard state.userInitiated || state.stage == .installing else {
@@ -309,7 +359,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         guard ProcessInfo.processInfo.environment["YATT_UPDATE_SKIP_TO_DOWNLOADING"] != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self else { return }
-            self.model.set(.downloading(nil), primary: "Отменить", secondary: nil)
+            self.model.set(.downloading(nil), primary: L10n.Common.cancel, secondary: nil)
             self.model.primaryAction = { [weak self] in self?.cancelDownload() }
             self.model.secondaryAction = { [weak self] in self?.cancelDownload() }
         }
@@ -319,7 +369,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         guard ProcessInfo.processInfo.environment["YATT_UPDATE_SKIP_TO_READY"] != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self else { return }
-            self.model.set(.ready(newVersion), primary: "Установить", secondary: "Позже")
+            self.model.set(.ready(newVersion), primary: L10n.Update.install, secondary: L10n.Update.later)
             self.model.primaryAction = { [weak self] in self?.choose(.install) }
             self.model.secondaryAction = { [weak self] in self?.choose(.dismiss) }
         }
@@ -342,7 +392,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
             return
         }
         self.acknowledgement = acknowledgement
-        model.set(.upToDate, primary: "Понятно", secondary: nil)
+        model.set(.upToDate, primary: L10n.Common.ok, secondary: nil)
         model.primaryAction = { [weak self] in self?.acknowledge() }
         model.secondaryAction = { [weak self] in self?.acknowledge() }
         present(creatingWindow: true)
@@ -354,7 +404,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
             return
         }
         self.acknowledgement = acknowledgement
-        model.set(.failed(failureText(error)), primary: "Понятно", secondary: nil)
+        model.set(.failed(failureText(error)), primary: L10n.Common.ok, secondary: nil)
         model.primaryAction = { [weak self] in self?.acknowledge() }
         model.secondaryAction = { [weak self] in self?.acknowledge() }
         present(creatingWindow: true)
@@ -427,30 +477,32 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     private func failureText(_ error: any Error) -> String {
         let ns = error as NSError
         guard ns.domain == SUSparkleErrorDomain else {
-            return "Не удалось проверить обновление. Попробуйте позже."
+            return L10n.Update.failCheck
         }
         switch ns.code {
         case 2000, 2001:
-            return "Не удалось скачать обновление. Проверьте интернет и попробуйте ещё раз."
+            // The feed that would not open is a download to Sparkle too:
+            // still checking, it is the check that failed.
+            return model.phase == .checking ? L10n.Update.failCheck : L10n.Update.failDownload
         case 3000...3002:
-            return "Обновление не прошло проверку подписи и не установлено."
+            return L10n.Update.failSignature
         case 4000...4012:
-            return "Не удалось установить обновление. Попробуйте позже."
+            return L10n.Update.failInstall
         case 1000...1007:
-            return "Не удалось получить сведения об обновлении. Проверьте интернет и попробуйте ещё раз."
+            return L10n.Update.failInfo
         default:
-            return "Не удалось проверить обновление. Попробуйте позже."
+            return L10n.Update.failCheck
         }
     }
 
     private func showChecking() {
-        model.set(.checking, primary: "Отменить", secondary: nil)
+        model.set(.checking, primary: L10n.Common.cancel, secondary: nil)
         model.primaryAction = { [weak self] in self?.cancelCheck() }
         model.secondaryAction = { [weak self] in self?.cancelCheck() }
     }
 
     private func showFound() {
-        model.set(.found(newVersion), primary: "Установить", secondary: "Позже")
+        model.set(.found(newVersion), primary: L10n.Update.install, secondary: L10n.Update.later)
         model.primaryAction = { [weak self] in self?.choose(.install) }
         model.secondaryAction = { [weak self] in self?.choose(.dismiss) }
         autoInstallIfAsked()
@@ -458,13 +510,13 @@ final class UpdateDriver: NSObject, SPUUserDriver {
 
     private func showDownloading() {
         let fraction = expected > 0 ? Double(received) / Double(expected) : nil
-        model.set(.downloading(fraction), primary: "Отменить", secondary: nil)
+        model.set(.downloading(fraction), primary: L10n.Common.cancel, secondary: nil)
         model.primaryAction = { [weak self] in self?.cancelDownload() }
         model.secondaryAction = { [weak self] in self?.cancelDownload() }
     }
 
     private func showReady() {
-        model.set(.ready(newVersion), primary: "Установить", secondary: "Позже")
+        model.set(.ready(newVersion), primary: L10n.Update.install, secondary: L10n.Update.later)
         model.primaryAction = { [weak self] in self?.choose(.install) }
         model.secondaryAction = { [weak self] in self?.choose(.dismiss) }
         autoInstallIfAsked()
@@ -525,7 +577,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     private func cancelDownload() {
         let cancellation = self.cancellation
         self.cancellation = nil
-        model.set(.checking, primary: "Отменить", secondary: nil)
+        model.set(.checking, primary: L10n.Common.cancel, secondary: nil)
         model.primaryAction = { [weak self] in self?.cancelCheck() }
         cancellation?()
     }
@@ -540,14 +592,41 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 }
 
-/// The silent probe's answers (`checkForUpdateInformation`): no window, only
-/// the badge.
+/// The silent probe's answers (`checkForUpdateInformation`): the badge, the
+/// minimum build the feed asks for, and the plate of a critical release.
 extension UpdateDriver: SPUUpdaterDelegate {
+    nonisolated func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
+        let newest = appcast.items.max { (Int($0.versionString) ?? 0) < (Int($1.versionString) ?? 0) }
+        guard let newest else { return }
+        let build = Int(newest.versionString) ?? 0
+        let declared = (newest.propertiesDictionary["yattMinimumBuild"] as? String).flatMap(Int.init) ?? 0
+        MainActor.assumeIsolated { UpdateLock.feedLoaded(declared: declared, newest: build) }
+    }
+
     nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        MainActor.assumeIsolated { UpdateStatus.available = true }
+        let critical = item.isCriticalUpdate
+        MainActor.assumeIsolated {
+            UpdateStatus.critical = critical
+            UpdateStatus.available = true
+            if critical, !criticalShown { criticalPending = true }
+        }
     }
 
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
         MainActor.assumeIsolated { UpdateStatus.available = false }
+    }
+
+    nonisolated func updater(
+        _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?
+    ) {
+        MainActor.assumeIsolated {
+            guard criticalPending else { return }
+            criticalPending = false
+            // A locked app already shows its own plate.
+            guard !criticalShown, !UpdateLock.locked, !AppVersion.isDevBuild else { return }
+            criticalShown = true
+            // Next turn: the probe's session is only now closing.
+            DispatchQueue.main.async { updater.checkForUpdates() }
+        }
     }
 }

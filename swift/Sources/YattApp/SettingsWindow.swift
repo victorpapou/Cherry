@@ -16,11 +16,11 @@ enum TreeStyle: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .corner: "Дерево"
-        case .lines: "Полосы"
-        case .dots: "Точки"
-        case .elbows: "Уголки"
-        case .off: "Ничего"
+        case .corner: L10n.Tree.corner
+        case .lines: L10n.Tree.lines
+        case .dots: L10n.Tree.dots
+        case .elbows: L10n.Tree.elbows
+        case .off: L10n.Tree.none
         }
     }
 }
@@ -36,9 +36,9 @@ enum AppTheme: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .system: "Как в системе"
-        case .light: "Светлая"
-        case .dark: "Тёмная"
+        case .system: L10n.Theme.system
+        case .light: L10n.Theme.light
+        case .dark: L10n.Theme.dark
         }
     }
 
@@ -56,10 +56,62 @@ enum AppTheme: String, CaseIterable {
 /// ring around the one in use.
 final class TreeTile: NSButton {
     let style: TreeStyle
+    /// The pick's whole motion, as the board's checkbox's (owner 2026-12-18):
+    /// the ring grows, the subtasks' boxes take the fill, the tick is
+    /// written.
+    private static let changeLength: CFTimeInterval = 0.32
+    private var change: (from: Bool, start: CFTimeInterval)?
+    private var frames: Frames?
+
     var chosen = false {
         didSet {
-            needsDisplay = true
             setAccessibilityValue(chosen)
+            guard chosen != oldValue else { return }
+            needsDisplay = true
+            // Reduce Motion lets the ring stand at once, as everywhere.
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            change = (from: oldValue, start: CACurrentMediaTime())
+            runFrames()
+        }
+    }
+
+    /// One step of the pick, read while it runs: the fill and the ring
+    /// follow the board's fill step, the tick is written on the board's pen
+    /// step. `1, 1, 1` once it has settled.
+    private func motion() -> (fill: CGFloat, tick: CGFloat, ring: CGFloat) {
+        // At rest only the chosen one wears the ring and the done boxes;
+        // the rest stand as plain previews (owner 2026-12-18).
+        guard let change else { return chosen ? (1, 1, 1) : (0, 0, 0) }
+        let t = CACurrentMediaTime() - change.start
+        func eased(_ t: Double) -> CGFloat {
+            let p = min(1, max(0, t))
+            return 1 - pow(1 - p, 3)
+        }
+        guard t < Self.changeLength else {
+            self.change = nil
+            return chosen ? (1, 1, 1) : (0, 0, 0)
+        }
+        let p = eased(t / 0.11)
+        let tick = eased((t - 0.035) / 0.14)
+        let ring = eased(t / 0.16)
+        return change.from ? (1 - p, 1 - tick, 1 - ring) : (p, tick, ring)
+    }
+
+    private func runFrames() {
+        guard frames == nil else { return }
+        frames = Frames { [weak self] in
+            guard let self else { return }
+            self.needsDisplay = true
+            guard let change = self.change else {
+                self.frames?.stop()
+                self.frames = nil
+                return
+            }
+            if CACurrentMediaTime() - change.start >= Self.changeLength + 0.05 {
+                self.change = nil
+                self.frames?.stop()
+                self.frames = nil
+            }
         }
     }
 
@@ -96,15 +148,19 @@ final class TreeTile: NSButton {
         TaskImages.continuous(picture, Self.radius).fill()
         NSColor.labelColor.withAlphaComponent(0.1).setStroke()
         TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
-        if chosen {
-            Palette.accent.setStroke()
-            let ring = TaskImages.continuous(picture.insetBy(dx: -3, dy: -3), Self.radius + 3)
+        let pick = motion()
+        // The ring grows into its place and fades in; at rest it stands
+        // exactly where it always stood (owner 2026-12-18).
+        if pick.ring > 0 {
+            Palette.accent.withAlphaComponent(pick.ring).setStroke()
+            let out = 3 * pick.ring + 0.5 * (1 - pick.ring)
+            let ring = TaskImages.continuous(picture.insetBy(dx: -out, dy: -out), Self.radius + out)
             ring.lineWidth = 2
             ring.stroke()
         }
         NSGraphicsContext.saveGraphicsState()
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), Self.radius - 1).addClip()
-        drawList()
+        drawList(fill: pick.fill, tick: pick.tick)
         NSGraphicsContext.restoreGraphicsState()
 
         let name = NSAttributedString(string: style.title, attributes: [
@@ -121,7 +177,7 @@ final class TreeTile: NSButton {
 
     /// A task with two under it and one more under the first, without words:
     /// the board's own box, step and line shapes, shrunk together.
-    private func drawList() {
+    private func drawList(fill: CGFloat, tick: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 1]
         let side: CGFloat = 12
@@ -158,13 +214,19 @@ final class TreeTile: NSButton {
         }
         for (row, depth) in depths.enumerated() {
             let frame = NSRect(x: CGFloat(depth) * step, y: centre(row) - box / 2, width: box, height: box)
-            // The chosen picture shows its subtasks done.
-            if chosen, depth > 0, row < 2 {
-                Palette.accent.setFill()
+            // The chosen picture shows its subtasks done: the fill arrives
+            // and the tick is written, as the board's own checkbox does
+            // (owner 2026-12-18).
+            if depth > 0, row < 2, fill > 0 {
+                Palette.accent.withAlphaComponent(fill).setFill()
                 TaskImages.continuous(frame, Layout.checkboxRadius).fill()
                 // The tick is the lines' own weight.
-                CheckboxView.drawTick(in: frame, flipped: true, width: 1.5 / Self.shrink / k)
-            } else {
+                CheckboxView.drawTick(in: frame, flipped: true, progress: tick, width: 1.5 / Self.shrink / k)
+            }
+            // The outline stands wherever no fill covers the box: the
+            // parent keeps it whole, a subtask keeps it until the fill
+            // arrives (owner 2026-12-18).
+            if !(depth > 0 && row < 2) || fill < 1 {
                 // One ink for the boxes and the tree.
                 Self.lineInk.setStroke()
                 let border = TaskImages.continuous(frame.insetBy(dx: 0.75 / Self.shrink / k, dy: 0.75 / Self.shrink / k), Layout.checkboxRadius - 0.75 / Self.shrink / k)
@@ -318,6 +380,7 @@ final class SettingsModel: ObservableObject {
     @Published var sound = PomodoroNotifications.playsSound
     @Published var soundName = PomodoroNotifications.soundName
     @Published var theme = AppTheme.current
+    @Published var language = AppLanguage.current
     @Published var accent = AccentChoice.current
     @Published var page = Page.general
     @Published var spaceAccent = SpaceAccent.isOn
@@ -340,9 +403,9 @@ final class SettingsModel: ObservableObject {
 
         var title: String {
             switch self {
-            case .general: "Общие"
-            case .pomodoro: "Помидор"
-            case .look: "Доска"
+            case .general: L10n.Settings.pageGeneral
+            case .pomodoro: L10n.Settings.pagePomodoro
+            case .look: L10n.Settings.pageLook
             }
         }
 
@@ -365,6 +428,11 @@ final class SettingsModel: ObservableObject {
 }
 
 
+private extension Spring {
+    /// The same spring, for a SwiftUI keyframe.
+    var keyframe: SwiftUI.Spring { SwiftUI.Spring(mass: mass, stiffness: stiffness, damping: damping) }
+}
+
 struct PageIcon: View {
     let page: SettingsModel.Page
     /// Goes up each time the page is picked; the picture inside answers.
@@ -380,8 +448,8 @@ struct PageIcon: View {
             .keyframeAnimator(initialValue: 1.0, trigger: picked) { plate, scale in
                 plate.scaleEffect(scale)
             } keyframes: { _ in
-                SpringKeyframe(1.22, duration: 0.18, spring: .snappy)
-                SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
+                SpringKeyframe(1.22, duration: Motion.Time.swellUp, spring: Motion.slower.bouncy1.keyframe)
+                SpringKeyframe(1.0, duration: Motion.Time.swellDown, spring: Motion.slower.bouncy2.keyframe)
             }
     }
 
@@ -391,16 +459,19 @@ struct PageIcon: View {
     }
 }
 
-/// Radian's rows and cards (owner 2026-12-13: one to one), under square
-/// tabs, an icon over its name.
-enum Radian {
+/// The settings' rows and cards (owner 2026-12-13: one to one), under
+/// square tabs, an icon over its name. The numbers come from the owner's
+/// reference pictures; the name keeps the source out of the code.
+enum Metrics {
     static let row: CGFloat = 42
-    /// Between islands, as in Radian (21 pt off the owner's picture).
-    static let gap: CGFloat = 21
+    /// Between islands: 24 in the frame is ~27 to the glyphs, as on the
+    /// owner's reference picture (2026-12-18).
+    static let gap: CGFloat = 24
     /// A row is 12 in from the card, its labels 4 more (owner 2026-12-13).
     static let inset: CGFloat = 12
     static let labelInset: CGFloat = 2
-    /// Measured off the owner's Radian picture, as the row and insets are.
+    /// Measured off the owner's reference picture, as the row and insets
+    /// are.
     static let radius: CGFloat = 16
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
@@ -433,10 +504,10 @@ private struct BlockingSettings: View {
     private static let grow = Animation.smooth(duration: Motion.Time.normal)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Radian.gap) {
-            Titled("Блокировка") {
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            Titled(L10n.Settings.sectionBlocker) {
                 Card {
-                    row("Не пускать на сайты и в приложения") {
+                    row(L10n.Settings.blockerBlock) {
                         Toggle("", isOn: Binding(
                             get: { blocker.rules.enabled },
                             set: { on in change { $0.enabled = on } }
@@ -448,8 +519,8 @@ private struct BlockingSettings: View {
                 Group {
                     if !trusted {
                         Card {
-                            row("Нужен доступ в системе") {
-                                Button("Открыть настройки", action: ask).buttonStyle(Plate())
+                            row(L10n.Settings.blockerAccess) {
+                                Button(L10n.Settings.blockerOpenSettings, action: ask).buttonStyle(Plate())
                             }
                         }
                     }
@@ -458,8 +529,8 @@ private struct BlockingSettings: View {
                             ForEach(blocker.rules.sites, id: \.self) { name in
                                 row(name) { remove { $0.sites.removeAll { $0 == name } } }
                             }
-                            row("Сайт") {
-                                TextField("домен и ↩", text: $site)
+                            row(L10n.Settings.blockerSite) {
+                                TextField(L10n.Settings.blockerSitePlaceholder, text: $site)
                                     .textFieldStyle(.plain).multilineTextAlignment(.trailing)
                                     .onSubmit(addSite)
                             }
@@ -468,7 +539,7 @@ private struct BlockingSettings: View {
                             ForEach(blocker.rules.apps, id: \.self) { id in
                                 row(Self.name(id)) { remove { $0.apps.removeAll { $0 == id } } }
                             }
-                            row("Приложение") { Button("Добавить…", action: addApp).buttonStyle(Plate()) }
+                            row(L10n.Settings.blockerApp) { Button(L10n.Settings.blockerAddApp, action: addApp).buttonStyle(Plate()) }
                         }
                     }
                     .disabled(!trusted)
@@ -484,7 +555,7 @@ private struct BlockingSettings: View {
             if now != trusted { withAnimation(Self.grow) { trusted = now } }
         }
         if blocker.rules.enabled, locked {
-            Text("Выключите блокировку во время работы, и таймер сбросится")
+            Text(L10n.Settings.blockerRunning)
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
     }
@@ -501,12 +572,12 @@ private struct BlockingSettings: View {
 
     private func row(_ title: String, @ViewBuilder _ tail: () -> some View) -> some View {
         HStack {
-            Text(title).lineLimit(1).padding(.horizontal, Radian.labelInset)
+            Text(title).lineLimit(1).padding(.horizontal, Metrics.labelInset)
             Spacer(minLength: 8)
             tail()
         }
-        .padding(.horizontal, Radian.inset)
-        .frame(minHeight: Radian.row)
+        .padding(.horizontal, Metrics.inset)
+        .frame(minHeight: Metrics.row)
     }
 
     private func remove(_ edit: @escaping (inout BlockRules) -> Void) -> some View {
@@ -540,20 +611,20 @@ private struct BlockingSettings: View {
 extension View {
     /// Every island of the settings: its wash, its clip, its hairline.
     fileprivate func island() -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radian.radius, style: .continuous)
-        return background(Radian.card, in: shape)
+        let shape = RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
+        return background(Metrics.card, in: shape)
             // Rows coming and going stay within the island.
             .clipShape(shape)
             // The hairline lies just outside the fill, round the same centre.
             .overlay(
-                RoundedRectangle(cornerRadius: Radian.radius + 1, style: .continuous)
+                RoundedRectangle(cornerRadius: Metrics.radius + 1, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
                     .padding(-1)
             )
     }
 }
 
-/// The button in a row, as Radian's «Check Now».
+/// The button in a row, as Metrics's «Check Now».
 private struct Plate: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         // 24 pt tall, 9 above, below and beside the row (owner): its text
@@ -567,7 +638,7 @@ private struct Plate: ButtonStyle {
             .background(Color.primary.opacity(configuration.isPressed ? 0.13 : 0.07), in: shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(0.07)))
             .contentShape(shape)
-            .padding(.trailing, 9 - Radian.inset)
+            .padding(.trailing, 9 - Metrics.inset)
     }
 }
 
@@ -618,12 +689,12 @@ private struct Titled<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .padding(.leading, Radian.inset + Radian.labelInset)
-            VStack(alignment: .leading, spacing: Radian.gap) { content }
+                .padding(.leading, Metrics.inset + Metrics.labelInset)
+            VStack(alignment: .leading, spacing: Metrics.gap) { content }
         }
     }
 }
@@ -639,69 +710,45 @@ private struct Row<Control: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(title).padding(.horizontal, Radian.labelInset)
+            Text(title).padding(.horizontal, Metrics.labelInset)
             Spacer(minLength: 8)
             control
         }
         .font(.system(size: 13))
-        .padding(.horizontal, Radian.inset)
-        .frame(height: Radian.row)
+        .padding(.horizontal, Metrics.inset)
+        .frame(height: Metrics.row)
     }
 }
 
 private struct SettingsView: View {
     @ObservedObject var model: SettingsModel
 
-    /// Over the tabs, down to the page, and the soft foot.
-    private static let above: CGFloat = 46
-    private static var header: CGFloat { above + Radian.tab.height + 28 }
+    /// The page's top air and the rule's hard edge — both set by the window,
+    /// from where the system put the traffic lights: four equal airs (owner
+    /// 2026-12-18).
+    let header: CGFloat
+    let cut: CGFloat
     private static let foot: CGFloat = 24
     /// Air under the last card at the end of the scroll.
     private static let tail: CGFloat = 96
-    private static let side: CGFloat = 24
+    static let side: CGFloat = 24
+
+    init(model: SettingsModel, header: CGFloat, cut: CGFloat) {
+        self.model = model
+        self.header = header
+        self.cut = cut
+    }
+
+    /// A page, once visited, stays alive with its own scroll: every page
+    /// keeps its own position (owner 2026-12-18). The never-visited ones
+    /// do not stand at all.
+    @State private var visits: Set<SettingsModel.Page> = []
 
     var body: some View {
-        ZStack(alignment: .top) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Radian.gap) {
-                    switch model.page {
-                    case .general: general
-                    case .pomodoro: pomodoro
-                    case .look: look
-                    }
-                }
-                // Islands grow and give way, never jump.
-                .animation(.smooth(duration: Motion.Time.normal), value: agents)
-                .animation(.smooth(duration: Motion.Time.normal), value: model.spaceAccent)
-                .padding(.horizontal, Self.side)
-                .padding(.top, Self.header)
-                .padding(.bottom, Self.tail)
-            }
-            .scrollIndicators(.never)
-            // Each page starts at its top.
-            .id(model.page)
-            // The soft edges of the note: the page melts under the tabs and at
-            // the foot.
-            .mask {
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: Self.header - 24)
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.foot)
-                }
-            }
-            // The row of pages on the space tabs' machinery (owner
-            // 2026-12-17): a sibling of the pages, not a tail of the
-            // `.id`-ed chain — the `.id` made SwiftUI rebuild the row on
-            // every page change, and the pill's spring died with it. As a
-            // sibling it lives across the pages: the glass rides by its own
-            // AppKit spring, however SwiftUI rebuilds the pages under it.
-            PageTabs(page: $model.page)
-                .frame(maxWidth: .infinity)
-                .frame(height: Radian.tab.height + 2 * TabScroller.spill)
-                .padding(.top, Self.above - TabScroller.spill)
-                .padding(.horizontal, Self.side)
+        ZStack {
+            plane(.general) { general }
+            plane(.pomodoro) { pomodoro }
+            plane(.look) { look }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // One accent for the whole project (owner 2026-12-16): the value
@@ -710,13 +757,53 @@ private struct SettingsView: View {
         // switch on every page reads it.
         .tint(Color(nsColor: model.accentColor))
         .ignoresSafeArea()
+        .onAppear { visits.insert(model.page) }
+        .onChange(of: model.page) { _, now in visits.insert(now) }
+    }
+
+    /// One page's own scroll and soft edges. The open one shows; the rest
+    /// stand unseen and give nothing to the hand.
+    @ViewBuilder
+    private func plane(
+        _ page: SettingsModel.Page, @ViewBuilder content: () -> some View
+    ) -> some View {
+        if visits.contains(page) {
+            ScrollView {
+                // The page's sections share one rhythm: the sections' own
+                // Groups would otherwise fall on the implicit ~8 pt.
+                VStack(alignment: .leading, spacing: Metrics.gap) {
+                    content()
+                }
+                    // Islands grow and give way, never jump.
+                    .animation(.smooth(duration: Motion.Time.normal), value: agents)
+                    .animation(.smooth(duration: Motion.Time.normal), value: model.spaceAccent)
+                    .padding(.horizontal, Self.side)
+                    .padding(.top, header)
+                    .padding(.bottom, Self.tail)
+            }
+            .scrollIndicators(.never)
+            .opacity(model.page == page ? 1 : 0)
+            .allowsHitTesting(model.page == page)
+            .accessibilityHidden(model.page != page)
+            // A hard edge at the rule under the tab bar — the pages do not
+            // melt under the tabs (owner 2026-12-18); at the foot the note
+            // still melts.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: cut)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.foot)
+                }
+            }
+        }
     }
 
     private func menu<T: Hashable>(
         _ title: String, _ value: Binding<T>, _ options: [T], name: @escaping (T) -> String
     ) -> some View {
         Row(title) {
-            // Radian's pop-up: the value, then a small round chevron.
+            // Metrics's pop-up: the value, then a small round chevron.
             Menu {
                 Picker(title, selection: value) {
                     ForEach(options, id: \.self) { Text(name($0)).tag($0) }
@@ -728,7 +815,7 @@ private struct SettingsView: View {
                     Text(name(value.wrappedValue))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .padding(.horizontal, Radian.labelInset)
+                        .padding(.horizontal, Metrics.labelInset)
                     PopUpKnob()
                 }
                 .contentShape(Rectangle())
@@ -737,12 +824,12 @@ private struct SettingsView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .opacity(model.locked && model.page == .pomodoro && !["Рабочая колонка", "Мелодия"].contains(title) || title == "Мелодия" && !model.sound ? 0.4 : 1)
+            .opacity(model.locked && model.page == .pomodoro && ![L10n.Settings.workColumn, L10n.Settings.melody].contains(title) || title == L10n.Settings.melody && !model.sound ? 0.4 : 1)
         }
     }
 
     private func minutes(_ title: String, _ value: Binding<UInt32>, _ usual: [UInt32]) -> some View {
-        menu(title, value, Set(usual).union([value.wrappedValue]).sorted()) { "\($0) мин" }
+        menu(title, value, Set(usual).union([value.wrappedValue]).sorted()) { L10n.Settings.minutesValue($0) }
     }
 
     private func toggle(_ title: String, _ value: Binding<Bool>, tint: Color? = nil) -> some View {
@@ -786,34 +873,34 @@ private struct SettingsView: View {
 
     private var general: some View {
         Group {
-            Titled("Задачи") {
+            Titled(L10n.Settings.sectionTasks) {
                 Card {
-                    toggle("Отмеченная задача уезжает в «Готово»", Binding(
+                    toggle(L10n.Settings.autoMoveDone, Binding(
                         get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
                     ))
                 }
             }
-            Titled("Спейсы") {
+            Titled(L10n.Settings.sectionSpaces) {
                 SwipeDemo(on: swipeSpaces)
                     .frame(height: 120)
                     .island()
                     .opacity(swipeSpaces ? 1 : 0.4)
                 Card {
-                    toggle("Листать спейсы свайпом за край", $swipeSpaces)
+                    toggle(L10n.Settings.swipeSpaces, $swipeSpaces)
                 }
             }
-            Titled("Фокус (ADHD)") {
+            Titled(L10n.Settings.sectionFocus) {
                 Card {
-                    toggle("Маленькое окно с одной задачей", Binding(get: { focusOn }, set: {
+                    toggle(L10n.Settings.focusWindow, Binding(get: { focusOn }, set: {
                                 focusOn = $0
                                 NotificationCenter.default.post(name: FocusMode.changed, object: nil)
                             }))
-                    toggle("Включать на помидоре", $focusAuto)
+                    toggle(L10n.Settings.focusOnPomodoro, $focusAuto)
                 }
             }
-            Titled("Агенты") {
+            Titled(L10n.Settings.sectionAgents) {
                 Card {
-                    toggle("Доступ для агентов (MCP)", Binding(get: { agents }, set: {
+                    toggle(L10n.Settings.agentsAccess, Binding(get: { agents }, set: {
                         let on = $0
                         agents = on
                         UserDefaults.standard.set(on, forKey: AgentSocket.key)
@@ -821,24 +908,30 @@ private struct SettingsView: View {
                         NotificationCenter.default.post(name: AgentSocket.changed, object: nil)
                     }))
                     if agents {
-                        Row("Адрес сервера") { copy(AgentHTTP.address, shown: AgentHTTP.address) }
-                        Row("Команда для Claude Code") {
+                        Row(L10n.Settings.serverAddress) { copy(AgentHTTP.address, shown: AgentHTTP.address) }
+                        Row(L10n.Settings.claudeCommand) {
                             copy("claude mcp add --transport http yatt \(AgentHTTP.address)")
                         }
                     }
                 }
             }
-            Titled("Приложение") {
+            Titled(L10n.Settings.sectionApp) {
                 Card {
-                    Row("Версия") {
+                    Row(L10n.Settings.version) {
                         VersionBadge()
                     }
-                    Row("Обновления") {
-                        Button("Проверить") { model.onCheckUpdates() }
+                    // The words sit in built menus and labels, so the choice
+                    // shows from the next launch (owner 2026-12-18).
+                    menu(L10n.Settings.language, Binding(get: { model.language }, set: {
+                        model.language = $0
+                        UserDefaults.standard.set($0.rawValue, forKey: AppLanguage.key)
+                    }), AppLanguage.allCases) { "\($0.flag) \($0.title)" }
+                    Row(L10n.Settings.updates) {
+                        Button(L10n.Settings.check) { model.onCheckUpdates() }
                             .buttonStyle(Plate())
                     }
-                    Row("Что нового") {
-                        Button("Показать…") { model.onReleaseHistory() }
+                    Row(L10n.Settings.whatsNew) {
+                        Button(L10n.Settings.show) { model.onReleaseHistory() }
                             .buttonStyle(Plate())
                     }
                 }
@@ -852,30 +945,30 @@ private struct SettingsView: View {
             BlockingSettings(blocker: blocker, locked: model.locked)
         }
         Group {
-            Titled("Длительность") {
+            Titled(L10n.Settings.sectionDurations) {
                 Card {
-                    minutes("Работа", bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
-                    minutes("Короткий перерыв", bound(\.shortBreak), [3, 5, 10, 15])
-                    minutes("Длинный перерыв", bound(\.longBreak), [10, 15, 20, 30])
-                    menu("Длинный перерыв после каждой", bound(\.every), Array(2...8)) { "\($0)-й" }
+                    minutes(L10n.Settings.work, bound(\.work), [15, 20, 25, 30, 40, 45, 50, 60, 90])
+                    minutes(L10n.Settings.shortBreak, bound(\.shortBreak), [3, 5, 10, 15])
+                    minutes(L10n.Settings.longBreak, bound(\.longBreak), [10, 15, 20, 30])
+                    menu(L10n.Settings.longBreakEvery, bound(\.every), Array(2...8)) { L10n.Settings.everyValue(Int($0)) }
                 }
             }
-            Titled("Фазы") {
+            Titled(L10n.Settings.sectionPhases) {
                 Card {
-                    toggle("Перерыв стартует сам", bound(\.autoBreak))
-                    toggle("Работа стартует сама", bound(\.autoWork))
+                    toggle(L10n.Settings.autoBreak, bound(\.autoBreak))
+                    toggle(L10n.Settings.autoWork, bound(\.autoWork))
                 }
             }
         }
         .disabled(model.locked)
         // Not the timer's own: may be changed while it runs.
-        Titled("Звук") {
+        Titled(L10n.Settings.sectionSound) {
             Card {
-                toggle("Звук в конце фазы", Binding(get: { model.sound }, set: {
+                toggle(L10n.Settings.soundEnd, Binding(get: { model.sound }, set: {
                     model.sound = $0
                     UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundKey)
                 }))
-                menu("Мелодия", Binding(get: { model.soundName }, set: {
+                menu(L10n.Settings.melody, Binding(get: { model.soundName }, set: {
                     model.soundName = $0
                     UserDefaults.standard.set($0, forKey: PomodoroNotifications.soundNameKey)
                     // Heard as it is picked.
@@ -884,26 +977,26 @@ private struct SettingsView: View {
                 .disabled(!model.sound)
             }
         }
-        Titled("Учёт времени") {
+        Titled(L10n.Settings.sectionTracking) {
             Card {
                 menu(
-                    "Рабочая колонка",
+                    L10n.Settings.workColumn,
                     Binding(get: { model.column }, set: { model.column = $0; model.onColumn($0) }),
                     model.columns.map(\.id)
                 ) { id in model.columns.first { $0.id == id }?.title ?? "—" }
             }
         }
         if model.locked {
-            Text("Идёт помидор: остановите его, чтобы настроить")
+            Text(L10n.Settings.pomodoroRunning)
             .font(.system(size: 11)).foregroundStyle(.secondary)
-            .padding(.horizontal, Radian.inset + Radian.labelInset).padding(.top, -8)
+            .padding(.horizontal, Metrics.inset + Metrics.labelInset).padding(.top, -8)
         }
     }
 
     @ViewBuilder private var look: some View {
-        Titled("Оформление") {
+        Titled(L10n.Settings.sectionAppearance) {
             Card {
-                menu("Тема", Binding(get: { model.theme }, set: {
+                menu(L10n.Settings.theme, Binding(get: { model.theme }, set: {
                     model.theme = $0
                     UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
                     $0.apply()
@@ -911,13 +1004,13 @@ private struct SettingsView: View {
                 if !model.spaceAccent {
                     // The choice only hides: the saved accent comes back
                     // with the toggle (owner 2026-12-16).
-                    Row("Акцент") { swatches }
+                    Row(L10n.Settings.accent) { swatches }
                 }
             }
         }
-        Titled("Стилизация") {
+        Titled(L10n.Settings.sectionStyling) {
             Card {
-                toggle("Акцент цветом спейса", Binding(get: { model.spaceAccent }, set: {
+                toggle(L10n.Settings.spaceAccent, Binding(get: { model.spaceAccent }, set: {
                     model.spaceAccent = $0
                     SpaceAccent.isOn = $0
                     model.onSpaceAccent()
@@ -927,7 +1020,7 @@ private struct SettingsView: View {
                     ? model.accentColor : model.spaceColor))
             }
         }
-        Titled("Вложенные") {
+        Titled(L10n.Settings.sectionNested) {
             Card {
                 TreePictures(accent: model.accent) {
                     // The boards on screen take it at once.
@@ -975,6 +1068,41 @@ private struct SettingsView: View {
     }
 }
 
+/// The hard line under the tab row: the pages end there, they do not melt
+/// under the tabs (owner 2026-12-18). The board's header rule, at its
+/// colour.
+// CUSTOM-VIEW: a separator line — AppKit has no rule control.
+private final class Rule: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.divider.setFill()
+        bounds.fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The tab row beside the pages, no longer inside them: the push carries
+/// only the page canvas (owner 2026-12-18). Watching the model itself, so
+/// the pill rides its spring whenever the page changes, from wherever.
+private struct TabRow: View {
+    @ObservedObject var model: SettingsModel
+    /// The pick goes through the window: the old page's picture is taken
+    /// while it is still the one on screen (owner 2026-12-18).
+    var onPick: (SettingsModel.Page) -> Void
+
+    var body: some View {
+        PageTabs(page: Binding(
+            get: { model.page },
+            set: { onPick($0) }
+        ))
+        .frame(maxWidth: .infinity)
+        .frame(height: Metrics.tab.height + 2 * TabScroller.spill)
+        // The window lays the row itself, from the traffic lights (owner
+        // 2026-12-18): the titlebar's safe air does not push it down.
+        .ignoresSafeArea()
+    }
+}
+
 /// The settings window: the values come from `Core.settings()`; every change
 /// goes through `SetTimerSettings` / `SetWorkingColumn`.
 @MainActor
@@ -990,6 +1118,15 @@ final class SettingsWindow {
     private let host: NSHostingController<AnyView>
     private var releaseHistory: ReleaseHistoryController?
     private var openings = 0
+    /// The chrome's views, laid by `layoutChrome` on every first opening.
+    private var chromeTabs: NSView?
+    private var chromeRule: NSView?
+    /// The four equal airs' edges for the page: the rule's line and the
+    /// page's top (owner 2026-12-18).
+    private var lineTop: CGFloat = 0
+    private var pageTop: CGFloat = 0
+    /// The step under the lights (owner 2026-12-18).
+    private static let step: CGFloat = 12
 
     private var current = TimerSettings(
         workSecs: 25 * 60,
@@ -1013,23 +1150,40 @@ final class SettingsWindow {
         // The glass is the window's own view, the pages lie over it: put
         // behind them from SwiftUI it stayed a flat grey. Beside them, not
         // round them: inside it the controls turn vibrant, and under the
-        // page's soft-edge mask the off switch loses its track.
+        // page's soft-edge mask the off switch loses its track. The tab row
+        // stands its own host above the pages: the push carries only the
+        // page canvas (owner 2026-12-18), as the board's tabs stand while
+        // the columns travel.
         let ground = NSView()
         let glass = NSVisualEffectView()
-        glass.material = .popover
+        glass.material = .menu
         glass.blendingMode = .behindWindow
         glass.state = .active
+        let tabs = NSHostingView(rootView: TabRow(model: model, onPick: { [weak self] page in
+            self?.pick(page)
+        }))
+        // A hard line under the tab row: the pages end there, they do not
+        // melt under the tabs (owner 2026-12-18). The board's header rule,
+        // at its colour.
+        // CUSTOM-VIEW: a separator line — AppKit has no rule control.
+        let rule = Rule()
+        rule.autoresizingMask = [.width, .minYMargin]
+        tabs.autoresizingMask = [.width, .minYMargin]
         for view in [glass, host.view] {
             view.frame = ground.bounds
             view.autoresizingMask = [.width, .height]
             ground.addSubview(view)
         }
+        ground.addSubview(rule)
+        ground.addSubview(tabs)
         let frame = NSViewController()
         frame.view = ground
         frame.addChild(host)
         window.contentViewController = frame
         window.setContentSize(NSSize(width: 420, height: 580))
-        window.title = "Настройки"
+        chromeTabs = tabs
+        chromeRule = rule
+        window.title = L10n.Settings.windowTitle
         // Where it stood, it stands again (owner 2026-12-15).
         window.setFrameAutosaveName("Settings")
         window.titleVisibility = .hidden
@@ -1055,6 +1209,61 @@ final class SettingsWindow {
         model.onReleaseHistory = { [weak self] in self?.showReleaseHistory() }
     }
 
+    /// The page leaving, as the board's space leaves: a picture that rides
+    /// the push's own spring out (owner 2026-12-18).
+    private var departing: NSImage?
+
+    /// The page's picture, soft edges and all, while it is still the one on
+    /// screen. Reduce Motion lets the pages swap without a push, as the
+    /// board's slide does.
+    private func snapshotPage() -> NSImage? {
+        let view = host.view
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let image = NSImage(size: view.bounds.size)
+        image.addRepresentation(rep)
+        return image
+    }
+
+    /// The whole canvas travels over, the old page leaving as the new comes:
+    /// the board's own spring, one width, whatever lies between.
+    private func slide(_ leaving: NSImage, forward: Bool) {
+        let view = host.view
+        let width = view.bounds.width
+        let way = forward ? width : -width
+        let old = NSImageView(frame: NSRect(x: -way, y: 0, width: width, height: view.bounds.height))
+        old.image = leaving
+        old.imageScaling = .scaleNone
+        view.addSubview(old)
+        view.wantsLayer = true
+        let law = Motion.normal.eased
+        let travel = CASpringAnimation(keyPath: "transform.translation.x")
+        travel.fromValue = way
+        travel.toValue = 0
+        travel.mass = law.mass
+        travel.stiffness = law.stiffness
+        travel.damping = law.damping
+        travel.duration = travel.settlingDuration
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { old.removeFromSuperview() }
+        view.layer?.add(travel, forKey: "page")
+        CATransaction.commit()
+    }
+
+    /// The push: the picture goes first — while the old page is still the
+    /// one committed on screen — then the page changes, and the spring
+    /// carries one over the other (owner 2026-12-18).
+    private func pick(_ page: SettingsModel.Page) {
+        guard page != model.page else { return }
+        let forward = (SettingsModel.Page.allCases.firstIndex(of: page) ?? 0)
+            > (SettingsModel.Page.allCases.firstIndex(of: model.page) ?? 0)
+        let leaving = snapshotPage()
+        model.page = page
+        guard let leaving else { return }
+        slide(leaving, forward: forward)
+    }
+
     /// The release history over the settings window: a layer, not a panel —
     /// the pages blur under it (owner 2026-12-15).
     func showReleaseHistory() {
@@ -1069,6 +1278,35 @@ final class SettingsWindow {
     func syncAccents(store: BoardStore) {
         model.accentColor = store.accentColor
         model.spaceColor = store.currentSpaceColor
+    }
+
+    /// The chrome's geometry from the traffic lights (owner 2026-12-18):
+    /// four equal airs — to the lights, to the tabs, to the rule, to the
+    /// page. The lights sit where the system put them; they are laid out by
+    /// the time the window first opens.
+    private func layoutChrome() {
+        window.contentView?.layoutSubtreeIfNeeded()
+        guard let ground = window.contentView,
+              let button = window.standardWindowButton(.closeButton),
+              let superview = button.superview else { return }
+        let lights = superview.convert(button.frame, to: ground)
+        guard lights.maxY > 0 else { return }
+        let height = ground.bounds.height
+        // The lights sit where the system put them (19 pt here); below them
+        // everything follows a 12 pt step — to the tabs, to the rule, to
+        // the page (owner 2026-12-18).
+        let pillTop = height - lights.minY + Self.step
+        lineTop = pillTop + Metrics.tab.height + Self.step
+        pageTop = lineTop + Self.step
+        let row = Metrics.tab.height + 2 * TabScroller.spill
+        chromeTabs?.frame = NSRect(
+            x: 0, y: height - (pillTop - TabScroller.spill) - row,
+            width: ground.bounds.width, height: row
+        )
+        chromeRule?.frame = NSRect(
+            x: 0, y: height - lineTop - Layout.divider,
+            width: ground.bounds.width, height: Layout.divider
+        )
     }
 
     /// Refreshes the controls from `Core.settings()` and shows the window.
@@ -1093,7 +1331,9 @@ final class SettingsWindow {
         // each opening makes them anew.
         if !window.isVisible {
             openings += 1
-            host.rootView = AnyView(SettingsView(model: model).frame(width: 420, height: 580).id(openings))
+            layoutChrome()
+            host.rootView = AnyView(SettingsView(model: model, header: pageTop, cut: lineTop)
+                .frame(width: 420, height: 580).id(openings))
             host.view.layoutSubtreeIfNeeded()
         }
 

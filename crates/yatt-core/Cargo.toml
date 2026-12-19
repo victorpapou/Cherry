@@ -13,3 +13,5 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 jiff = { version = "0.2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+fluent = "0.17"
+unic-langid = "0.9"

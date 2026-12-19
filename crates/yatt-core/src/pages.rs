@@ -12,8 +12,13 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use gpui_kit_block_editor::Document;
+
+/// How long a deleted task's page stays in the trash: a week of backup,
+/// then it is erased for good (owner 2026-12-18).
+pub(crate) const TRASH_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 pub(crate) struct PageStore {
     dir: PathBuf,
@@ -45,9 +50,14 @@ impl PageStore {
                 .map_err(|error| io::Error::other(error.to_string()))?;
             pages.insert(task_id.to_owned(), document);
         }
-        Ok(Self { dir, pages, dirty: HashSet::new(), trashed: HashSet::new() })
+        // The junk of past sessions must not outlive its week.
+        purge_stale_trash(&dir, TRASH_TTL)?;        Ok(Self { dir, pages, dirty: HashSet::new(), trashed: HashSet::new() })
     }
 
+    /// Erase trash files older than the TTL (called again at shutdown).
+    pub(crate) fn purge_stale_trash(&self, ttl: Duration) -> io::Result<()> {
+        purge_stale_trash(&self.dir, ttl)
+    }
     /// The page of a live task, if it has one.
     pub(crate) fn get(&self, task_id: &str) -> Option<&Document> {
         if self.trashed.contains(task_id) {
@@ -127,6 +137,33 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+/// Erase trash files older than the TTL: a week of backup, then gone. Runs
+/// at open (junk of past sessions) and at shutdown (owner 2026-12-18).
+/// `tasks_dir` is the page store's own folder (`…/tasks`).
+fn purge_stale_trash(tasks_dir: &Path, ttl: Duration) -> io::Result<()> {
+    let trash = tasks_dir.join(".trash");
+    let Ok(entries) = fs::read_dir(&trash) else {
+        return Ok(());
+    };
+    // Everything written before the cutoff goes; a ttl larger than the clock
+    // (nonsense) makes every file stale.
+    let cutoff = SystemTime::now().checked_sub(ttl);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        let stale = match cutoff {
+            Some(cutoff) => modified < cutoff,
+            None => true,
+        };
+        if stale {
+            remove_if_present(&path)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

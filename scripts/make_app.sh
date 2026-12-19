@@ -17,7 +17,7 @@
 # `YATT_BUILD` defaults to the semver as a monotonic integer: 0.2.2 -> 20202.
 # Sparkle compares CFBundleVersion as a version, so every release must raise it.
 #
-# Result: dist/Yatt.app (arm64, release, ad-hoc signed). The bundle is
+# Result: dist/Yatt.app (arm64, release). The bundle is
 # required for UNUserNotificationCenter (menu-bar notifications, phase 4c),
 # for a stable bundle id, and for Sparkle auto-updates.
 set -e
@@ -73,8 +73,16 @@ if [ ! -d "$SPARKLE_FRAMEWORK" ]; then
 fi
 
 echo "==> swift build -c release (${VERSION}, build ${BUILD})"
+# Патчи (Славик и будущие) компилируются только в dev-сборку: production
+# билд собирается без флага — патченного кода в релизном бинаре нет вовсе
+# (owner 2026-12-19).
+PATCH_FLAGS=""
+if [ "$MODE" != "production" ]; then
+  PATCH_FLAGS="-Xswiftc -DPATCHES_ENABLED"
+fi
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   swift build --package-path swift -c release \
+  $PATCH_FLAGS \
   -Xlinker -dead_strip
 
 BIN="swift/.build/release/${APP_NAME}"
@@ -136,10 +144,18 @@ echo "==> stripping local symbols"
 cp "$BIN" "$APP/Contents/MacOS/${APP_NAME}"
 strip -x "$APP/Contents/MacOS/${APP_NAME}"
 
-# Ad-hoc signing (there is no Developer ID certificate). Sparkle 2 accepts an
-# ad-hoc-signed update as long as the archive's EdDSA signature matches the
-# old app's SUPublicEDKey; see Sparkle's SUUpdateValidator.
-IDENTITY="${YATT_SIGN_IDENTITY:--}"
+# A stable identity: TCC ties granted permissions to the designated
+# requirement, and an ad-hoc one is the build's cdhash, so every update lost
+# them. The free «Apple Development» certificate keeps it constant (not
+# notarized; Sparkle still authenticates updates by EdDSA). Production
+# refuses to fall back to ad-hoc.
+IDENTITY="${YATT_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null |
+  sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
+IDENTITY="${IDENTITY:--}"
+if [ "$IDENTITY" = "-" ] && [ "$MODE" = "production" ]; then
+  echo "error: no Apple Development certificate; a release must not be ad-hoc signed" >&2
+  exit 1
+fi
 echo "==> signing ($IDENTITY)"
 # Inside-out: the XPC services and helpers first, then the framework and app.
 # `--deep` on the app repeats this for safety, but signing nested code first

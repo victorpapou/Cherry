@@ -40,10 +40,10 @@ public extension ColumnId {
     /// The open board's columns, in display order. Set from the core by the
     /// store (on the main thread) before any view is built.
     nonisolated(unsafe) static var presentations: [ColumnPresentation] = [
-        ColumnPresentation(id: .backlog, title: "Бэклог", symbol: SymbolName.tray, showsPlaceholder: true),
-        ColumnPresentation(id: .inProgress, title: "В работе", symbol: SymbolName.hammer, showsPlaceholder: false),
-        ColumnPresentation(id: .review, title: "На ревью", symbol: SymbolName.eyes, showsPlaceholder: false),
-        ColumnPresentation(id: .done, title: "Готово", symbol: SymbolName.checkmarkCircle, showsPlaceholder: false),
+        ColumnPresentation(id: .backlog, title: L10n.Column.backlog, symbol: SymbolName.tray, showsPlaceholder: true),
+        ColumnPresentation(id: .inProgress, title: L10n.Column.inProgress, symbol: SymbolName.hammer, showsPlaceholder: false),
+        ColumnPresentation(id: .review, title: L10n.Column.review, symbol: SymbolName.eyes, showsPlaceholder: false),
+        ColumnPresentation(id: .done, title: L10n.Column.done, symbol: SymbolName.checkmarkCircle, showsPlaceholder: false),
     ]
 
     /// Shows `columns` on the board.

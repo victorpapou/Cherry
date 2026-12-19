@@ -13,7 +13,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit_block_editor::{
     FileMediaStore, MediaAttachment, MediaKind, MediaStore,
@@ -25,6 +25,7 @@ use serde_json::Value;
 
 mod blocking;
 mod blocks;
+pub mod l10n;
 mod pages;
 mod space_ops;
 mod spaces;
@@ -124,6 +125,8 @@ pub struct TaskRow {
     pub images: Vec<String>,
     /// The page has words in it (pictures show on the card by themselves).
     pub has_note: bool,
+    /// The due date, `YYYY-MM-DD`.
+    pub due: Option<String>,
 }
 
 /// One piece of a page body: a paragraph (`block` empty) or the picture block
@@ -146,6 +149,13 @@ pub enum Command {
     /// order. A picture left out is removed from the page.
     SetPageContent {
         id: String,
+        items: Vec<PageItem>,
+    },
+    /// The first line of the page joins the title: the new title of task `id`
+    /// and what is left of its page, as one undo step.
+    MergeUp {
+        id: String,
+        title: String,
         items: Vec<PageItem>,
     },
     /// Set the done flag; does nothing when it already has this value.
@@ -187,10 +197,38 @@ pub enum Command {
         id: String,
         attachment: MediaAttachment,
     },
+    /// Adds markdown to the end of the task's page in one undo step:
+    /// `![name](/absolute/path)` becomes a picture, the rest paragraphs.
+    AppendNote {
+        id: String,
+        markdown: String,
+    },
     /// Removes the image with this asset id from the task.
     RemoveImage {
         id: String,
         asset_id: String,
+    },
+    /// A table at the end of the page; `markdown` is a pipe table.
+    AddTable {
+        id: String,
+        markdown: String,
+    },
+    /// New cells for the table block `block`.
+    SetTable {
+        id: String,
+        block: String,
+        markdown: String,
+    },
+    /// The width of a picture or video block on the page; 0 forgets it.
+    SetMediaWidth {
+        id: String,
+        block: String,
+        width: u32,
+    },
+    /// Set or clear the due date of the task (`YYYY-MM-DD`).
+    SetDue {
+        id: String,
+        due: Option<String>,
     },
     Toggle {
         id: String,
@@ -321,13 +359,16 @@ struct MoveRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageBlock {
     pub id: String,
-    /// `image` today; the block schema adds more.
+    /// `image`, `video`; the block schema adds more.
     pub kind: String,
     pub asset_id: String,
     pub name: String,
     pub path: String,
     /// The text of a textual block; empty for a picture.
     pub text: String,
+    /// The width the person gave a picture or a video, in points; 0 when
+    /// it was never resized.
+    pub width: u32,
 }
 
 /// One subtree participating in a cross-column move. `insert` is what lands
@@ -445,6 +486,7 @@ fn is_batch_command(command: &Command) -> bool {
         command,
         Command::Create { .. }
             | Command::Rename { .. }
+            | Command::SetDue { .. }
             | Command::Toggle { .. }
             | Command::Delete { .. }
             | Command::Indent { .. }
@@ -688,12 +730,20 @@ impl Board {
             name: String::new(),
             path: String::new(),
             text: String::new(),
+            width: 0,
         };
         let named = section.content.blocks.iter().find_map(|node| {
             node.attrs.get(blocks::KIND_ATTR).and_then(Value::as_str)
         });
         if let Ok(Some(attachment)) = MediaAttachment::from_content(&section.content) {
-            block.kind = "image".into();
+            block.kind = if attachment.kind == MediaKind::Video { "video" } else { "image" }.into();
+            block.width = section
+                .content
+                .blocks
+                .first()
+                .and_then(|node| node.attrs.get(WIDTH_ATTR))
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as u32;
             block.path = self.media.local_path(&attachment).ok()?.to_string_lossy().into_owned();
             block.asset_id = attachment.asset_id;
             block.name = attachment.file_name;
@@ -860,10 +910,7 @@ impl Board {
         }
         let command = match command {
             Command::AddImage { id, path } => {
-                let attachment = self
-                    .media
-                    .import_file(Path::new(&path), Some(MediaKind::Image))
-                    .map_err(invalid)?;
+                let attachment = self.import_picture(&path)?;
                 Command::InsertMedia { id, attachment }
             }
             Command::SetDone { id, done } => {
@@ -1035,8 +1082,50 @@ impl Board {
             Command::InsertMedia { id, attachment } => {
                 self.edit_page(command_id, id, |page| insert_media(page, attachment))?;
             }
+            Command::AppendNote { id, markdown } => {
+                // Every file is imported before the page changes: a bad one
+                // leaves the note as it was.
+                let parts = note_parts(markdown)
+                    .into_iter()
+                    .map(|part| match part {
+                        NotePart::Text(text) => Ok((Some(text), None)),
+                        NotePart::Image(path) => {
+                            self.import_picture(&path).map(|attachment| (None, Some(attachment)))
+                        }
+                    })
+                    .collect::<Result<Vec<_>, CoreError>>()?;
+                self.edit_page(command_id, id, |page| {
+                    for (text, attachment) in &parts {
+                        if let Some(attachment) = attachment {
+                            insert_media(page, attachment)?;
+                        } else if let Some(text) = text {
+                            if blocks::is_table(text) {
+                                insert_table(page, text)?;
+                                continue;
+                            }
+                            insert_paragraph(page, text)?;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+            Command::AddTable { id, markdown } => {
+                if !blocks::is_table(markdown) {
+                    return Err(CoreError::InvalidCommand);
+                }
+                self.edit_page(command_id, id, |page| insert_table(page, markdown))?;
+            }
+            Command::SetTable { id, block, markdown } => {
+                if !blocks::is_table(markdown) {
+                    return Err(CoreError::InvalidCommand);
+                }
+                self.edit_page(command_id, id, |page| set_table(page, block, markdown))?;
+            }
             Command::RemoveImage { id, asset_id } => {
                 self.edit_page(command_id, id, |page| remove_media(page, asset_id))?;
+            }
+            Command::SetMediaWidth { id, block, width } => {
+                self.edit_page(command_id, id, |page| set_media_width(page, block, *width))?;
             }
             Command::SetPageContent { id, items } => {
                 self.edit_page(command_id, id, |page| set_page_content(page, items))?;
@@ -1046,10 +1135,32 @@ impl Board {
                     page.move_section(block, before.as_deref()).map_err(invalid)
                 })?;
             }
+            Command::MergeUp { id, title, items } => {
+                let (column, section) = Self::locate(&self.docs, id)?;
+                let task_id = task_id_of(&section.content).ok_or(CoreError::NotFound)?;
+                let page = self.pages.edit(&task_id);
+                page.stop_capturing();
+                page.begin_history_group();
+                let result = set_page_content(page, items);
+                page.end_history_group();
+                result?;
+                let doc = self.docs.get_mut(column);
+                doc.stop_capturing();
+                doc.begin_history_group();
+                let renamed = rename(doc, id, title);
+                doc.end_history_group();
+                renamed?;
+                let op = Op::Doc {
+                    docs: vec![DocKey::Page(task_id), DocKey::Column(column)],
+                    trashed: Vec::new(),
+                };
+                self.after_mutation(command_id, &[column], op)?;
+            }
             // Turned into `Toggle` before this match.
             Command::SetDone { .. } => return Err(CoreError::InvalidCommand),
             Command::Create { .. }
             | Command::Rename { .. }
+            | Command::SetDue { .. }
             | Command::Toggle { .. }
             | Command::Delete { .. }
             | Command::Indent { .. }
@@ -1076,6 +1187,22 @@ impl Board {
             }
         }
         Ok(command_id)
+    }
+
+    /// Copies a picture or a video into `attachments/`; anything else is
+    /// refused.
+    fn import_picture(&self, path: &str) -> Result<MediaAttachment, CoreError> {
+        let attachment = self.media.import_file(Path::new(path), None).map_err(invalid)?;
+        // Only the video formats macOS can play.
+        if attachment.kind == MediaKind::Image
+            || matches!(attachment.mime_type.as_str(), "video/mp4" | "video/quicktime")
+        {
+            return Ok(attachment);
+        }
+        if let Ok(copy) = self.media.local_path(&attachment) {
+            let _ = fs::remove_file(copy);
+        }
+        Err(CoreError::InvalidCommand)
     }
 
     /// A copy takes the note and pictures of its original with it. Undo
@@ -1254,6 +1381,7 @@ impl Board {
             match command {
                 Command::Create { column, .. } => columns.push(*column),
                 Command::Rename { id, .. }
+                | Command::SetDue { id, .. }
                 | Command::Toggle { id }
                 | Command::Indent { id }
                 | Command::Outdent { id } => {
@@ -1279,9 +1407,14 @@ impl Board {
                 // Images live in task pages, never inside a batch.
                 Command::AddImage { .. }
                 | Command::InsertMedia { .. }
+                | Command::AppendNote { .. }
                 | Command::RemoveImage { .. }
+                | Command::SetMediaWidth { .. }
+                | Command::AddTable { .. }
+                | Command::SetTable { .. }
                 | Command::MoveBlock { .. }
                 | Command::SetPageContent { .. }
+                | Command::MergeUp { .. }
                 | Command::SetDone { .. } => return Err(CoreError::InvalidCommand),
                 Command::Delete { ids } => {
                     for id in ids {
@@ -1406,6 +1539,19 @@ impl Board {
                     rename(doc, id, title)?;
                 }
                 Ok(touched)
+            }
+            Command::SetDue { id, due } => {
+                let (column, section) = Self::locate(docs, id)?;
+                if due_of(&section.content) != *due {
+                    let doc = docs.get_mut(column);
+                    doc.stop_capturing();
+                    if !open.contains(&column) {
+                        open.push(column);
+                        doc.begin_history_group();
+                    }
+                    set_due(doc, id, due.as_deref())?;
+                }
+                Ok(vec![column])
             }
             Command::Toggle { id } => {
                 let (column, section) = Self::locate(docs, id)?;
@@ -1562,6 +1708,86 @@ impl Board {
         fs::rename(&tmp, &path).map_err(storage)
     }
 
+    /// The app is quitting: the undo history dies with the process anyway,
+    /// so nothing deleted must outlive it on disk. Columns are rebuilt fresh
+    /// (deleted tasks leave no tombstones in the files), the trash older
+    /// than its week is erased, and everything is written (owner 2026-12-18).
+    pub fn shutdown(&mut self) -> Result<(), CoreError> {
+        self.compact_columns()?;
+        self.remove_orphan_columns()?;
+        self.pages
+            .purge_stale_trash(pages::TRASH_TTL)
+            .map_err(storage)?;
+        self.flush()
+    }
+
+    /// Column files of columns that no longer exist: invisible on the grid,
+    /// they would sit on the disk forever (owner 2026-12-18).
+    fn remove_orphan_columns(&self) -> Result<(), CoreError> {
+        let spaces_dir = self.root.join("spaces");
+        let Ok(spaces) = fs::read_dir(&spaces_dir) else {
+            return Ok(());
+        };
+        for space in spaces.flatten() {
+            let columns_dir = space.path().join("columns");
+            let Ok(files) = fs::read_dir(&columns_dir) else {
+                continue;
+            };
+            let space_id = space.file_name().to_string_lossy().to_string();
+            let live: HashSet<&str> = self
+                .docs
+                .columns
+                .iter()
+                .filter(|column| column.space == space_id)
+                .map(|column| column.id.file_name())
+                .collect();
+            for file in files.flatten() {
+                let path = file.path();
+                let is_board_file = matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("ydoc") | Some("md")
+                );
+                let stem = path.file_stem().and_then(|s| s.to_str());
+                if is_board_file && !stem.map(|s| live.contains(s)).unwrap_or(false) {
+                    fs::remove_file(&path).map_err(storage)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A fresh document per column holding only the live sections: the
+    /// deleted ones leave no trace in the encoded state. `TaskId`s ride in
+    /// the content attrs and survive; `SectionId`s are session-scoped.
+    fn compact_columns(&mut self) -> Result<(), CoreError> {
+        for column in self.docs.ids() {
+            let document = self.docs.get_mut(column);
+            // The root list is rebuilt by `ensure_root_list`; its children —
+            // the tasks — move over in document order.
+            let old_root = root_list_id(document);
+            let top: Vec<Section> = document
+                .sections()
+                .iter()
+                .filter(|section| {
+                    section.parent.as_ref().map(|p| p.to_string()) == old_root
+                })
+                .cloned()
+                .collect();
+            let mut fresh = Document::new();
+            let list = ensure_root_list(&mut fresh)?;
+            for section in &top {
+                let spec = spec_of(document, section)?;
+                fresh
+                    .insert_block(Some(&list), None, &spec)
+                    .map_err(invalid)?;
+            }
+            *document = fresh;
+            let index = self.docs.index(column);
+            self.dirty[index] = true;
+        }
+        Ok(())
+    }
+
     /// Persist every dirty column. Atomic per file: temp + rename.
     pub fn flush(&mut self) -> Result<(), CoreError> {
         let changed = self.dirty.contains(&true) || self.pages.is_dirty();
@@ -1645,7 +1871,21 @@ impl Board {
     /// up to the current clock.
     pub fn task_time(&self, task_id: &str) -> TaskTime {
         let now = self.now();
-        self.timelog.task_time(task_id, now)
+        let mut time = self.timelog.task_time(task_id, now);
+        // Every space has a log of its own; only the loaded one is in memory.
+        for space in &self.spaces.spaces {
+            let dir = self.timer_dir(&space.id);
+            if space.id == self.timer_space || !dir.join("timelog.jsonl").is_file() {
+                continue;
+            }
+            if let Ok(log) = TimeLog::open(&dir) {
+                let other = log.task_time(task_id, now);
+                time.total_ms += other.total_ms;
+                time.today_ms += other.today_ms;
+                time.pomodoros += other.pomodoros;
+            }
+        }
+        time
     }
 
     /// Makes the timer's active task set equal the top-level tasks of the
@@ -2477,6 +2717,27 @@ fn task_id_of(content: &RichDocument) -> Option<String> {
     walk(&content.blocks)
 }
 
+const DUE_ATTR: &str = "yatt.due";
+
+fn due_of(content: &RichDocument) -> Option<String> {
+    content.blocks.first()?.attrs.get(DUE_ATTR).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn set_due(document: &mut Document, id: &str, due: Option<&str>) -> Result<(), CoreError> {
+    let mut content = find_section(document, id).ok_or(CoreError::NotFound)?.content;
+    let node = content.blocks.first_mut().ok_or(CoreError::NotFound)?;
+    match due {
+        Some(date) => {
+            date.parse::<jiff::civil::Date>().map_err(|_| CoreError::InvalidCommand)?;
+            node.attrs.insert(DUE_ATTR.to_owned(), Value::String(date.to_owned()));
+        }
+        None => {
+            node.attrs.remove(DUE_ATTR);
+        }
+    }
+    document.set_content(id, &content).map_err(invalid)
+}
+
 /// Give every task section a `TaskId` if it lacks one. Runs after each
 /// mutation; `set_content` preserves node ids and attrs.
 fn ensure_task_ids(document: &mut Document) {
@@ -2553,6 +2814,104 @@ fn insert_media(page: &mut Document, attachment: &MediaAttachment) -> Result<(),
     .map_err(invalid)
 }
 
+fn insert_table(page: &mut Document, markdown: &str) -> Result<(), CoreError> {
+    page.insert_block(None, None, &blocks::table_spec(markdown)).map(|_| ()).map_err(invalid)
+}
+
+fn is_table_block(section: &Section) -> bool {
+    section
+        .content
+        .blocks
+        .iter()
+        .any(|node| node.attrs.get(blocks::KIND_ATTR).and_then(Value::as_str) == Some("table"))
+}
+
+fn set_table(page: &mut Document, block: &str, markdown: &str) -> Result<(), CoreError> {
+    let section = page
+        .children(None)
+        .into_iter()
+        .find(|section| section.id == block && is_table_block(section))
+        .ok_or(CoreError::NotFound)?;
+    let content = blocks::table_spec(markdown).content;
+    page.set_content(&section.id, &content).map_err(invalid)
+}
+
+/// Node attribute: the width a picture was resized to.
+const WIDTH_ATTR: &str = "yatt.width";
+
+fn set_media_width(page: &mut Document, block: &str, width: u32) -> Result<(), CoreError> {
+    let (section, _) = page_media(page)
+        .into_iter()
+        .find(|(section, _)| section.id == block)
+        .ok_or(CoreError::NotFound)?;
+    let mut content = section.content;
+    let node = content.blocks.first_mut().ok_or(CoreError::NotFound)?;
+    if width == 0 {
+        node.attrs.remove(WIDTH_ATTR);
+    } else {
+        node.attrs.insert(WIDTH_ATTR.to_owned(), Value::from(width));
+    }
+    page.set_content(&section.id, &content).map_err(invalid)
+}
+
+fn insert_paragraph(page: &mut Document, text: &str) -> Result<(), CoreError> {
+    let content = RichDocument {
+        blocks: text.split('\n').map(RichNode::paragraph).collect(),
+        ..RichDocument::default()
+    };
+    let spec = BlockSpec { kind: SectionKind::Text, content, children: vec![] };
+    page.insert_block(None, None, &spec).map(|_| ()).map_err(invalid)
+}
+
+enum NotePart {
+    Text(String),
+    Image(String),
+}
+
+/// Markdown split at its pictures. Only an absolute path is a picture; any
+/// other `![…](…)` stays text.
+fn note_parts(markdown: &str) -> Vec<NotePart> {
+    fn push(parts: &mut Vec<NotePart>, text: &str) {
+        let text = text.trim_matches('\n');
+        // A table is a part of its own, cut from the prose around it.
+        let mut run = Vec::new();
+        let mut piped = false;
+        for line in text.split('\n').map(Some).chain([None]) {
+            let is_piped = line.is_some_and(|line| line.starts_with('|'));
+            if line.is_none() || is_piped != piped {
+                let joined = run.join("\n");
+                let joined = joined.trim_matches('\n');
+                if !joined.trim().is_empty() {
+                    parts.push(NotePart::Text(joined.to_owned()));
+                }
+                run.clear();
+                piped = is_piped;
+            }
+            run.extend(line);
+        }
+    }
+    let mut parts = Vec::new();
+    let (mut done, mut from) = (0, 0);
+    while let Some(start) = markdown[from..].find("![").map(|at| from + at) {
+        from = start + 2;
+        let Some(open) = markdown[from..].find("](").map(|at| from + at + 2) else {
+            break;
+        };
+        let Some(close) = markdown[open..].find(')').map(|at| open + at) else {
+            break;
+        };
+        let path = &markdown[open..close];
+        if markdown[from..open].contains('\n') || !path.starts_with('/') {
+            continue;
+        }
+        push(&mut parts, &markdown[done..start]);
+        parts.push(NotePart::Image(path.to_owned()));
+        (done, from) = (close + 1, close + 1);
+    }
+    push(&mut parts, &markdown[done..]);
+    parts
+}
+
 fn is_paragraph(section: &Section) -> bool {
     section.kind == SectionKind::Text
         && !matches!(MediaAttachment::from_content(&section.content), Ok(Some(_)))
@@ -2572,11 +2931,16 @@ fn page_has_words(page: &Document) -> bool {
 /// pictures keep their blocks and only move.
 fn set_page_content(page: &mut Document, items: &[PageItem]) -> Result<(), CoreError> {
     let mut paragraphs = page.children(None).into_iter().filter(is_paragraph).collect::<Vec<_>>().into_iter();
-    let pictures = page_media(page);
+    // Blocks the text only holds a place for: pictures, videos, tables.
+    let fixed = page_media(page)
+        .into_iter()
+        .map(|(section, _)| section.id)
+        .chain(page.children(None).into_iter().filter(is_table_block).map(|section| section.id))
+        .collect::<Vec<_>>();
     let mut order = Vec::new();
     for item in items {
         if !item.block.is_empty() {
-            if !pictures.iter().any(|(section, _)| section.id == item.block) {
+            if !fixed.contains(&item.block) {
                 return Err(CoreError::NotFound);
             }
             order.push(item.block.clone());
@@ -2601,7 +2965,7 @@ fn set_page_content(page: &mut Document, items: &[PageItem]) -> Result<(), CoreE
     }
     let stale = paragraphs
         .map(|section| section.id)
-        .chain(pictures.iter().map(|(section, _)| section.id.clone()))
+        .chain(fixed.iter().cloned())
         .filter(|id| !order.contains(id))
         .collect::<Vec<_>>();
     for id in stale {
@@ -2717,6 +3081,7 @@ fn task_rows(document: &Document, media: &FileMediaStore, pages: &PageStore) -> 
             id: section.id.clone(),
             task_id: task_id_of(&section.content).unwrap_or_default(),
             title: section.content.plain_text(),
+            due: due_of(&section.content),
             done,
             depth,
             parent,
@@ -2840,6 +3205,84 @@ mod tests {
         0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
         0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     ];
+
+    #[test]
+    fn table_block_is_added_edited_and_keeps_its_place() {
+        let dir = std::env::temp_dir().join(format!("yatt-table-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        board
+            .dispatch(Command::Create { column: ColumnId::Backlog, after: None, parent: None, title: "t".into() })
+            .unwrap();
+        let id = board.snapshot(ColumnId::Backlog)[0].id.clone();
+        board
+            .dispatch(Command::AppendNote {
+                id: id.clone(),
+                markdown: "before\n| a | b |\n| --- | --- |\n| 1 | 2 |\nafter".into(),
+            })
+            .unwrap();
+        let page = board.page(&id);
+        assert_eq!(page.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(), ["paragraph", "table", "paragraph"]);
+        let table = page[1].id.clone();
+        let markdown = "| x |\n| --- |".to_owned();
+        board
+            .dispatch(Command::SetTable { id: id.clone(), block: table.clone(), markdown: markdown.clone() })
+            .unwrap();
+        let items = vec![
+            PageItem { block: String::new(), text: "before".into() },
+            PageItem { block: table.clone(), text: String::new() },
+        ];
+        board.dispatch(Command::SetPageContent { id: id.clone(), items }).unwrap();
+        let page = board.page(&id);
+        assert_eq!((page.len(), page[1].text.as_str()), (2, markdown.as_str()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn video_and_width_live_in_the_block_and_survive_restart() {
+        let dir = std::env::temp_dir().join(format!("yatt-video-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("clip.mp4");
+        fs::write(&video, b"\0\0\0\x18ftypisom\0\0\0\0isomiso2").unwrap();
+        let text = dir.join("a.txt");
+        fs::write(&text, b"plain").unwrap();
+        let mut board = Board::open(&dir.join("data")).unwrap();
+        board
+            .dispatch(Command::Create { column: ColumnId::Backlog, after: None, parent: None, title: "t".into() })
+            .unwrap();
+        let id = board.snapshot(ColumnId::Backlog)[0].id.clone();
+        board.dispatch(Command::AddImage { id: id.clone(), path: video.to_string_lossy().into() }).unwrap();
+        assert!(board
+            .dispatch(Command::AddImage { id: id.clone(), path: text.to_string_lossy().into() })
+            .is_err());
+        let page = board.page(&id);
+        assert_eq!((page.len(), page[0].kind.as_str(), page[0].width), (1, "video", 0));
+        let block = page[0].id.clone();
+        board
+            .dispatch(Command::SetMediaWidth { id: id.clone(), block: block.clone(), width: 180 })
+            .unwrap();
+        assert_eq!(board.page(&id)[0].width, 180);
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(board.page(&id)[0].width, 0);
+        board.dispatch(Command::Redo).unwrap();
+        // Moving the block in the text keeps its width.
+        board
+            .dispatch(Command::SetPageContent {
+                id: id.clone(),
+                items: vec![
+                    PageItem { block: String::new(), text: "x".into() },
+                    PageItem { block, text: String::new() },
+                ],
+            })
+            .unwrap();
+        assert!(board.task_markdown(&id, false).unwrap().contains("](../attachments/"));
+        board.flush().unwrap();
+        drop(board);
+        let board = Board::open(&dir.join("data")).unwrap();
+        let id = board.snapshot(ColumnId::Backlog)[0].id.clone();
+        let page = board.page(&id);
+        assert_eq!((page[1].kind.as_str(), page[1].width), ("video", 180));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn images_live_in_the_task_beside_subtasks() {
@@ -4495,5 +4938,135 @@ mod tests {
         assert!(board
             .dispatch(Command::Place { id: a, to: ColumnId::InProgress, parent: Some(b), before: None })
             .is_err());
+    }
+
+    /// Deleting and quitting leaves nothing dead on disk: the note's file
+    /// moves to the trash (a week of backup), the column is rebuilt without
+    /// tombstones, and reopening shows exactly what the grid shows
+    /// (owner 2026-12-18). Undo inside the session still works.
+    #[test]
+    fn shutdown_erases_deleted_task_and_note_from_disk() {
+        let (mut board, dir) = temp_board();
+        board
+            .dispatch(Command::SetAutoMoveDone { enabled: false })
+            .unwrap();
+        board
+            .dispatch(Command::Create {
+                column: ColumnId::Backlog,
+                after: None,
+                parent: None,
+                title: "обречённая".into(),
+            })
+            .unwrap();
+        let row = board.snapshot(ColumnId::Backlog)[0].clone();
+        board
+            .dispatch(Command::SetPageContent {
+                id: row.id.clone(),
+                items: vec![PageItem {
+                    block: String::new(),
+                    text: "заметка задачи".into(),
+                }],
+            })
+            .unwrap();
+        board.flush().unwrap();
+        let column_file = dir.join("spaces/main/columns/backlog.ydoc");
+        let after_create = fs::read(&column_file).unwrap().len();
+
+        board
+            .dispatch(Command::Delete { ids: vec![row.id.clone()] })
+            .unwrap();
+        board.flush().unwrap();
+        let trashed = dir
+            .join("tasks/.trash")
+            .join(format!("{}.ydoc", row.task_id));
+        assert!(trashed.is_file(), "the note waits in the trash for its week");
+        assert_eq!(board.snapshot(ColumnId::Backlog).len(), 0);
+        // Undo in the session still has the task.
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(board.snapshot(ColumnId::Backlog).len(), 1);
+        board.dispatch(Command::Redo).unwrap();
+        assert_eq!(board.snapshot(ColumnId::Backlog).len(), 0);
+
+        board.shutdown().unwrap();
+        let after_shutdown = fs::read(&column_file).unwrap().len();
+        assert!(
+            after_shutdown < after_create,
+            "the rebuilt column ({after_shutdown}) is smaller than the live one ({after_create})"
+        );
+        assert!(trashed.is_file(), "this week's trash stays as the backup");
+
+        let reopened = Board::open(&dir).unwrap();
+        assert_eq!(reopened.snapshot(ColumnId::Backlog).len(), 0);
+        assert!(
+            reopened.page(&row.task_id).is_empty(),
+            "no live page of a deleted task"
+        );
+    }
+
+    /// Compaction must keep the live tasks: shutdown, reopen, all there
+    /// (owner 2026-12-18).
+    #[test]
+    fn compaction_keeps_live_tasks() {
+        let (mut board, dir) = temp_board();
+        board
+            .dispatch(Command::Create {
+                column: ColumnId::Backlog,
+                after: None,
+                parent: None,
+                title: "остаюсь".into(),
+            })
+            .unwrap();
+        board
+            .dispatch(Command::Create {
+                column: ColumnId::Backlog,
+                after: None,
+                parent: None,
+                title: "тоже".into(),
+            })
+            .unwrap();
+        board.shutdown().unwrap();
+        assert_eq!(board.snapshot(ColumnId::Backlog).len(), 2, "in memory after compaction");
+        let reopened = Board::open(&dir).unwrap();
+        let titles: Vec<String> = reopened
+            .snapshot(ColumnId::Backlog)
+            .into_iter()
+            .map(|r| r.title)
+            .collect();
+        assert_eq!(titles.len(), 2, "reopened: {titles:?}");
+    }
+
+    /// Trash older than its TTL is erased (owner 2026-12-18).    #[test]
+    fn stale_trash_is_purged() {
+        let (mut board, dir) = temp_board();
+        board
+            .dispatch(Command::Create {
+                column: ColumnId::Backlog,
+                after: None,
+                parent: None,
+                title: "с заметкой".into(),
+            })
+            .unwrap();
+        let row = board.snapshot(ColumnId::Backlog)[0].clone();
+        board
+            .dispatch(Command::SetPageContent {
+                id: row.id.clone(),
+                items: vec![PageItem {
+                    block: String::new(),
+                    text: "текст".into(),
+                }],
+            })
+            .unwrap();
+        board.flush().unwrap();
+        board
+            .dispatch(Command::Delete { ids: vec![row.id.clone()] })
+            .unwrap();
+        board.flush().unwrap();
+        let trashed = dir
+            .join("tasks/.trash")
+            .join(format!("{}.ydoc", row.task_id));
+        assert!(trashed.is_file());
+
+        board.pages.purge_stale_trash(Duration::ZERO).unwrap();
+        assert!(!trashed.exists(), "a week-old trash file is gone");
     }
 }

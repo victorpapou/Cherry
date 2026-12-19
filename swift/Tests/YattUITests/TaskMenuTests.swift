@@ -234,14 +234,14 @@ final class TaskMenuTests: XCTestCase {
         XCTAssertEqual(
             titles,
             [
-                "Отметить выполненной",
-                "Сдвинуть вправо",
-                "Сдвинуть влево",
-                "Переместить в",
-                "Переместить в предыдущую колонку",
-                "Переместить в следующую колонку",
-                "Добавить картинку…",
-                "Удалить",
+                L10n.TaskMenu.markDone,
+                L10n.TaskMenu.indent,
+                L10n.TaskMenu.outdent,
+                L10n.TaskMenu.moveTo,
+                L10n.TaskMenu.movePrev,
+                L10n.TaskMenu.moveNext,
+                L10n.TaskMenu.addPicture,
+                L10n.TaskMenu.delete,
             ],
             "owner correction 2026-12-12: the neighbor items are titled by direction"
         )
@@ -282,6 +282,6 @@ final class TaskMenuTests: XCTestCase {
 
         // The settings checkbox follows the separator.
         let settings = TaskMenu.makeSettingsItem(target: nil)
-        XCTAssertEqual(settings.title, "Переносить выполненные в „Готово“")
+        XCTAssertEqual(settings.title, L10n.TaskMenu.autoMove)
     }
 }

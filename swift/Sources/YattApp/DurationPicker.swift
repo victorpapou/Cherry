@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import YattUI
 
 /// The pomodoro lengths popover of v1 (`crates/yatt-macos/src/roller.rs`),
 /// ported one to one: iOS-clock-style digit drums in a glass popover —
@@ -40,13 +41,13 @@ final class DurationPicker {
 
         let drumConfigs: [(String, CGFloat, [String], Int, Int)] = [
             (
-                "РАБОТА", Self.side,
+                L10n.Pomodoro.drumWork, Self.side,
                 DrumMath.stops(lo: 5, hi: 120),
                 DrumMath.stopIndex(minutes: workMinutes, lo: 5, hi: 120),
                 0
             ),
             (
-                "ПЕРЕРЫВ", Self.width - Self.side - DrumMath.width,
+                L10n.Pomodoro.drumBreak, Self.width - Self.side - DrumMath.width,
                 DrumMath.stops(lo: 5, hi: 60),
                 DrumMath.stopIndex(minutes: breakMinutes, lo: 5, hi: 60),
                 1
@@ -107,7 +108,7 @@ final class DurationPicker {
         wash.fill = NSColor.labelColor.withAlphaComponent(0.055)
         wash.alphaValue = 0
         row.addSubview(wash)
-        let label = NSTextField(labelWithString: "Настройки помидора…")
+        let label = NSTextField(labelWithString: L10n.Pomodoro.settings)
         label.font = NSFont.systemFont(ofSize: 13)
         label.textColor = NSColor.labelColor.withAlphaComponent(0.72)
         label.frame = NSRect(x: 10, y: 7, width: Self.width - 52, height: 18)

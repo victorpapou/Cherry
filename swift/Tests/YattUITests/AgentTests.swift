@@ -54,6 +54,31 @@ final class AgentTests: XCTestCase {
         XCTAssertThrowsError(try call(tools, "delete_task", ["id": task]), "gone is gone")
     }
 
+    func test_an_agent_puts_a_picture_inside_the_note() throws {
+        let store = SharedBoardFixture.store
+        let tools = AgentTools(store: store)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("agent-\(UUID().uuidString).png")
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        try XCTUnwrap(Data(base64Encoded: png)).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let column = try XCTUnwrap(store.spaces.first { $0.id == store.currentSpace }?.columns.first).id.value
+        let task = id(try call(tools, "add_task", ["column": column, "title": "с картинкой"]))
+        defer { _ = try? call(tools, "delete_task", ["id": task]) }
+
+        _ = try call(tools, "append_note", ["id": task, "markdown": "до\n![скрин](\(file.absoluteString))\nпосле"])
+        let page = try XCTUnwrap(try call(tools, "get_task", ["id": task]) as? String)
+        let order = ["до", "](../attachments/", "после"].compactMap { page.range(of: $0)?.lowerBound }
+        XCTAssertEqual(order.count, 3, page)
+        XCTAssertEqual(order, order.sorted(), page)
+        XCTAssertThrowsError(try call(tools, "append_note", ["id": task, "markdown": "хвост ![](/nope.png)"]))
+        XCTAssertEqual(try call(tools, "get_task", ["id": task]) as? String, page, "a bad picture adds nothing")
+
+        // One call is one step of undo.
+        try store.dispatch([.undo])
+        let undone = try XCTUnwrap(try call(tools, "get_task", ["id": task]) as? String)
+        XCTAssertFalse(undone.contains("до") || undone.contains("после") || undone.contains("attachments"), undone)
+    }
+
     func test_the_socket_answers_and_the_protocol_holds_without_the_app() throws {
         let line = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_spaces"}}"#.utf8)
         let off = AgentProtocol.reply(to: line) { _, _ in throw AgentProtocol.Failure(AgentProtocol.closed) }

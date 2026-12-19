@@ -3,8 +3,7 @@ import YattUI
 
 /// A clickable part of a column's header, drawn by what lies under it. Right
 /// clicks go on to the header's menu.
-final class HeaderControl: NSView {
-    var onClick: (() -> Void)?
+final class HeaderControl: HoverView {
     var onDoubleClick: (() -> Void)?
     var onRightClick: (() -> Void)?
     var onHover: ((Bool) -> Void)?
@@ -29,11 +28,9 @@ final class HeaderControl: NSView {
     /// 2026-12-15).
     private let fill = HoverFill(alpha: 0.08)
 
-    private var hovered = false {
-        didSet {
-            if fills { fill.show(hovered) }
-            onHover?(hovered)
-        }
+    override func hoverChanged() {
+        if fills { fill.show(hovered) }
+        onHover?(hovered)
     }
 
     init(_ label: String) {
@@ -41,10 +38,6 @@ final class HeaderControl: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(label)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-            owner: self
-        ))
     }
 
     @available(*, unavailable)
@@ -59,24 +52,17 @@ final class HeaderControl: NSView {
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
-    override func mouseDown(with event: NSEvent) {}
+    /// The click that only woke the window stays just that.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 
     override func rightMouseDown(with event: NSEvent) {
         guard let onRightClick else { return super.rightMouseDown(with: event) }
         onRightClick()
     }
 
-    override func mouseUp(with event: NSEvent) {
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+    override func clicked(_ event: NSEvent) {
         if event.clickCount == 2, let onDoubleClick { return onDoubleClick() }
         onClick?()
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        onClick?()
-        return true
     }
 }
 
@@ -109,7 +95,7 @@ final class IconGrid: NSView {
             // layers and left ghosts on the cell.
             blendFrom = shownTint
             blendTo = tint
-            Glide.value(self, "tint", from: 0, to: 1, law: Motion.fast.eased) { [weak self] t in
+            Glide.value(self, "tint", from: 0, to: 1, law: Motion.faster.eased) { [weak self] t in
                 guard let self else { return }
                 let now = Self.blend(self.blendFrom, t, self.blendTo)
                 self.shownTint = now
@@ -150,12 +136,14 @@ final class IconGrid: NSView {
     }
 
     init(
-        _ names: [String], current: String, preview: @escaping (String?) -> Void,
-        pick: @escaping (String) -> Void
+        _ names: [String], current: String, tint: NSColor = Palette.accent,
+        preview: @escaping (String?) -> Void, pick: @escaping (String) -> Void
     ) {
         self.names = names
         self.current = current
         self.pick = pick
+        self.tint = tint
+        shownTint = tint
         let rows = (names.count + Self.perRow - 1) / Self.perRow
         super.init(frame: NSRect(
             x: 0, y: 0,
@@ -201,6 +189,13 @@ final class IconGrid: NSView {
             addSubview(control)
         }
         addSubview(wash, positioned: .below, relativeTo: nil)
+    }
+
+    /// A sign's image view and the cell it sits in.
+    func seat(of name: String) -> (icon: NSImageView, cell: NSRect)? {
+        guard let index = names.firstIndex(of: name), icons.indices.contains(index),
+              let cell = icons[index].superview else { return nil }
+        return (icons[index], cell.frame)
     }
 
     @available(*, unavailable)

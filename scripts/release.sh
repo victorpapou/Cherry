@@ -15,9 +15,10 @@
 # SPARKLE_EDDSA_KEY — the base64 private EdDSA key; the signing tools read it
 # from the standard input via `--ed-key-file -`.
 #
-# No Developer ID certificate is used: the app is ad-hoc signed, and update
-# archives are authenticated by Sparkle's EdDSA signature. First install is
-# still opened manually from the dmg (right click -> Open).
+# No Developer ID certificate is used: the app is signed with the owner's
+# «Apple Development» certificate (see make_app.sh), so releases are built on
+# the owner's Mac only. Update archives are authenticated by Sparkle's EdDSA
+# signature. First install is still opened manually from the dmg.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -75,6 +76,8 @@ printf '%s\n' "$EDDSA_KEY_STDIN" | "$TOOLS/bin/generate_appcast" \
   $EDDSA_KEY_ARGS \
   --download-url-prefix "https://github.com/victorpapou/yatt/releases/download/v${VERSION}/" \
   "$UPDATES"
+# Critical release / minimum version: scripts/update_policy (or the env).
+python3 -I scripts/update_policy.py "$UPDATES/appcast.xml" scripts/update_policy "$VERSION"
 cp "$UPDATES/appcast.xml" dist/appcast.xml
 
 echo "==> verify archive signature"

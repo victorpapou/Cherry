@@ -1,5 +1,6 @@
 import Foundation
 import YattFFIBindings
+import YattUI
 
 // MARK: - Formatting (v1 `yatt_platform::minutes_label`, `model::format_clock`,
 // `model::format_duration` — the exact v1 rules, ported for phase 4c)
@@ -7,9 +8,9 @@ import YattFFIBindings
 /// Whole minutes, never seconds: «<1 мин», «12 мин», «1 ч 05 мин».
 func minutesLabel(_ ms: Int64) -> String {
     let minutes = max(ms, 0) / 60_000
-    if minutes == 0 { return "<1 мин" }
-    if minutes < 60 { return "\(minutes) мин" }
-    return "\(minutes / 60) ч \(String(format: "%02d", minutes % 60)) мин"
+    if minutes == 0 { return L10n.Duration.underMinute }
+    if minutes < 60 { return L10n.Duration.minutesLong(Int(minutes)) }
+    return L10n.Duration.hoursMinutesLong(Int(minutes / 60), String(format: "%02d", minutes % 60))
 }
 
 /// The big timer: «mm:ss», or «h:mm:ss» past an hour. Rounds up, so a

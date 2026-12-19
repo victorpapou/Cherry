@@ -1,12 +1,12 @@
 import XCTest
 import YattUI
 
-/// The unchecked-checkbox fill is the one owner-approved custom dynamic
-/// color. Owner 2026-12-12 (later decision, overrides the earlier #121212 /
-/// #FFFFFF one): dark `#333333` — lighter than the column background
-/// `#1E1E1E`; light `#E6E6E6` — visible gray on the white column. The
-/// placeholder checkbox stays fill-less (verified visually; this test pins
-/// the token values).
+/// The unchecked-checkbox fill is a translucent ink (owner 2026-12-18):
+/// white 9.5 % on dark, black 9.5 % on light — the ground shows through.
+/// The neutral shade is pinned anyway: over the column backgrounds the
+/// composite lands on the old opaque values (dark `#333333` over `#1E1E1E`,
+/// light `#E6E6E6` over near-white). The placeholder checkbox stays
+/// fill-less (verified visually; this test pins the token values).
 final class CheckboxFillTests: XCTestCase {
     private func resolved(_ appearance: NSAppearance) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
         // The dynamic resolution happens at conversion time: convert to RGB
@@ -21,37 +21,40 @@ final class CheckboxFillTests: XCTestCase {
         return result
     }
 
-    func testDarkIsLighterThanColumnBackground() {
-        let (r, g, b, a) = resolved(NSAppearance(named: .darkAqua)!)
-        XCTAssertEqual(r, 0x33 / 255.0, accuracy: 0.001)
-        XCTAssertEqual(g, 0x33 / 255.0, accuracy: 0.001)
-        XCTAssertEqual(b, 0x33 / 255.0, accuracy: 0.001)
-        XCTAssertEqual(a, 1)
-        // Owner requirement: the fill sits *above* the column background
-        // (#1E1E1E, controlBackgroundColor) in dark, not below.
-        var columnBG: CGFloat = 0
-        NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
-            if let color = NSColor.controlBackgroundColor.usingColorSpace(.deviceRGB) {
-                columnBG = color.redComponent
-            }
+    /// The ink composited over a backdrop, as the checkbox actually draws.
+    private func composite(_ appearance: NSAppearance, over backdrop: NSColor) -> CGFloat {
+        let (r, _, _, a) = resolved(appearance)
+        var bg: CGFloat = 0
+        appearance.performAsCurrentDrawingAppearance {
+            if let color = backdrop.usingColorSpace(.deviceRGB) { bg = color.redComponent }
         }
-        XCTAssertGreaterThan(r, columnBG)
+        return r * a + bg * (1 - a)
     }
 
-    func testLightIsVisibleGray() {
+    func testDarkIsTranslucentWhiteInk() {
+        let (r, g, b, a) = resolved(NSAppearance(named: .darkAqua)!)
+        XCTAssertEqual(r, 1, accuracy: 0.001)
+        XCTAssertEqual(g, 1, accuracy: 0.001)
+        XCTAssertEqual(b, 1, accuracy: 0.001)
+        XCTAssertEqual(a, 0.095, accuracy: 0.001)
+        // Owner requirement: the fill sits *above* the column background
+        // (controlBackgroundColor) in dark, not below — the composite keeps
+        // the old `#333333` shade.
+        let fill = composite(NSAppearance(named: .darkAqua)!, over: .controlBackgroundColor)
+        XCTAssertGreaterThan(fill, 0x1E / 255.0)
+        XCTAssertEqual(fill, 0x33 / 255.0, accuracy: 0.02)
+    }
+
+    func testLightIsTranslucentBlackInk() {
         let (r, g, b, a) = resolved(NSAppearance(named: .aqua)!)
-        XCTAssertEqual(r, 0xE6 / 255.0, accuracy: 0.001)
-        XCTAssertEqual(g, 0xE6 / 255.0, accuracy: 0.001)
-        XCTAssertEqual(b, 0xE6 / 255.0, accuracy: 0.001)
-        XCTAssertEqual(a, 1)
+        XCTAssertEqual(r, 0, accuracy: 0.001)
+        XCTAssertEqual(g, 0, accuracy: 0.001)
+        XCTAssertEqual(b, 0, accuracy: 0.001)
+        XCTAssertEqual(a, 0.095, accuracy: 0.001)
         // Owner requirement: visible on the near-white column background —
-        // not white, and a real step away from it.
-        var columnBG: CGFloat = 0
-        NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
-            if let color = NSColor.controlBackgroundColor.usingColorSpace(.deviceRGB) {
-                columnBG = color.redComponent
-            }
-        }
-        XCTAssertLessThan(r, columnBG - 0.05)
+        // the composite keeps the old `#E6E6E6` shade.
+        let fill = composite(NSAppearance(named: .aqua)!, over: .controlBackgroundColor)
+        XCTAssertLessThan(fill, 0xE6 / 255.0 + 0.02)
+        XCTAssertLessThan(fill, 1 - 0.05)
     }
 }

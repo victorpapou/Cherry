@@ -57,9 +57,23 @@ final class TaskDrag {
     private var handle = NSView()
     /// The lifted checkbox, giving its place to the handle and taking it back.
     private var box = NSImageView()
+    /// The lead's picture and the count written over it while a stack is
+    /// carried (as v1 did).
+    private var photo = NSView()
+    /// The picture in two: the lifted task's words, and what hangs under
+    /// them, which glides when the words take a line more or less.
+    private let words = NSImageView()
+    private let under = NSImageView()
+    private var split: CGFloat = 0
+    private var count: NSTextField?
+    private var gathered: CGFloat = 0
     /// The card's fill, rim and shadows, fading the same way.
     private var chrome = NSView()
     private var height: CGFloat = 0
+    /// The lifted task and its subtasks, their column, and the level the
+    /// card's picture is wrapped for.
+    private var lifting: (editor: ColumnTextView, rows: [String])?
+    private var wrapped = 0
     /// Mouse position inside the card, from its top-left corner.
     private var grab = CGPoint.zero
     private var target: (lane: Int, index: Int)?
@@ -95,7 +109,10 @@ final class TaskDrag {
     }
 
     private var sheets: [Sheet] = []
-    private var extras: [(image: NSImage, frame: NSRect, depth: Int)] = []
+    private var extras: [(image: NSImage?, frame: NSRect, depth: Int)] = []
+    /// How many of a stack trail behind the card. The rest only count — a sheet each made a big pick
+    /// crawl.
+    private static let shown = 6
     private var settling = false
     /// The space tabs: a task dropped on one moves to that space.
     var tabs: SpaceTabs?
@@ -175,7 +192,7 @@ final class TaskDrag {
         }
         copying = event.modifierFlags.contains(.option)
         // Picked in other columns: they join the stack after these.
-        var others: [(rowId: String, taskId: String, extra: (NSImage, NSRect, Int)?)] = []
+        var others: [(rowId: String, taskId: String, extra: (NSImage?, NSRect, Int)?)] = []
         for (laneColumn, editor) in editors {
             editor.rendersAll = true
             defer {
@@ -206,6 +223,9 @@ final class TaskDrag {
                 editor.liftedRow = rowId
                 editor.display()
                 if let image = picture(frame, of: editor) { lifted = (image, frame, editor) }
+                lifting = (editor, rows[start..<end].map(\.rowId))
+                wrapped = home
+                split = editor.textEnd(of: rows[start].rowId, block: rows[start].frame.height)
                 editor.liftedRow = nil
                 editor.needsDisplay = true
                 if !copying { rows.removeSubrange(start..<end) }
@@ -219,9 +239,8 @@ final class TaskDrag {
                     carried.append(rows[next].rowId)
                     moved.insert(rows[next].taskId)
                     let whole = rows[next..<last].reduce(rows[next].frame) { $0.union($1.frame) }
-                    if let image = picture(whole, of: editor) {
-                        extras.append((image, editor.convert(whole, to: root), rows[next].lastDepth))
-                    }
+                    let image = extras.count < Self.shown ? picture(whole, of: editor) : nil
+                    extras.append((image, editor.convert(whole, to: root), rows[next].lastDepth))
                     if copying { next = last } else { rows.removeSubrange(next..<last) }
                 }
             } else if laneColumn != column, !picked.isEmpty {
@@ -231,9 +250,10 @@ final class TaskDrag {
                     var last = next + 1
                     while last < rows.count, rows[last].lastDepth > rows[next].lastDepth { last += 1 }
                     let whole = rows[next..<last].reduce(rows[next].frame) { $0.union($1.frame) }
-                    others.append((rows[next].rowId, rows[next].taskId, picture(whole, of: editor).map {
-                        ($0, editor.convert(whole, to: root), rows[next].lastDepth)
-                    }))
+                    let image = others.count < Self.shown ? picture(whole, of: editor) : nil
+                    others.append((rows[next].rowId, rows[next].taskId, (
+                        image, editor.convert(whole, to: root), rows[next].lastDepth
+                    )))
                     if copying { next = last } else { rows.removeSubrange(next..<last) }
                 }
             }
@@ -320,6 +340,10 @@ final class TaskDrag {
         }
         root.addSubview(card)
         makeSheets(in: lifted.editor, root: root)
+        if carried.count > 1 {
+            writeCount()
+            gather(to: 1)
+        }
         drawTrees()
         trees?.stop()
         trees = Frames { [weak self] in
@@ -377,12 +401,20 @@ final class TaskDrag {
             }
         }
         chrome.layer?.addSublayer(skin)
-        let picture = NSImageView(frame: NSRect(
+        let picture = DragStage(frame: NSRect(
             x: -shift, y: -inset.height, width: frame.width, height: frame.height
         ))
-        picture.image = image
-        picture.imageScaling = .scaleNone
+        for half in [words, under] {
+            half.imageScaling = .scaleNone
+            half.imageAlignment = .alignTopLeft
+            picture.addSubview(half)
+        }
+        halve(image)
+        under.setFrameOrigin(NSPoint(x: 0, y: split))
+        picture.wantsLayer = true
+        face.layerUsesCoreImageFilters = true
         face.addSubview(picture)
+        photo = picture
 
         // Over the task's own checkbox.
         handle = DragHandle(frame: checkbox.offsetBy(dx: -shift, dy: -inset.height))
@@ -398,7 +430,7 @@ final class TaskDrag {
 
     private func makeSheets(in editor: ColumnTextView, root: NSView) {
         // The lowest first, so each nearer one lies over it.
-        for extra in extras {
+        for extra in extras.prefix(Self.shown) {
             let shift = Self.inset.width + CGFloat(extra.depth) * Layout.nestingStep
             let start = NSRect(
                 x: extra.frame.minX + shift, y: extra.frame.minY + Self.inset.height,
@@ -423,6 +455,48 @@ final class TaskDrag {
             view.addSubview(picture)
             root.addSubview(view, positioned: .below, relativeTo: sheets.last?.view ?? card)
             sheets.append(Sheet(view: view, home: start, height: extra.frame.height, at: start.origin))
+        }
+    }
+
+    /// "2 задачи" in the middle of the card, keeping there as it widens.
+    private func writeCount() {
+        let label = NSTextField(labelWithString: Self.tasks(carried.count))
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.textColor = Palette.textPrimary
+        label.alignment = .center
+        label.wantsLayer = true
+        label.alphaValue = 0
+        let height = label.intrinsicContentSize.height
+        label.frame = NSRect(x: 0, y: (face.bounds.height - height) / 2, width: face.bounds.width, height: height)
+        label.autoresizingMask = [.width]
+        face.addSubview(label)
+        count = label
+    }
+
+    private static func tasks(_ n: Int) -> String {
+        guard L10n.locale == "ru" else { return "\(n) tasks" }
+        let word = switch (n % 10, n % 100) {
+        case (1, let r) where r != 11: "задача"
+        case (2...4, let r) where !(12...14).contains(r): "задачи"
+        default: "задач"
+        }
+        return "\(n) \(word)"
+    }
+
+    /// Carried (1), a stack says how many it is instead of what: the lead
+    /// blurs under the count and the rest go blank. Let go (0), the words
+    /// come back.
+    private func gather(to target: CGFloat) {
+        guard count != nil else { return }
+        Glide.value(self, "gather", from: gathered, to: target, law: Motion.fast.eased) { [weak self] value in
+            guard let self else { return }
+            gathered = value
+            let t = min(max(value, 0), 1)
+            count?.alphaValue = t
+            photo.alphaValue = 1 - 0.75 * t
+            let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 6 * t])
+            photo.contentFilters = t > 0.02 ? [blur].compactMap { $0 } : []
+            sheets.forEach { $0.view.subviews.first?.alphaValue = 1 - t }
         }
     }
 
@@ -492,9 +566,9 @@ final class TaskDrag {
         let down: CGFloat = root.isFlipped ? 1 : -1
         for index in sheets.indices {
             var sheet = sheets[index]
-            let level = CGFloat(min(index + 1, 2))
-            let goal = CGPoint(x: card.frame.minX + 6 * level, y: card.frame.minY + 7 * level * down)
-            // Further down the stack, the softer the pull.
+            // At rest they lie dead under the card, nothing peeking; moved,
+            // each further one lags more and they fan out.
+            let goal = card.frame.origin
             let pull = 0.055 / (1 + 0.5 * CGFloat(index))
             sheet.velocity.dx = (sheet.velocity.dx + (goal.x - sheet.at.x) * pull) * 0.76
             sheet.velocity.dy = (sheet.velocity.dy + (goal.y - sheet.at.y) * pull) * 0.76
@@ -506,7 +580,7 @@ final class TaskDrag {
             sheet.view.frame = NSRect(
                 origin: sheet.at,
                 size: NSSize(
-                    width: size.width + (card.frame.width - 12 * level - size.width) * 0.15,
+                    width: size.width + (card.frame.width - size.width) * 0.15,
                     height: size.height + (card.frame.height - size.height) * 0.15
                 )
             )
@@ -534,19 +608,76 @@ final class TaskDrag {
         let (card, face, chrome) = (card, face, chrome)
         Glide.value(
             card, "w", from: card.frame.width, to: width, law: PointSpring(spring: Motion.faster.eased)
-        ) { width in
+        ) { [weak self] width in
             for view in [card, face, chrome] {
                 view.setFrameSize(NSSize(width: width, height: view.frame.height))
             }
-            let shape = TaskImages.continuous(card.bounds, Layout.cardRadius).cgPath
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            for layer in chrome.layer?.sublayers ?? [] {
-                layer.frame = card.bounds
-                if layer.shadowOpacity > 0 { layer.shadowPath = shape }
-            }
-            CATransaction.commit()
+            self?.dress(card.bounds)
         }
+    }
+
+    /// The card's words wrap as they will at the level in hand, so nothing
+    /// jumps when it is let go: the lines break at once, the card grows or
+    /// shrinks to them smoothly.
+    private func rewrap() {
+        guard depth != wrapped, let lifting,
+              let image = lifting.editor.picture(of: lifting.rows, shifted: depth - home)
+        else { return }
+        wrapped = depth
+        let inset = Self.inset
+        let from = under.frame.minY
+        split = image.split
+        halve(image.image)
+        photo.frame = NSRect(
+            x: -(inset.width + CGFloat(depth) * Layout.nestingStep), y: -inset.height,
+            width: image.image.size.width, height: image.image.size.height
+        )
+        height = image.image.size.height
+        Glide.value(under, "y", from: from, to: split, law: PointSpring(spring: Motion.fast.eased)) { [weak self] y in
+            self?.under.setFrameOrigin(NSPoint(x: 0, y: y))
+        }
+        let tall = height - 2 * inset.height
+        // Its top stays where it is in the hand.
+        let upright = card.superview?.isFlipped != true
+        Glide.value(card, "h", from: card.frame.height, to: tall, law: PointSpring(spring: Motion.fast.eased)) { [weak self] now in
+            guard let self else { return }
+            let top = upright ? card.frame.maxY : card.frame.minY
+            for view in [card, face, chrome] {
+                view.setFrameSize(NSSize(width: view.frame.width, height: now))
+            }
+            if upright { card.setFrameOrigin(NSPoint(x: card.frame.minX, y: top - now)) }
+            count?.setFrameOrigin(NSPoint(x: 0, y: (now - (count?.frame.height ?? 0)) / 2))
+            dress(card.bounds)
+        }
+    }
+
+    /// Cuts the picture where the lifted task's words end.
+    private func halve(_ image: NSImage) {
+        guard let shot = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let scale = CGFloat(shot.width) / image.size.width
+        let cut = min(max((split * scale).rounded(), 1), CGFloat(shot.height))
+        func part(_ y: CGFloat, _ height: CGFloat) -> NSImage? {
+            shot.cropping(to: CGRect(x: 0, y: y, width: CGFloat(shot.width), height: height)).map {
+                NSImage(cgImage: $0, size: NSSize(width: image.size.width, height: CGFloat($0.height) / scale))
+            }
+        }
+        words.image = part(0, cut)
+        words.frame = NSRect(x: 0, y: 0, width: image.size.width, height: cut / scale)
+        let rest = CGFloat(shot.height) - cut
+        under.image = rest > 0 ? part(cut, rest) : nil
+        under.setFrameSize(NSSize(width: image.size.width, height: rest / scale))
+    }
+
+    /// The card's fill and shadows at its size.
+    private func dress(_ bounds: NSRect) {
+        let shape = TaskImages.continuous(bounds, Layout.cardRadius).cgPath
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for layer in chrome.layer?.sublayers ?? [] {
+            layer.frame = bounds
+            if layer.shadowOpacity > 0 { layer.shadowPath = shape }
+        }
+        CATransaction.commit()
     }
 
     /// The checkbox turns into the handle (1) and back (0) by a fade.
@@ -651,7 +782,7 @@ final class TaskDrag {
         let point = root.convert(mouse, from: nil)
         card.setFrameOrigin(NSPoint(
             x: point.x - grab.x + shift,
-            y: (root.isFlipped ? point.y - grab.y : point.y + grab.y - height) + Self.inset.height
+            y: (root.isFlipped ? point.y - grab.y : point.y + grab.y - card.frame.height - 2 * Self.inset.height) + Self.inset.height
         ))
 
         var next: (lane: Int, index: Int)?
@@ -686,6 +817,7 @@ final class TaskDrag {
         }
         guard next?.lane != target?.lane || next?.index != target?.index || deep != depth else { return }
         depth = deep
+        rewrap()
         let touched = Set([target?.lane, next?.lane].compactMap { $0 })
         target = next
         if let next {
@@ -714,6 +846,7 @@ final class TaskDrag {
     private func drop(root: NSView) {
         tabs?.highlight(nil)
         settling = true
+        gather(to: 0)
         // Wholly inside the inspector it stays whole: tasks will land there.
         let hangs = card.frame.minX < edge && card.frame.maxX > edge
         if hangs {
@@ -729,11 +862,14 @@ final class TaskDrag {
         let place = target ?? origin
         let abandoned = target == nil
         if abandoned, copying || !sheets.isEmpty {
+            depth = home
+            rewrap()
             goHome(root: root)
             return
         }
         if target == nil {
             depth = home
+            rewrap()
             target = origin
             fit(lanes[origin.lane].stage.frame.width + 2 - 2 * Self.inset.width - CGFloat(depth) * Layout.nestingStep)
             arrange(origin.lane, animated: true)
@@ -741,7 +877,7 @@ final class TaskDrag {
         // The gap widens to take the whole stack, unfolded.
         let first = height
         if !sheets.isEmpty {
-            height += sheets.reduce(0) { $0 + $1.height }
+            height += extras.reduce(0) { $0 + $1.frame.height }
             arrange(place.lane, animated: true)
         }
         let lane = lanes[place.lane]

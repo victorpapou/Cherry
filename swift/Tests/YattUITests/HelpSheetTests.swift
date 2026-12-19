@@ -50,7 +50,7 @@ final class HelpSheetTests: XCTestCase {
             ("\u{F700}", [], "↑"), ("\u{F701}", [], "↓"), ("\u{F702}", [], "←"), ("\u{F703}", [], "→"),
             ("\r", [], "↩"), ("\u{3}", [], "↩"), ("\t", [], "⇥"), ("\u{19}", [], "⇧⇥"),
             ("\u{8}", [], "⌫"), ("\u{7F}", [], "⌫"), ("\u{F728}", [], "⌦"), ("\u{1b}", [], "⎋"),
-            (" ", [], "Пробел"), ("\u{F704}", [], "F1"), ("\u{F70F}", [], "F12"),
+            (" ", [], L10n.Common.keySpace), ("\u{F704}", [], "F1"), ("\u{F70F}", [], "F12"),
             ("f", [.function], "🌐F"), ("Z", [.command], "⇧⌘Z"),
             ("a", [.command, .shift, .option, .control], "⌃⌥⇧⌘A"),
         ]
@@ -58,7 +58,7 @@ final class HelpSheetTests: XCTestCase {
             XCTAssertEqual(HelpSheetController.keyCombo(for: item("x", key, mask)), shown)
         }
         XCTAssertEqual(HelpSheetController.plates(of: "⇧⌘F12"), ["⇧", "⌘", "F12"])
-        XCTAssertEqual(HelpSheetController.plates(of: "Пробел"), ["Пробел"])
+        XCTAssertEqual(HelpSheetController.plates(of: L10n.Common.keySpace), [L10n.Common.keySpace])
     }
 
     func test_only_our_visible_items_are_listed() {
@@ -95,7 +95,7 @@ final class HelpSheetTests: XCTestCase {
         }
         walk(main)
         let entries = HelpSheetController.entries(from: main)
-        XCTAssertEqual(entries.first, .section("Редактирование"))
+        XCTAssertEqual(entries.first, .section(L10n.HelpSheet.sectionEditing))
         let listed = entries.dropFirst(HelpSheetController.editorEntries.count).compactMap {
             entry -> String? in
             if case .action(let name, _) = entry { return name }
@@ -249,7 +249,7 @@ final class HelpSheetTests: XCTestCase {
         // «Понятно» takes Return and closes the panel.
         let done = try XCTUnwrap(
             controller.plate.subviews.compactMap { $0 as? NSButton }
-                .first { $0.title == "Понятно" }
+                .first { $0.title == L10n.Common.ok }
         )
         XCTAssertTrue(done is SheetButton)
         XCTAssertEqual(done.keyEquivalent, "\r")

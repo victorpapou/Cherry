@@ -88,6 +88,18 @@ public final class GlassButton: NSView {
         renderGlyphs()
     }
 
+    /// The rendered view of one glyph — for callers that animate it in place
+    /// (symbol effects on the Slavik button's sync arrow).
+    public func glyphView(at index: Int = 0) -> NSView? {
+        rendered.indices.contains(index) ? rendered[index].view : nil
+    }
+
+    /// Re-centres the glyph views: a symbol effect or an image swap on a
+    /// glyph view changes its fitting size without touching the frame.
+    public func relayoutGlyphs() {
+        positionGlyphs()
+    }
+
     public func setAction(_ action: (() -> Void)?) {
         self.action = action
     }

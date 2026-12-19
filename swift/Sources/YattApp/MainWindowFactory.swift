@@ -38,6 +38,10 @@ final class MainWindowFactory {
         let inspectorItem: NSSplitViewItem
         let board: BoardView
         let pane: InspectorViewController
+        /// Кнопка Славика (dev build): держится сценой, пока лежит в тулбаре.
+#if PATCHES_ENABLED
+        var slavik: SlavikToolbarButton?
+#endif
 
         private var resizeObserver: NSObjectProtocol?
         private var collapsedObservation: NSKeyValueObservation?
@@ -315,7 +319,7 @@ final class MainWindowFactory {
             ],
             style: .glass
         )
-        let help = GlassButton(
+        let help: GlassButton? = AppVersion.isDevBuild ? nil : GlassButton(
             frame: .zero,
             glyphs: [
                 .init(
@@ -327,11 +331,25 @@ final class MainWindowFactory {
             ],
             style: .glass
         )
-        help.setAccessibilityElement(true)
-        help.setAccessibilityRole(.button)
-        help.setAccessibilityLabel("Справка")
-        help.toolTip = "Справка"
-        help.setAction { [weak board] in board?.onHelp?() }
+        if let help {
+            help.setAccessibilityElement(true)
+            help.setAccessibilityRole(.button)
+            help.setAccessibilityLabel(L10n.Chrome.help)
+            help.toolTip = L10n.Chrome.help
+            help.setAction { [weak board] in board?.onHelp?() }
+        }
+        // Кнопка Славика (owner 2026-12-18): отдельная кнопка со своей
+        // логикой и анимацией, только в dev build — у юзеров её нет вовсе.
+#if PATCHES_ENABLED
+        var slavik: SlavikToolbarButton?
+        if AppVersion.isDevBuild {
+            slavik = SlavikToolbarButton.make()
+        }
+        let slavikHost: NSView? = slavik?.host
+#else
+        // Релизная сборка собрана без патчей — кнопки Славика не существует.
+        let slavikHost: NSView? = nil
+#endif
         // The update badge: the traffic lights' own material — a painted
         // gradient sphere, not glass — with a black up arrow on it (owner
         // 2026-12-14). It stands right of the green light with the same gap
@@ -340,10 +358,10 @@ final class MainWindowFactory {
         let updateBadge = UpdateBadgeHost()
         updateBadge.setAccessibilityElement(true)
         updateBadge.setAccessibilityRole(.button)
-        updateBadge.setAccessibilityLabel("Проверить обновления")
-        updateBadge.toolTip = "Проверить обновления"
-        paneToggle.setAccessibilityLabel("Открыть в отдельном окне")
-        paneToggle.toolTip = "Открыть в отдельном окне"
+        updateBadge.setAccessibilityLabel(L10n.Chrome.checkUpdates)
+        updateBadge.toolTip = L10n.Chrome.checkUpdates
+        paneToggle.setAccessibilityLabel(L10n.Chrome.openOwnWindow)
+        paneToggle.toolTip = L10n.Chrome.openOwnWindow
         paneToggle.press = { [weak board] in board?.onPopOut?() }
         // While the pane is open the close button closes it; when shut, the
         // whole section hides (the menu's ⌘⌥I brings the pane back).
@@ -352,6 +370,7 @@ final class MainWindowFactory {
         let delegate = BoardToolbarDelegate(
             searchHost: board.searchGlass.host,
             help: help,
+            slavik: slavikHost,
             paneToggle: paneToggle,
             paneClose: paneClose
         )
@@ -440,6 +459,9 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
+#if PATCHES_ENABLED
+        scene.slavik = slavik
+#endif
         updateBadge.action = { [weak scene] in scene?.onCheckUpdates?() }
         // The pane's section exists only while the pane is open (v1 «Hidden
         // while it is shut»); the tracking separator the system manages
@@ -469,7 +491,7 @@ final class MainWindowFactory {
 /// pane's section is supplied and shown/hidden by the split view controller
 /// (the window's content controller), as in Finder.
 @MainActor
-fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
+final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     private static let searchID = NSToolbarItem.Identifier("yatt.search")
     private static let paneToggleID = NSToolbarItem.Identifier("yatt.paneToggle")
     private static let paneCloseID = NSToolbarItem.Identifier("yatt.paneClose")
@@ -489,8 +511,11 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     private static let helpID = NSToolbarItem.Identifier("yatt.help")
+#if PATCHES_ENABLED
+    private static let slavikID = NSToolbarItem.Identifier("yatt.slavik")
+#endif
 
-    init(searchHost: NSView, help: GlassButton, paneToggle: NSView, paneClose: GlassButton) {
+    init(searchHost: NSView, help: GlassButton?, slavik: NSView?, paneToggle: NSView, paneClose: GlassButton) {
         super.init()
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
@@ -510,14 +535,28 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
                 capsuleHeight: SearchGlass.height
             )
         )
-        items[Self.helpID] = Self.plain(
-            Self.helpID,
-            view: Self.hosted(
-                help,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize
+        if let help {
+            items[Self.helpID] = Self.plain(
+                Self.helpID,
+                view: Self.hosted(
+                    help,
+                    capsuleWidth: Layout.titlebarItemSize,
+                    capsuleHeight: Layout.titlebarItemSize
+                )
             )
-        )
+        }
+#if PATCHES_ENABLED
+        if let slavik {
+            items[Self.slavikID] = Self.plain(
+                Self.slavikID,
+                view: Self.hosted(
+                    slavik,
+                    capsuleWidth: Layout.titlebarItemSize,
+                    capsuleHeight: Layout.titlebarItemSize
+                )
+            )
+        }
+#endif
         items[Self.paneToggleID] = Self.plain(
             Self.paneToggleID,
             view: Self.hosted(
@@ -547,8 +586,14 @@ fileprivate final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
-        // main area (v1's order).
-        [.flexibleSpace, Self.searchID, Self.helpID]
+        // main area (v1's order). The Slavik button (dev build) stands
+        // instead of the help; release builds keep the «?».
+#if PATCHES_ENABLED
+        if items[Self.slavikID] != nil {
+            return [.flexibleSpace, Self.searchID, Self.slavikID]
+        }
+#endif
+        return [.flexibleSpace, Self.searchID, Self.helpID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -728,8 +773,8 @@ final class UpdateBadgeHost: NSView {
     /// between them — then blurred. On the light theme the halo stands
     /// back at half opacity (owner 2026-12-15). Built once per kind.
     private static var plates: [String: NSImage] = [:]
-    private static func plate(halo: Bool, dark: Bool, active: Bool) -> NSImage {
-        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light") \(active)"
+    private static func plate(halo: Bool, dark: Bool, active: Bool, tone: UpdateTone) -> NSImage {
+        let key = "\(halo ? "halo" : "core") \(dark ? "dark" : "light") \(active) \(tone.rawValue)"
         if let made = plates[key] { return made }
         var sharp: NSImage!
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
@@ -738,15 +783,15 @@ final class UpdateBadgeHost: NSView {
                     x: 22 - haloSize.width / 2, y: 22 - haloSize.height / 2,
                     width: haloSize.width, height: haloSize.height
                 )
-                let tint = active ? NSColor.systemBlue : grey(dark: dark)
+                let tint = active ? tone.halo : grey(dark: dark)
                 (dark ? tint : tint.withAlphaComponent(0.5)).setFill()
                 NSBezierPath.smooth(rect, radius: rect.height / 2).fill()
             } : canvas(30) { _ in
                 let core = CGRect(x: 5, y: 7, width: 20, height: 16)
                 NSBezierPath.smooth(core, radius: core.height / 2).addClip()
                 NSGradient(colors: [
-                    (active ? NSColor.systemTeal : grey(dark: dark)).withAlphaComponent(0.8),
-                    (active ? NSColor.systemCyan : grey(dark: dark)).withAlphaComponent(0.8),
+                    (active ? tone.core[0] : grey(dark: dark)).withAlphaComponent(0.8),
+                    (active ? tone.core[1] : grey(dark: dark)).withAlphaComponent(0.8),
                 ])!.draw(
                     from: NSPoint(x: core.midX, y: core.maxY),
                     to: NSPoint(x: core.midX, y: core.maxY - core.height * 0.3611),
@@ -765,23 +810,15 @@ final class UpdateBadgeHost: NSView {
         NSColor.systemGray.highlight(withLevel: dark ? 0.25 : 0.4) ?? .systemGray
     }
 
-    /// The glyph, `arrow.up` at 9 heavy, white, with the system-blue shadow
-    /// Sketch puts under it: down 2, blur 6, baked into the canvas so
-    /// nothing clips.
-    static let glyphImage = glyph(shadow: .systemBlue)
-    private static let idleGlyphImage = glyph(shadow: .systemGray)
-
-    /// The owner's dev mark (2026-12-17): in a dev build (`swift run`, a
-    /// bundle made without `YATT_VERSION`) the arrow gives way to a small
-    /// «DEV», SF Pro Rounded heavy, white with the same shadow, so a dev
-    /// build never poses as a numbered release.
-    static let devGlyphImage = devGlyph(shadow: .systemBlue)
-    private static let idleDevGlyphImage = devGlyph(shadow: .systemGray)
-
-    /// The glyph pair for the window's focus; the dev mark stands for the
-    /// arrow only in a dev build.
-    private static var glyphs: (active: NSImage, idle: NSImage) {
-        AppVersion.isDevBuild ? (devGlyphImage, idleDevGlyphImage) : (glyphImage, idleGlyphImage)
+    /// The glyph, `arrow.up` (a lock while read-only) at 9 heavy, white,
+    /// with a shadow of the tone Sketch puts under it: down 2, blur 6, baked
+    /// into the canvas so nothing clips. In a dev build (owner 2026-12-17)
+    /// a small «DEV» stands for it, so a local build never poses as a
+    /// numbered release.
+    private static func glyphs(_ tone: UpdateTone) -> (active: NSImage, idle: NSImage) {
+        AppVersion.isDevBuild
+            ? (devGlyph(shadow: tone.halo), devGlyph(shadow: .systemGray))
+            : (glyph(tone.symbol, shadow: tone.halo), glyph(tone.symbol, shadow: .systemGray))
     }
 
     /// SF Pro Rounded at a weight; the plain system font as the fallback.
@@ -806,8 +843,8 @@ final class UpdateBadgeHost: NSView {
         ))
     } }
 
-    private static func glyph(shadow: NSColor) -> NSImage { canvas(30) { context in
-        let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
+    private static func glyph(_ name: String, shadow: NSColor) -> NSImage { canvas(30) { context in
+        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)!
             .withSymbolConfiguration(
                 NSImage.SymbolConfiguration(pointSize: 9, weight: .heavy)
                     .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))!
@@ -822,19 +859,19 @@ final class UpdateBadgeHost: NSView {
 
     /// The disc's «DEV», the arrow's own point size (owner 2026-12-17): SF Pro
     /// Rounded heavy, white, with the disc's blue shadow.
-    static let devDiscGlyph: NSImage = canvas(90) { context in
+    static func devDiscGlyph(shadow: NSColor) -> NSImage { canvas(90) { context in
         let size: CGFloat = 26
         let text = NSAttributedString(string: "DEV", attributes: [
             .font: roundedFont(size, weight: .heavy),
             .foregroundColor: NSColor.white,
         ])
-        context.setShadow(offset: CGSize(width: 0, height: -4), blur: 12, color: NSColor.systemBlue.cgColor)
+        context.setShadow(offset: CGSize(width: 0, height: -4), blur: 12, color: shadow.cgColor)
         let frame = text.size()
         text.draw(in: CGRect(
             x: (90 - frame.width) / 2, y: (90 - frame.height) / 2,
             width: frame.width, height: frame.height
         ))
-    }
+    } }
 
     /// Hangs the white specks, each on its own slow loop: it drifts along a
     /// soft curve, coming out of nothing and going back (owner 2026-12-17:
@@ -893,6 +930,7 @@ final class UpdateBadgeHost: NSView {
         }
     }
 
+    private var drawnTone = UpdateTone.normal
     private var hovered = false
     private var drawing = false
     /// Rounds of the arrow's drawing, for the tests.
@@ -930,7 +968,7 @@ final class UpdateBadgeHost: NSView {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
         // The glyph with its blue shadow, both baked into the canvas; a bare
         // build shows the dev mark instead.
-        arrow.image = Self.glyphs.active
+        arrow.image = Self.glyphs(UpdateStatus.tone).active
         arrow.imageScaling = .scaleNone
         arrow.setAccessibilityElement(false)
         addTrackingArea(NSTrackingArea(
@@ -971,13 +1009,14 @@ final class UpdateBadgeHost: NSView {
         if busy, ring.animation(forKey: "turn") == nil {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.byValue = -2 * Double.pi
-            turn.duration = 0.8
+            turn.duration = Motion.Time.turn
             turn.repeatCount = .infinity
             turn.isRemovedOnCompletion = false
             ring.add(turn, forKey: "turn")
         } else if !busy {
             ring.removeAnimation(forKey: "turn")
         }
+        if drawnTone != UpdateStatus.tone { refreshPlates() }
         let wanted = UpdateStatus.available
         let changed = wanted != shown
         shown = wanted
@@ -1011,10 +1050,7 @@ final class UpdateBadgeHost: NSView {
 
     // Quick to come, softer to go, as everywhere in the bar.
     override func mouseEntered(with event: NSEvent) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            plate.animator().alphaValue = 1
-        }
+        fadePlate(to: 1, over: Motion.Time.fast)
         // SF Symbols draws on only what is drawn off: taken off at once,
         // then drawn.
         hovered = true
@@ -1044,12 +1080,25 @@ final class UpdateBadgeHost: NSView {
         }
     }
 
+    /// The plate's fade is a Core Animation one, from where it stands now.
+    private func fadePlate(to value: Float, over seconds: Double) {
+        plate.wantsLayer = true
+        guard let layer = plate.layer else { plate.alphaValue = CGFloat(value); return }
+        let from = layer.presentation()?.opacity ?? layer.opacity
+        layer.removeAnimation(forKey: "plate")
+        layer.opacity = value
+        guard from != value, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = from
+        fade.toValue = value
+        fade.duration = seconds
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "plate")
+    }
+
     override func mouseExited(with event: NSEvent) {
         hovered = false
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
-            plate.animator().alphaValue = 0
-        }
+        fadePlate(to: 0, over: Motion.Time.normal)
     }
 
     /// Puts the plates and dots up for the theme and the window's focus.
@@ -1058,9 +1107,12 @@ final class UpdateBadgeHost: NSView {
     func refreshPlates() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let active = window?.isMainWindow ?? true
-        halo.image = Self.plate(halo: true, dark: dark, active: active)
-        core.image = Self.plate(halo: false, dark: dark, active: active)
-        arrow.image = active ? Self.glyphs.active : Self.glyphs.idle
+        let tone = UpdateStatus.tone
+        drawnTone = tone
+        halo.image = Self.plate(halo: true, dark: dark, active: active, tone: tone)
+        core.image = Self.plate(halo: false, dark: dark, active: active, tone: tone)
+        let glyphs = Self.glyphs(tone)
+        arrow.image = active ? glyphs.active : glyphs.idle
         refreshDust(dark: dark)
     }
 
@@ -1139,19 +1191,20 @@ final class UpdateDisc: NSView {
         func circle(_ width: CGFloat) -> CGRect {
             CGRect(x: (side - width) / 2, y: (side - width) / 2, width: width, height: width)
         }
+        let tone = UpdateStatus.tone
         var back: NSImage!
         var front: NSImage!
         effectiveAppearance.performAsCurrentDrawingAppearance {
             back = UpdateBadgeHost.canvas(side) { _ in
-                (dark ? NSColor.systemBlue : NSColor.systemBlue.withAlphaComponent(0.5)).setFill()
+                (dark ? tone.halo : tone.halo.withAlphaComponent(0.5)).setFill()
                 NSBezierPath(ovalIn: circle(60)).fill()
             }
             front = UpdateBadgeHost.canvas(side) { _ in
                 let rect = circle(50)
                 NSBezierPath(ovalIn: rect).addClip()
                 NSGradient(colors: [
-                    NSColor.systemTeal.withAlphaComponent(0.8),
-                    NSColor.systemCyan.withAlphaComponent(0.8),
+                    tone.core[0].withAlphaComponent(0.8),
+                    tone.core[1].withAlphaComponent(0.8),
                 ])!.draw(
                     from: NSPoint(x: rect.midX, y: rect.maxY),
                     to: NSPoint(x: rect.midX, y: rect.maxY - rect.height * 0.3611),
@@ -1163,12 +1216,12 @@ final class UpdateDisc: NSView {
         core.image = UpdateBadgeHost.blurred(front, radius: 3)
         // A dev build shows the dev mark instead of the arrow (owner
         // 2026-12-17), at the arrow's own point size.
-        arrow.image = AppVersion.isDevBuild ? UpdateBadgeHost.devDiscGlyph : UpdateBadgeHost.canvas(side) { context in
-            let symbol = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)!
+        arrow.image = AppVersion.isDevBuild ? UpdateBadgeHost.devDiscGlyph(shadow: tone.halo) : UpdateBadgeHost.canvas(side) { context in
+            let symbol = NSImage(systemSymbolName: tone.symbol, accessibilityDescription: nil)!
                 .withSymbolConfiguration(
                     NSImage.SymbolConfiguration(pointSize: 26, weight: .heavy)
                         .applying(NSImage.SymbolConfiguration(paletteColors: [.white])))!
-            context.setShadow(offset: CGSize(width: 0, height: -4), blur: 12, color: NSColor.systemBlue.cgColor)
+            context.setShadow(offset: CGSize(width: 0, height: -4), blur: 12, color: tone.halo.cgColor)
             symbol.draw(in: CGRect(
                 x: (side - symbol.size.width) / 2, y: (side - symbol.size.height) / 2,
                 width: symbol.size.width, height: symbol.size.height

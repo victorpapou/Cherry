@@ -692,6 +692,12 @@ public protocol CoreProtocol: AnyObject, Sendable {
     func settings()  -> Settings
     
     /**
+     * Quitting: columns rebuilt without deleted tasks (no tombstones in the
+     * files), trash older than a week erased, everything written.
+     */
+    func shutdown() throws 
+    
+    /**
      * Whether the open page at `address` is on the list.
      */
     func siteBlocked(address: String)  -> Bool
@@ -1017,6 +1023,18 @@ open func settings() -> Settings  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Quitting: columns rebuilt without deleted tasks (no tombstones in the
+     * files), trash older than a week erased, everything written.
+     */
+open func shutdown()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_shutdown(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -1650,16 +1668,18 @@ public struct PageBlock: Equatable, Hashable {
     public var name: String
     public var path: String
     public var text: String
+    public var width: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, kind: String, assetId: String, name: String, path: String, text: String) {
+    public init(id: String, kind: String, assetId: String, name: String, path: String, text: String, width: UInt32) {
         self.id = id
         self.kind = kind
         self.assetId = assetId
         self.name = name
         self.path = path
         self.text = text
+        self.width = width
     }
 
     
@@ -1683,7 +1703,8 @@ public struct FfiConverterTypePageBlock: FfiConverterRustBuffer {
                 assetId: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 path: FfiConverterString.read(from: &buf), 
-                text: FfiConverterString.read(from: &buf)
+                text: FfiConverterString.read(from: &buf), 
+                width: FfiConverterUInt32.read(from: &buf)
         )
     }
 
@@ -1694,6 +1715,7 @@ public struct FfiConverterTypePageBlock: FfiConverterRustBuffer {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterString.write(value.path, into: &buf)
         FfiConverterString.write(value.text, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
     }
 }
 
@@ -1927,6 +1949,10 @@ public struct TaskRow: Equatable, Hashable {
      * The page has words in it.
      */
     public var hasNote: Bool
+    /**
+     * The due date, `YYYY-MM-DD`.
+     */
+    public var due: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1942,7 +1968,10 @@ public struct TaskRow: Equatable, Hashable {
          */images: [String], 
         /**
          * The page has words in it.
-         */hasNote: Bool = false) {
+         */hasNote: Bool = false, 
+        /**
+         * The due date, `YYYY-MM-DD`.
+         */due: String? = nil) {
         self.id = id
         self.taskId = taskId
         self.title = title
@@ -1951,6 +1980,7 @@ public struct TaskRow: Equatable, Hashable {
         self.parent = parent
         self.images = images
         self.hasNote = hasNote
+        self.due = due
     }
 
     
@@ -1976,7 +2006,8 @@ public struct FfiConverterTypeTaskRow: FfiConverterRustBuffer {
                 depth: FfiConverterUInt32.read(from: &buf), 
                 parent: FfiConverterOptionString.read(from: &buf), 
                 images: FfiConverterSequenceString.read(from: &buf), 
-                hasNote: FfiConverterBool.read(from: &buf)
+                hasNote: FfiConverterBool.read(from: &buf), 
+                due: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -1989,6 +2020,7 @@ public struct FfiConverterTypeTaskRow: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.parent, into: &buf)
         FfiConverterSequenceString.write(value.images, into: &buf)
         FfiConverterBool.write(value.hasNote, into: &buf)
+        FfiConverterOptionString.write(value.due, into: &buf)
     }
 }
 
@@ -2237,8 +2269,17 @@ public indirect enum Command: Equatable, Hashable {
     
     /**
      * Reorder a page block of task `id`: before `before`, or last.
+     * Markdown at the end of the note; `![…](/path)` lines become pictures.
      */
+    case appendNote(id: String, markdown: String
+    )
     case setPageContent(id: String, items: [PageItem]
+    )
+    case addTable(id: String, markdown: String
+    )
+    case setTable(id: String, block: String, markdown: String
+    )
+    case setMediaWidth(id: String, block: String, width: UInt32
     )
     case moveBlock(id: String, block: String, before: String?
     )
@@ -2256,6 +2297,10 @@ public indirect enum Command: Equatable, Hashable {
     case removeImage(id: String, assetId: String
     )
     case rename(id: String, title: String
+    )
+    case mergeUp(id: String, title: String, items: [PageItem]
+    )
+    case setDue(id: String, due: String?
     )
     case toggle(id: String
     )
@@ -2304,71 +2349,89 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         let variant: Int32 = try readInt(&buf)
         switch variant {
         
-        case 1: return .setPageContent(id: try FfiConverterString.read(from: &buf), items: try FfiConverterSequenceTypePageItem.read(from: &buf)
+        case 1: return .appendNote(id: try FfiConverterString.read(from: &buf), markdown: try FfiConverterString.read(from: &buf)
         )
         
-        case 2: return .moveBlock(id: try FfiConverterString.read(from: &buf), block: try FfiConverterString.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
+        case 2: return .setPageContent(id: try FfiConverterString.read(from: &buf), items: try FfiConverterSequenceTypePageItem.read(from: &buf)
         )
         
-        case 3: return .setDone(id: try FfiConverterString.read(from: &buf), done: try FfiConverterBool.read(from: &buf)
+        case 3: return .addTable(id: try FfiConverterString.read(from: &buf), markdown: try FfiConverterString.read(from: &buf)
         )
         
-        case 4: return .batch(commands: try FfiConverterSequenceTypeCommand.read(from: &buf)
+        case 4: return .setTable(id: try FfiConverterString.read(from: &buf), block: try FfiConverterString.read(from: &buf), markdown: try FfiConverterString.read(from: &buf)
         )
         
-        case 5: return .create(column: try FfiConverterTypeColumnId.read(from: &buf), after: try FfiConverterOptionString.read(from: &buf), parent: try FfiConverterOptionString.read(from: &buf), title: try FfiConverterString.read(from: &buf)
+        case 5: return .setMediaWidth(id: try FfiConverterString.read(from: &buf), block: try FfiConverterString.read(from: &buf), width: try FfiConverterUInt32.read(from: &buf)
         )
         
-        case 6: return .addImage(id: try FfiConverterString.read(from: &buf), path: try FfiConverterString.read(from: &buf)
+        case 6: return .moveBlock(id: try FfiConverterString.read(from: &buf), block: try FfiConverterString.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 7: return .removeImage(id: try FfiConverterString.read(from: &buf), assetId: try FfiConverterString.read(from: &buf)
+        case 7: return .setDone(id: try FfiConverterString.read(from: &buf), done: try FfiConverterBool.read(from: &buf)
         )
         
-        case 8: return .rename(id: try FfiConverterString.read(from: &buf), title: try FfiConverterString.read(from: &buf)
+        case 8: return .batch(commands: try FfiConverterSequenceTypeCommand.read(from: &buf)
         )
         
-        case 9: return .toggle(id: try FfiConverterString.read(from: &buf)
+        case 9: return .create(column: try FfiConverterTypeColumnId.read(from: &buf), after: try FfiConverterOptionString.read(from: &buf), parent: try FfiConverterOptionString.read(from: &buf), title: try FfiConverterString.read(from: &buf)
         )
         
-        case 10: return .delete(ids: try FfiConverterSequenceString.read(from: &buf)
+        case 10: return .addImage(id: try FfiConverterString.read(from: &buf), path: try FfiConverterString.read(from: &buf)
         )
         
-        case 11: return .indent(id: try FfiConverterString.read(from: &buf)
+        case 11: return .removeImage(id: try FfiConverterString.read(from: &buf), assetId: try FfiConverterString.read(from: &buf)
         )
         
-        case 12: return .outdent(id: try FfiConverterString.read(from: &buf)
+        case 12: return .rename(id: try FfiConverterString.read(from: &buf), title: try FfiConverterString.read(from: &buf)
         )
         
-        case 13: return .move(ids: try FfiConverterSequenceString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), after: try FfiConverterOptionString.read(from: &buf)
+        case 13: return .mergeUp(id: try FfiConverterString.read(from: &buf), title: try FfiConverterString.read(from: &buf), items: try FfiConverterSequenceTypePageItem.read(from: &buf)
         )
         
-        case 14: return .place(id: try FfiConverterString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), parent: try FfiConverterOptionString.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
+        case 14: return .setDue(id: try FfiConverterString.read(from: &buf), due: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 15: return .duplicate(id: try FfiConverterString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), parent: try FfiConverterOptionString.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
+        case 15: return .toggle(id: try FfiConverterString.read(from: &buf)
         )
         
-        case 16: return .setAutoMoveDone(enabled: try FfiConverterBool.read(from: &buf)
+        case 16: return .delete(ids: try FfiConverterSequenceString.read(from: &buf)
         )
         
-        case 17: return .setWorkingColumn(column: try FfiConverterTypeColumnId.read(from: &buf)
+        case 17: return .indent(id: try FfiConverterString.read(from: &buf)
         )
         
-        case 18: return .setTimerSettings(settings: try FfiConverterTypeTimerSettings.read(from: &buf)
+        case 18: return .outdent(id: try FfiConverterString.read(from: &buf)
         )
         
-        case 19: return .timerStartPause
+        case 19: return .move(ids: try FfiConverterSequenceString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), after: try FfiConverterOptionString.read(from: &buf)
+        )
         
-        case 20: return .timerStopwatch
+        case 20: return .place(id: try FfiConverterString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), parent: try FfiConverterOptionString.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
+        )
         
-        case 21: return .timerStop
+        case 21: return .duplicate(id: try FfiConverterString.read(from: &buf), to: try FfiConverterTypeColumnId.read(from: &buf), parent: try FfiConverterOptionString.read(from: &buf), before: try FfiConverterOptionString.read(from: &buf)
+        )
         
-        case 22: return .timerSkip
+        case 22: return .setAutoMoveDone(enabled: try FfiConverterBool.read(from: &buf)
+        )
         
-        case 23: return .undo
+        case 23: return .setWorkingColumn(column: try FfiConverterTypeColumnId.read(from: &buf)
+        )
         
-        case 24: return .redo
+        case 24: return .setTimerSettings(settings: try FfiConverterTypeTimerSettings.read(from: &buf)
+        )
+        
+        case 25: return .timerStartPause
+        
+        case 26: return .timerStopwatch
+        
+        case 27: return .timerStop
+        
+        case 28: return .timerSkip
+        
+        case 29: return .undo
+        
+        case 30: return .redo
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -2378,32 +2441,58 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         switch value {
         
         
-        case let .setPageContent(id,items):
+        case let .appendNote(id,markdown):
             writeInt(&buf, Int32(1))
+            FfiConverterString.write(id, into: &buf)
+            FfiConverterString.write(markdown, into: &buf)
+            
+        
+        case let .setPageContent(id,items):
+            writeInt(&buf, Int32(2))
             FfiConverterString.write(id, into: &buf)
             FfiConverterSequenceTypePageItem.write(items, into: &buf)
             
         
+        case let .addTable(id,markdown):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(id, into: &buf)
+            FfiConverterString.write(markdown, into: &buf)
+            
+        
+        case let .setTable(id,block,markdown):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(id, into: &buf)
+            FfiConverterString.write(block, into: &buf)
+            FfiConverterString.write(markdown, into: &buf)
+            
+        
+        case let .setMediaWidth(id,block,width):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(id, into: &buf)
+            FfiConverterString.write(block, into: &buf)
+            FfiConverterUInt32.write(width, into: &buf)
+            
+        
         case let .moveBlock(id,block,before):
-            writeInt(&buf, Int32(2))
+            writeInt(&buf, Int32(6))
             FfiConverterString.write(id, into: &buf)
             FfiConverterString.write(block, into: &buf)
             FfiConverterOptionString.write(before, into: &buf)
             
         
         case let .setDone(id,done):
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(7))
             FfiConverterString.write(id, into: &buf)
             FfiConverterBool.write(done, into: &buf)
             
         
         case let .batch(commands):
-            writeInt(&buf, Int32(4))
+            writeInt(&buf, Int32(8))
             FfiConverterSequenceTypeCommand.write(commands, into: &buf)
             
         
         case let .create(column,after,parent,title):
-            writeInt(&buf, Int32(5))
+            writeInt(&buf, Int32(9))
             FfiConverterTypeColumnId.write(column, into: &buf)
             FfiConverterOptionString.write(after, into: &buf)
             FfiConverterOptionString.write(parent, into: &buf)
@@ -2411,52 +2500,65 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             
         
         case let .addImage(id,path):
-            writeInt(&buf, Int32(6))
+            writeInt(&buf, Int32(10))
             FfiConverterString.write(id, into: &buf)
             FfiConverterString.write(path, into: &buf)
             
         
         case let .removeImage(id,assetId):
-            writeInt(&buf, Int32(7))
+            writeInt(&buf, Int32(11))
             FfiConverterString.write(id, into: &buf)
             FfiConverterString.write(assetId, into: &buf)
             
         
         case let .rename(id,title):
-            writeInt(&buf, Int32(8))
+            writeInt(&buf, Int32(12))
             FfiConverterString.write(id, into: &buf)
             FfiConverterString.write(title, into: &buf)
             
         
+        case let .mergeUp(id,title,items):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(id, into: &buf)
+            FfiConverterString.write(title, into: &buf)
+            FfiConverterSequenceTypePageItem.write(items, into: &buf)
+            
+        
+        case let .setDue(id,due):
+            writeInt(&buf, Int32(14))
+            FfiConverterString.write(id, into: &buf)
+            FfiConverterOptionString.write(due, into: &buf)
+            
+        
         case let .toggle(id):
-            writeInt(&buf, Int32(9))
+            writeInt(&buf, Int32(15))
             FfiConverterString.write(id, into: &buf)
             
         
         case let .delete(ids):
-            writeInt(&buf, Int32(10))
+            writeInt(&buf, Int32(16))
             FfiConverterSequenceString.write(ids, into: &buf)
             
         
         case let .indent(id):
-            writeInt(&buf, Int32(11))
+            writeInt(&buf, Int32(17))
             FfiConverterString.write(id, into: &buf)
             
         
         case let .outdent(id):
-            writeInt(&buf, Int32(12))
+            writeInt(&buf, Int32(18))
             FfiConverterString.write(id, into: &buf)
             
         
         case let .move(ids,to,after):
-            writeInt(&buf, Int32(13))
+            writeInt(&buf, Int32(19))
             FfiConverterSequenceString.write(ids, into: &buf)
             FfiConverterTypeColumnId.write(to, into: &buf)
             FfiConverterOptionString.write(after, into: &buf)
             
         
         case let .place(id,to,parent,before):
-            writeInt(&buf, Int32(14))
+            writeInt(&buf, Int32(20))
             FfiConverterString.write(id, into: &buf)
             FfiConverterTypeColumnId.write(to, into: &buf)
             FfiConverterOptionString.write(parent, into: &buf)
@@ -2464,7 +2566,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             
         
         case let .duplicate(id,to,parent,before):
-            writeInt(&buf, Int32(15))
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(id, into: &buf)
             FfiConverterTypeColumnId.write(to, into: &buf)
             FfiConverterOptionString.write(parent, into: &buf)
@@ -2472,42 +2574,42 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             
         
         case let .setAutoMoveDone(enabled):
-            writeInt(&buf, Int32(16))
+            writeInt(&buf, Int32(22))
             FfiConverterBool.write(enabled, into: &buf)
             
         
         case let .setWorkingColumn(column):
-            writeInt(&buf, Int32(17))
+            writeInt(&buf, Int32(23))
             FfiConverterTypeColumnId.write(column, into: &buf)
             
         
         case let .setTimerSettings(settings):
-            writeInt(&buf, Int32(18))
+            writeInt(&buf, Int32(24))
             FfiConverterTypeTimerSettings.write(settings, into: &buf)
             
         
         case .timerStartPause:
-            writeInt(&buf, Int32(19))
+            writeInt(&buf, Int32(25))
         
         
         case .timerStopwatch:
-            writeInt(&buf, Int32(20))
+            writeInt(&buf, Int32(26))
         
         
         case .timerStop:
-            writeInt(&buf, Int32(21))
+            writeInt(&buf, Int32(27))
         
         
         case .timerSkip:
-            writeInt(&buf, Int32(22))
+            writeInt(&buf, Int32(28))
         
         
         case .undo:
-            writeInt(&buf, Int32(23))
+            writeInt(&buf, Int32(29))
         
         
         case .redo:
-            writeInt(&buf, Int32(24))
+            writeInt(&buf, Int32(30))
         
         }
     }
@@ -3064,6 +3166,59 @@ fileprivate struct FfiConverterSequenceTypeCommand: FfiConverterRustBuffer {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
+    public static func write(_ value: [String: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+/**
+ * The interface words from the core's Fluent files: one place for every
+ * platform, the Swift facade looks words up by key (owner 2026-12-18).
+ */
+public func l10nText(key: String, locale: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_func_l10n_text(
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(locale),uniffiCallStatus
+    )
+})
+}
+/**
+ * The same, with `{ $name }` placeholders filled from `args` (owner
+ * 2026-12-18): the words that carry a number, a name or an error.
+ */
+public func l10nTextArgs(key: String, locale: String, args: [String: String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_func_l10n_text_args(
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(locale),
+        FfiConverterDictionaryStringString.lower(args),uniffiCallStatus
+    )
+})
+}
+
 private enum InitializationResult {
     case ok
     case contractVersionMismatch
@@ -3078,6 +3233,12 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_yatt_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_func_l10n_text() != 2260) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_func_l10n_text_args() != 3685) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_add_column() != 21030) {
         return InitializationResult.apiChecksumMismatch
@@ -3140,6 +3301,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_settings() != 43589) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_shutdown() != 48221) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_site_blocked() != 48170) {

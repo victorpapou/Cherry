@@ -1,0 +1,11 @@
+# Read by scripts/release.sh into every appcast it publishes. A value stays in
+# force for the next releases until you erase it (the appcast holds only the
+# newest one). Empty = off.
+#
+# critical_below: versions below it see the update on every launch; the app
+#                 keeps working. Env: YATT_CRITICAL_BELOW=0.4.0
+# minimum:        versions below it become read-only until updated.
+#                 Env: YATT_MIN_VERSION=0.4.0
+# Only builds that already carry this mechanism obey either of them.
+critical_below=
+minimum=

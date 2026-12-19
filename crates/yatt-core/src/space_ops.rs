@@ -156,7 +156,16 @@ impl Board {
         }
         // The counted column going away stops the timer.
         self.pause_if_tracked(column)?;
-        spaces.spaces[space].columns.remove(at);
+        // The target of ticked tasks passes on with them; an empty one hands
+        // it to the last column left.
+        let removed = spaces.spaces[space].columns.remove(at);
+        if removed.done {
+            let columns = &mut spaces.spaces[space].columns;
+            let heir = move_to
+                .and_then(|to| columns.iter().position(|c| c.id == to.file_name()))
+                .unwrap_or(columns.len() - 1);
+            columns[heir].done = true;
+        }
         self.apply_spaces(spaces)?;
         self.sync_active()
     }
@@ -277,6 +286,96 @@ mod tests {
         assert_eq!(board.snapshot(ColumnId::Backlog)[0].title, "task");
         board.delete_space(&space).unwrap();
         assert!(board.delete_space("main").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod done_column_tests {
+    use super::*;
+
+    fn tick(board: &mut Board, column: ColumnId, title: &str) {
+        board
+            .dispatch(Command::Create { column, after: None, parent: None, title: title.into() })
+            .unwrap();
+        let id = board.snapshot(column)[0].id.clone();
+        board.dispatch(Command::Toggle { id }).unwrap();
+    }
+
+    fn titles(board: &Board, column: ColumnId) -> Vec<String> {
+        board.snapshot(column).into_iter().map(|row| row.title).collect()
+    }
+
+    fn done_columns(board: &Board, space: usize) -> Vec<ColumnId> {
+        board.spaces()[space].columns.iter().filter(|c| c.done).map(|c| ColumnId::new(&c.id)).collect()
+    }
+
+    #[test]
+    fn a_new_target_takes_ticks_at_once_and_survives_restart() {
+        let dir = std::env::temp_dir().join(format!("yatt-done-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        let (backlog, work, review, done) =
+            (ColumnId::Backlog, ColumnId::InProgress, ColumnId::Review, ColumnId::Done);
+        tick(&mut board, backlog, "old");
+        assert_eq!(titles(&board, done), ["old"]);
+
+        board.set_done_column(review).unwrap();
+        assert_eq!(done_columns(&board, 0), [review]);
+        tick(&mut board, backlog, "new");
+        assert_eq!(titles(&board, review), ["new"]);
+        // What was ticked before stays where it is.
+        assert_eq!(titles(&board, done), ["old"]);
+
+        // Set twice, then changed again straight away.
+        board.set_done_column(review).unwrap();
+        board.set_done_column(work).unwrap();
+        tick(&mut board, backlog, "third");
+        assert_eq!(titles(&board, work), ["third"]);
+
+        // Undo returns the task whatever the target is now; redo repeats it.
+        board.set_done_column(done).unwrap();
+        board.dispatch(Command::Undo).unwrap();
+        assert_eq!(titles(&board, backlog), ["third"]);
+        board.dispatch(Command::Redo).unwrap();
+        assert_eq!(titles(&board, work), ["third"]);
+
+        // Another space keeps a target of its own; a renamed and moved
+        // column stays the target.
+        let space = board.create_space("Work").unwrap();
+        let first = ColumnId::new(&board.spaces()[1].columns[0].id);
+        board.set_done_column(review).unwrap();
+        board.update_column(review, "Checked", "star").unwrap();
+        board.move_column(review, 0).unwrap();
+        assert_eq!(done_columns(&board, 1).len(), 1);
+        board.set_done_column(first).unwrap();
+        assert_eq!(done_columns(&board, 0), [review]);
+        board.view_space(&space).unwrap();
+        board.view_space("main").unwrap();
+        board.flush().unwrap();
+        drop(board);
+
+        let mut board = Board::open(&dir).unwrap();
+        assert_eq!(done_columns(&board, 0), [review]);
+        assert_eq!(done_columns(&board, 1), [first]);
+        tick(&mut board, backlog, "after restart");
+        assert_eq!(titles(&board, review)[0], "after restart");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deleting_the_target_hands_it_on() {
+        let dir = std::env::temp_dir().join(format!("yatt-done-{}", uuid::Uuid::new_v4()));
+        let mut board = Board::open(&dir).unwrap();
+        tick(&mut board, ColumnId::Backlog, "moved");
+        board.delete_column(ColumnId::Done, Some(ColumnId::InProgress)).unwrap();
+        assert_eq!(done_columns(&board, 0), [ColumnId::InProgress]);
+        tick(&mut board, ColumnId::Backlog, "next");
+        assert_eq!(titles(&board, ColumnId::InProgress), ["next", "moved"]);
+
+        // An empty target goes to the last column left.
+        board.set_done_column(ColumnId::Backlog).unwrap();
+        board.delete_column(ColumnId::Backlog, None).unwrap();
+        assert_eq!(done_columns(&board, 0), [ColumnId::Review]);
         fs::remove_dir_all(dir).unwrap();
     }
 }

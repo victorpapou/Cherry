@@ -54,7 +54,7 @@ enum DayLog {
     }
 
     static func text(_ minutes: Int) -> String {
-        minutes < 60 ? "\(minutes) м" : "\(minutes / 60) ч \(minutes % 60) м"
+        minutes < 60 ? L10n.Duration.minutesShort(minutes) : L10n.Duration.hoursMinutesShort(minutes / 60, "\(minutes % 60)")
     }
 }
 
@@ -69,11 +69,11 @@ final class TimeLogModel: ObservableObject {
     @Published var daysAgo = 0 { didSet { reload() } }
     @Published private(set) var items: [Item] = []
     private let store: BoardStore
-    private let file: URL
+    private let dataDir: URL
 
     init(store: BoardStore, dataDir: URL) {
         self.store = store
-        file = dataDir.appendingPathComponent("timelog.jsonl")
+        self.dataDir = dataDir
         reload()
     }
 
@@ -85,9 +85,15 @@ final class TimeLogModel: ObservableObject {
 
     func reload() {
         guard let interval = Calendar.current.dateInterval(of: .day, for: day) else { return }
-        let spent = DayLog.spent(
-            (try? String(contentsOf: file, encoding: .utf8)) ?? "", on: interval, now: Date()
-        )
+        // Every space keeps a log of its own.
+        let spaces = dataDir.appendingPathComponent("spaces")
+        let logs = [dataDir] + ((try? FileManager.default.contentsOfDirectory(
+            at: spaces, includingPropertiesForKeys: nil
+        )) ?? [])
+        let text = logs.compactMap {
+            try? String(contentsOf: $0.appendingPathComponent("timelog.jsonl"), encoding: .utf8)
+        }.joined(separator: "\n")
+        let spent = DayLog.spent(text, on: interval, now: Date())
         var titles: [String: String] = [:]
         for column in ColumnId.all {
             for row in store.snapshot(column) { titles[row.taskId] = row.title }
@@ -95,7 +101,7 @@ final class TimeLogModel: ObservableObject {
         var named = spent.compactMap { id, ms in titles[id].map { Item(id: id, title: $0, ms: ms) } }
             .sorted { $0.ms > $1.ms }
         let rest = spent.filter { titles[$0.key] == nil }.values.reduce(0, +)
-        if rest > 0 { named.append(Item(id: "", title: "Другие спейсы и удалённые", ms: rest)) }
+        if rest > 0 { named.append(Item(id: "", title: L10n.TimeLog.others, ms: rest)) }
         items = named
     }
 
@@ -103,14 +109,14 @@ final class TimeLogModel: ObservableObject {
 
     func report(step: Int) -> String {
         let lines = items.map { "\($0.title) — \(DayLog.text(DayLog.minutes($0.ms, step: step)))" }
-        return ([title] + lines + ["Всего: \(DayLog.text(total(step: step)))"]).joined(separator: "\n")
+        return ([title] + lines + [L10n.TimeLog.reportTotal(DayLog.text(total(step: step)))]).joined(separator: "\n")
     }
 
     func csv(step: Int) -> String {
         let lines = items.map {
             "\"\($0.title.replacingOccurrences(of: "\"", with: "\"\""))\",\(DayLog.minutes($0.ms, step: step))"
         }
-        return (["Задача,Минуты"] + lines).joined(separator: "\n") + "\n"
+        return ([L10n.TimeLog.csvHeader] + lines).joined(separator: "\n") + "\n"
     }
 }
 
@@ -152,7 +158,7 @@ struct CopyButton: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
         } label: {
             Label {
-                Text("Скопировать")
+                Text(L10n.Common.copy)
             } icon: {
                 SwapIcon(symbol: copied ? "checkmark" : "doc.on.doc").frame(width: 16, height: 16)
             }
@@ -173,21 +179,21 @@ private struct TimeLogView: View {
                 Text(model.title).font(.system(size: 15, weight: .semibold))
                 Spacer()
             }
-            PropertyRow(symbol: "sum", name: "Всего", value: DayLog.text(model.total(step: step)), nameWidth: 200)
+            PropertyRow(symbol: "sum", name: L10n.Common.total, value: DayLog.text(model.total(step: step)), nameWidth: 200)
             HStack(spacing: 8) {
-                Label("Округлять", systemImage: "circle.dashed")
+                Label(L10n.TimeLog.round, systemImage: "circle.dashed")
                     .foregroundStyle(.secondary).font(.system(size: 13))
                     .frame(width: 200, alignment: .leading)
                 Picker("", selection: $step) {
-                    Text("нет").tag(0)
-                    Text("5 м").tag(5)
-                    Text("10 м").tag(10)
+                    Text(L10n.TimeLog.roundOff).tag(0)
+                    Text(L10n.TimeLog.round5).tag(5)
+                    Text(L10n.TimeLog.round10).tag(10)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             Divider()
             if model.items.isEmpty {
-                Text("В этот день время не считалось")
+                Text(L10n.TimeLog.empty)
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                 Spacer()
             } else {
@@ -204,7 +210,7 @@ private struct TimeLogView: View {
             }
             HStack {
                 CopyButton { model.report(step: step) }
-                Button("Сохранить CSV…") {
+                Button(L10n.TimeLog.saveCSV) {
                     let panel = NSSavePanel()
                     panel.nameFieldStringValue = "yatt-\(model.day.formatted(.iso8601.year().month().day())).csv"
                     if panel.runModal() == .OK, let url = panel.url {
@@ -239,7 +245,7 @@ final class TimeLogWindow {
                 contentRect: NSRect(x: 0, y: 0, width: 440, height: 480),
                 styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false
             )
-            made.title = "Лог времени"
+            made.title = L10n.TimeLog.title
             made.isReleasedWhenClosed = false
             made.center()
             // Where it stood, it stands again (owner 2026-12-15).

@@ -58,14 +58,14 @@ private struct DeleteForm: View {
     var body: some View {
         VStack(spacing: 14) {
             SignPlate(color: color, icon: icon)
-            Text("Удалить спейс «\(name)»?")
+            Text(L10n.Space.removeQuestion(name))
                 .font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.center)
-            Text("Задачи и файлы будут стёрты. 5 секунд это можно отменить кликом по вкладке.")
+            Text(L10n.Space.removeWarning)
                 .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                capsule("Отмена", .primary) { finish(false) }.keyboardShortcut(.cancelAction)
-                capsule("Удалить", .red) { finish(true) }
+                capsule(L10n.Common.cancel, .primary) { finish(false) }.keyboardShortcut(.cancelAction)
+                capsule(L10n.Common.delete, .red) { finish(true) }
             }
         }
         .padding(18)
@@ -109,14 +109,14 @@ private struct SpaceForm: View {
                     .buttonStyle(.plain)
                 }
             }
-            TextField("Например, Работа", text: $name)
+            TextField(L10n.Space.placeholder, text: $name)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .focused($typing)
                 .onSubmit(accept)
             HStack(spacing: 8) {
-                capsule("Отмена") { finish(nil) }.keyboardShortcut(.cancelAction)
-                capsule("Готово", action: accept).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
+                capsule(L10n.Common.cancel) { finish(nil) }.keyboardShortcut(.cancelAction)
+                capsule(L10n.Common.done, action: accept).keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
@@ -125,7 +125,9 @@ private struct SpaceForm: View {
     }
 
     private func accept() {
-        if !trimmed.isEmpty { finish((trimmed, icon)) }
+        // Имя не обязательно: спейс может остаться безымянным, вкладка
+        // покажет один значок (владелец 2026-12-18).
+        finish((trimmed, icon))
     }
 
     private func capsule(_ text: String, action: @escaping () -> Void) -> some View {
@@ -160,7 +162,7 @@ struct SheetCapsule: ButtonStyle {
                 .opacity(enabled ? 1 : 0.4)
                 .contentShape(Capsule())
                 .onHover { hovered = $0 }
-                .animation(.easeOut(duration: 0.15), value: hovered)
+                .animation(.easeOut(duration: Motion.Time.fast), value: hovered)
         }
     }
 }

@@ -26,10 +26,10 @@ final class SettingsTabsTests: XCTestCase {
 
         XCTAssertEqual(strip.pillFrame.minX, 0, accuracy: 0.5,
                        "at rest the pill lies on the first page")
-        XCTAssertEqual(strip.pillFrame.width, Radian.tab.width, accuracy: 0.5)
+        XCTAssertEqual(strip.pillFrame.width, Metrics.tab.width, accuracy: 0.5)
 
         strip.select(.pomodoro, animated: false)
-        let next = Radian.tab.width + SettingsTabs.gap
+        let next = Metrics.tab.width + SettingsTabs.gap
         XCTAssertEqual(strip.pillFrame.minX, next, accuracy: 0.5,
                        "told still, the pill lands on the second page at once")
         XCTAssertEqual(strip.openFrame.minX, next, accuracy: 0.5,
@@ -72,8 +72,8 @@ final class SettingsTabsTests: XCTestCase {
 
         // The first tab stands open: wherever the point lands on it, the
         // answer must be the glass, not one of the button's own views.
-        let tab = NSRect(x: 0, y: 0, width: Radian.tab.width, height: SettingsTabs.height)
-        let iconCenter = NSPoint(x: tab.midX, y: SettingsTabs.iconTop + Radian.iconSide / 2)
+        let tab = NSRect(x: 0, y: 0, width: Metrics.tab.width, height: SettingsTabs.height)
+        let iconCenter = NSPoint(x: tab.midX, y: SettingsTabs.iconTop + Metrics.iconSide / 2)
         let labelCenter = NSPoint(x: tab.midX, y: SettingsTabs.labelTop + 8)
         let through = [iconCenter, labelCenter, NSPoint(x: tab.midX, y: tab.midY)]
         for point in through {
@@ -86,7 +86,7 @@ final class SettingsTabsTests: XCTestCase {
 
         // On another tab the button answers: its icon's hosting view and
         // its name must not eat the press, or the click would not pick.
-        let otherX = Radian.tab.width + SettingsTabs.gap
+        let otherX = Metrics.tab.width + SettingsTabs.gap
         for point in [iconCenter, labelCenter] {
             let hit = strip.hitTest(NSPoint(x: otherX + point.x, y: point.y))
             XCTAssertTrue(hit is TabButton, "another tab's own views take the click at \(point)")

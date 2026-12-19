@@ -197,18 +197,18 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
             item.target = self
             menu.addItem(item)
         }
-        add("Открыть Yatt", "o", #selector(openClicked))
-        add("Настройки…", ",", #selector(settingsClicked))
+        add(L10n.Status.open, "o", #selector(openClicked))
+        add(L10n.Status.settings, ",", #selector(settingsClicked))
         menu.addItem(.separator())
         if state.phase == .idle {
-            add("Начать помидор", "p", #selector(pomodoroClicked))
-            add("Начать таймер", "t", #selector(stopwatchClicked))
+            add(L10n.Status.startPomodoro, "p", #selector(pomodoroClicked))
+            add(L10n.Status.startTimer, "t", #selector(stopwatchClicked))
         } else {
-            add(state.isRunning ? "Пауза" : "Продолжить", "p", #selector(pauseClicked))
-            add("Стоп", ".", #selector(stopClicked))
+            add(state.isRunning ? L10n.Common.pause : L10n.Common.resume, "p", #selector(pauseClicked))
+            add(L10n.Common.stop, ".", #selector(stopClicked))
         }
         menu.addItem(.separator())
-        add("Завершить Yatt", "q", #selector(quitClicked))
+        add(L10n.Status.quit, "q", #selector(quitClicked))
         // As the item's own menu the system places it under the bar; popped up
         // from the button it ran off the screen's top and grew a scroll arrow.
         statusItem.menu = menu
@@ -305,7 +305,7 @@ struct MenuPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             LensTabs(
-                labels: ["Помидор", "Таймер"], selected: stopwatch ? 1 : 0,
+                labels: [L10n.Status.pomodoroTab, L10n.Status.timerTab], selected: stopwatch ? 1 : 0,
                 width: 280 - 2 * Layout.listPadX, select: { owner?.choose(stopwatch: $0 == 1) }
             )
             .fixedSize()
@@ -320,10 +320,10 @@ struct MenuPanel: View {
                 .frame(height: 45)
                 Spacer()
                 if !idle {
-                    round("stop.fill", "Стоп") { owner?.stop() }
-                    if !stopwatch { round("forward.end.fill", "Пропустить") { owner?.skip() } }
+                    round("stop.fill", L10n.Common.stop) { owner?.stop() }
+                    if !stopwatch { round("forward.end.fill", L10n.Common.skip) { owner?.skip() } }
                 }
-                round(!idle && model.state?.isRunning == true ? "pause.fill" : "play.fill", "Пуск и пауза", main: true) {
+                round(!idle && model.state?.isRunning == true ? "pause.fill" : "play.fill", L10n.Status.playPause, main: true) {
                     owner?.play()
                 }
                 .keyboardShortcut(.space, modifiers: [])
@@ -333,7 +333,7 @@ struct MenuPanel: View {
             // Edge to edge, past the panel's padding.
             Divider().padding(.horizontal, -Layout.listPadX)
             if model.tasks.isEmpty {
-                Text("Нет задач в рабочей колонке").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(L10n.Status.noTasks).font(.system(size: 12)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 28)
             } else {
                 ScrollView {
@@ -400,7 +400,7 @@ private struct MenuTask: View {
                     .allowsHitTesting(false)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("Готово")
+            .buttonStyle(.plain).help(L10n.Common.done)
             Button(action: open) {
                 HStack {
                     Text(task.title).font(.system(size: Typography.taskSize)).lineLimit(1)

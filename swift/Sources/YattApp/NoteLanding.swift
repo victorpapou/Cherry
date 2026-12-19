@@ -7,8 +7,10 @@ import QuartzCore
 final class NoteLanding: NSView {
     enum Way { case landing, falling }
 
-    static let landing: CFTimeInterval = 1.9
-    static let falling: CFTimeInterval = 0.95
+    static let landing = Motion.Time.noteLand
+    static let falling = Motion.Time.noteFall
+    /// The length the flight's shape was tuned at: playing it faster keeps it.
+    private static let tuned: CGFloat = 1.9
     private static let reach: CGFloat = 70
     private static let size = CGSize(width: 18, height: 14)
     private static let radius: CGFloat = 4.5
@@ -113,7 +115,7 @@ final class NoteLanding: NSView {
             // turn is still finishing while the sheet settles; the last seven
             // frames are of a flat sheet.
             let start = timing(0.235, 0.34, 0.22, 0.22, 1)
-            let flat = 1 - 7 / 60 / CGFloat(landing)
+            let flat = 1 - 7 / 60 / tuned
             let first = start / 0.85
             let q = first + (1 - first) * smooth(turn, min(1, t / flat))
             let v = 0.85 * q
@@ -124,7 +126,7 @@ final class NoteLanding: NSView {
             pose.bow = 0.15 * sin(v * .pi * 2.3 + 0.5) * pow(max(1 - q, 0), 0.96)
             pose.axis = (28 + 25 * v) * .pi / 180
             pose.scale = 1 + 0.3 * depth
-            pose.alpha = min(1, 0.3 + 0.7 * t * CGFloat(landing) / 0.18)
+            pose.alpha = min(1, 0.3 + 0.7 * t * tuned / 0.18)
         case .falling:
             let u = timing(t, 0.65, 0, 0.35, 1)
             pose.at = along(wayOff, u)

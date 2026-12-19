@@ -5,7 +5,7 @@ import YattUI
 /// Changing the columns of the open space: the header's right-click menu and
 /// the «+» after the last column.
 @MainActor
-final class ColumnMenu: NSObject {
+final class ColumnMenu: NSObject, NSMenuDelegate {
     private let store: BoardStore
     /// Pending edits reach the core before the columns are rebuilt.
     var willChange: (() -> Void)?
@@ -19,11 +19,32 @@ final class ColumnMenu: NSObject {
         self.store = store
     }
 
-    func menu(for column: ColumnInfo, at index: Int, of count: Int) -> NSMenu {
-        let menu = NSMenu()
+    /// The header's menu. Filled on every opening: the checkmarks, the name
+    /// and the sign change under a column that stays on the board.
+    func menu(for column: ColumnId) -> NSMenu {
+        let menu = ColumnHeaderMenu()
+        menu.column = column
         menu.autoenablesItems = false
-        menu.addItem(item("Переименовать") { [weak self] _ in self?.editTitle?(column.id) })
-        let icons = NSMenuItem(title: "Значок", action: nil, keyEquivalent: "")
+        menu.delegate = self
+        menuNeedsUpdate(menu)
+        return menu
+    }
+
+    /// The column as the store has it now.
+    func info(_ id: ColumnId) -> ColumnInfo? {
+        store.columns.first { $0.id == id }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let id = (menu as? ColumnHeaderMenu)?.column,
+              let index = store.columns.firstIndex(where: { $0.id == id }) else { return }
+        menu.removeAllItems()
+        fill(menu, for: store.columns[index], at: index, of: store.columns.count)
+    }
+
+    private func fill(_ menu: NSMenu, for column: ColumnInfo, at index: Int, of count: Int) {
+        menu.addItem(item(L10n.Common.rename) { [weak self] _ in self?.editTitle?(column.id) })
+        let icons = NSMenuItem(title: L10n.ColumnMenu.icon, action: nil, keyEquivalent: "")
         icons.submenu = NSMenu()
         for name in Self.icons {
             let choice = item("") { [weak self] _ in
@@ -34,33 +55,32 @@ final class ColumnMenu: NSObject {
             icons.submenu?.addItem(choice)
         }
         menu.addItem(icons)
-        let done = item("Сюда уходят выполненные") { [weak self] _ in
+        let done = item(L10n.ColumnMenu.doneGoes) { [weak self] _ in
             self?.perform { try self?.store.setDoneColumn(column.id) }
         }
         done.state = column.done ? .on : .off
         menu.addItem(done)
-        let timer = item("Считать здесь время") { [weak self] _ in
+        let timer = item(L10n.ColumnMenu.countTime) { [weak self] _ in
             self?.perform { self?.store.trackColumn(column.id) }
         }
         timer.state = store.spaces.first { $0.id == store.currentSpace }?.tracked == column.id ? .on : .off
         menu.addItem(timer)
         menu.addItem(.separator())
-        let left = item("Сдвинуть влево") { [weak self] _ in
+        let left = item(L10n.ColumnMenu.moveLeft) { [weak self] _ in
             self?.perform { try self?.store.moveColumn(column.id, to: index - 1) }
         }
         left.isEnabled = index > 0
         menu.addItem(left)
-        let right = item("Сдвинуть вправо") { [weak self] _ in
+        let right = item(L10n.ColumnMenu.moveRight) { [weak self] _ in
             self?.perform { try self?.store.moveColumn(column.id, to: index + 1) }
         }
         right.isEnabled = index + 1 < count
         menu.addItem(right)
         menu.addItem(.separator())
-        menu.addItem(item("Добавить колонку…") { [weak self] in self?.add(in: $0) })
-        let remove = item("Удалить колонку…") { [weak self] in self?.delete(column, in: $0) }
+        menu.addItem(item(L10n.ColumnMenu.add) { [weak self] in self?.add(in: $0) })
+        let remove = item(L10n.ColumnMenu.remove) { [weak self] in self?.delete(column, in: $0) }
         remove.isEnabled = count > 1
         menu.addItem(remove)
-        return menu
     }
 
     private var iconPopover: GlassMenu?
@@ -88,7 +108,7 @@ final class ColumnMenu: NSObject {
     }
 
     func add(in window: NSWindow) {
-        ask("Новая колонка", "", window) { [weak self] in try self?.store.addColumn(name: $0) }
+        ask(L10n.ColumnMenu.newColumn, "", window) { [weak self] in try self?.store.addColumn(name: $0) }
     }
 
     private func delete(_ column: ColumnInfo, in window: NSWindow) {
@@ -96,19 +116,18 @@ final class ColumnMenu: NSObject {
         let empty = store.snapshot(column.id).isEmpty
         let counted = store.spaces.first { $0.id == store.currentSpace }?.tracked == column.id
         let alert = NSAlert()
-        alert.messageText = "Удалить колонку «\(column.name)»?"
+        alert.messageText = L10n.ColumnMenu.removeQuestion(column.name)
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
         if !empty {
-            alert.informativeText = "Задачи из неё переедут в колонку:"
+            alert.informativeText = L10n.ColumnMenu.removeMoves
             popup.addItems(withTitles: others.map(\.name))
             alert.accessoryView = popup
         }
         if counted {
-            alert.informativeText = "Идущий здесь таймер остановится, время останется в записи. "
-                + alert.informativeText
+            alert.informativeText = L10n.ColumnMenu.removeTimer + " " + alert.informativeText
         }
-        alert.addButton(withTitle: "Удалить")
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: L10n.Common.delete)
+        alert.addButton(withTitle: L10n.Common.cancel)
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             let target = empty ? nil : others[max(popup.indexOfSelectedItem, 0)].id
@@ -144,6 +163,10 @@ final class ColumnMenu: NSObject {
     }
 }
 
+private final class ColumnHeaderMenu: NSMenu {
+    var column: ColumnId?
+}
+
 /// A one-line question in a sheet.
 @MainActor
 enum NamePrompt {
@@ -158,7 +181,7 @@ enum NamePrompt {
         field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         var tile: NameTile?
         if let symbol {
-            field.placeholderString = "Например, Работа"
+            field.placeholderString = L10n.ColumnMenu.placeholder
             let box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 24 + 16 + NameTile.side))
             let made = NameTile(symbol: symbol)
             made.frame.origin = NSPoint(x: (240 - NameTile.side) / 2, y: 24 + 16)
@@ -169,8 +192,8 @@ enum NamePrompt {
         } else {
             alert.accessoryView = field
         }
-        alert.addButton(withTitle: "Готово")
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: L10n.Common.done)
+        alert.addButton(withTitle: L10n.Common.cancel)
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { response in
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)

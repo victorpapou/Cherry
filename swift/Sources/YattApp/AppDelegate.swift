@@ -1,5 +1,6 @@
 import AppKit
 import Sparkle
+import UserNotifications
 import YattFFIBindings
 import YattUI
 
@@ -104,6 +105,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         dataURL = URL(fileURLWithPath: dataDir)
         noteWindows = NoteWindows(store: store)
+#if PATCHES_ENABLED
+        // Славик (dev build) работает теми же тулами, что и MCP-агент.
+        SlavikBridge.shared.tools = AgentTools(store: store) { [weak self] in
+            self?.noteWindows?.flush()
+            self?.scene?.board.flushPendingEdits()
+        }
+#endif
+        // Проверка после обновления (owner 2026-12-19): обновление по Sparkle
+        // ставит релизный бинарь, в котором личных патчей нет. Если они были
+        // включены — предупредить один раз.
+        if Patches.checkAfterLaunch() {
+            Patches.warnPatchesLost()
+        }
         // The windows that stood open at the last quit come back (owner
         // 2026-12-15); the notes wait for the tasks to be in.
         let openAtQuit = UserDefaults.standard.stringArray(forKey: "openWindowsAtQuit") ?? []
@@ -134,6 +148,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // It stands in its own window now.
             self?.scene?.inspectorItem.animator().isCollapsed = true
         }
+        noteWindows?.onDock = { [weak self] taskId in
+            guard let self else { return }
+            paneTaskId = taskId
+            refreshPane()
+            showMainWindow()
+            self.scene?.window.deminiaturize(nil)
+            self.scene?.showInspector()
+        }
         scene.board.onSpaceSwitch = { [weak self] in
             self?.paneTaskId = nil
             self?.refreshPane()
@@ -143,11 +165,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let board else { return change() }
             board.tick(taskId, change)
         }
+        scene.pane.onOpenTask = { [weak self] taskId in
+            self?.paneTaskId = taskId
+            self?.refreshPane()
+        }
         scene.pane.onEscape = { [weak self] in
             if let id = self?.paneTaskId { self?.focusTask(id) }
         }
         scene.show()
+        UpdateLock.hostWindow = { [weak self] in self?.panelHost() }
+        UpdateLock.update = { [weak self] in self?.checkForUpdatesAction(nil) }
         if FocusMode.isOn { applyFocusMode() }
+        // A crash since the last launch offers its report once: the stale
+        // logs are erased first, the week keeps nothing forever
+        // (owner 2026-12-18).
+        // Dev aid: the toast as if the app had just crashed; the value is
+        // the delay in seconds («6» — show at 6 s, default 1.5).
+        let envToastDelay = ProcessInfo.processInfo.environment["YATT_CRASH_TOAST"]
+            .flatMap(Double.init)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (envToastDelay ?? 1.5)) { [weak self] in
+            MainActor.assumeIsolated {
+                CrashReports.purgeStale()
+                let report = envToastDelay != nil
+                    ? CrashReports.reports().last
+                    : CrashReports.unseen()
+                guard let report else { return }
+                CrashReports.markSeen(report)
+                self?.scene?.board.showCrashToast(report, demo: envToastDelay != nil)
+            }
+        }
         NotificationCenter.default.addObserver(
             forName: FocusMode.changed, object: nil, queue: .main
         ) { [weak self] _ in
@@ -162,6 +208,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         setUpTimer(core: core, store: store, scene: scene)
+
+        // A minimum build learned earlier holds from the start, feed or not.
+        UpdateLock.willLock = { [weak self] in
+            self?.noteWindows?.flush()
+            self?.scene?.board.flushPendingEdits()
+            self?.dispatchTimer(.timerStop)
+        }
+        UpdateLock.didChange = { if UpdateLock.locked { UpdateStatus.available = true } }
+        UpdateLock.refresh()
 
         let sync = SettingsSync(
             store: store, url: SettingsSync.fileURL(fallback: URL(fileURLWithPath: dataDir))
@@ -219,9 +274,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quitting to get out of the block costs the run.
         if blocker?.active == true { dispatchTimer(.timerStop) }
         noteWindows?.flush()
+        scene?.pane.flush()
         flushTimer?.invalidate()
         scene?.board.flushPendingEdits()
-        try? core?.flush()
+        // Quitting: no deleted task or note outlives the session on disk
+        // (owner 2026-12-18); the undo stack dies here anyway.
+        try? core?.shutdown()
         scene?.persistPaneState()
     }
 
@@ -370,6 +428,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// change is also the moment to ask for the notification permission
     /// (owner phase 4c: at the first timer run).
     private func timerStateChanged(_ state: TimerState) {
+        scene?.pane.refreshProps()
+        noteWindows?.refreshProps()
         scene?.board.updateTimerState(state)
         showRunningSpaceTime()
         followPomodoro(core?.loadedTimerState() ?? state)
@@ -607,14 +667,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         appMenu.addItem(
-            withTitle: "О Yatt",
+            withTitle: L10n.Menu.about,
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
         // Sparkle's check, routed through the delegate: the app menu is built
         // in code and has no responder-chain route to the updater.
         let updatesItem = NSMenuItem(
-            title: "Проверить обновления…",
+            title: L10n.Menu.checkUpdates,
             action: #selector(checkForUpdatesAction(_:)),
             keyEquivalent: ""
         )
@@ -624,7 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Phase 4c: the settings window (the pomodoro tab). The target is
         // the delegate — the app menu item has no responder-chain route.
         let settingsItem = NSMenuItem(
-            title: "Настройки…",
+            title: L10n.Menu.settings,
             action: #selector(showSettingsAction(_:)),
             keyEquivalent: ","
         )
@@ -632,7 +692,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(settingsItem)
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "Завершить Yatt",
+            withTitle: L10n.Menu.quit,
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -644,16 +704,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // route before it reached the app delegate.
         let editItem = NSMenuItem()
         mainMenu.addItem(editItem)
-        let editMenu = NSMenu(title: "Правка")
+        let editMenu = NSMenu(title: L10n.Menu.edit)
         let undoItem = NSMenuItem(
-            title: "Отменить",
+            title: L10n.Menu.undo,
             action: #selector(undoAction(_:)),
             keyEquivalent: "z"
         )
         undoItem.target = self
         editMenu.addItem(undoItem)
         let redoItem = NSMenuItem(
-            title: "Повторить",
+            title: L10n.Menu.redo,
             action: #selector(redoAction(_:)),
             keyEquivalent: "z"
         )
@@ -664,24 +724,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // without them ⌘X/⌘C/⌘V/⌘A never reach the column editor or the
         // search field, and a pasted image could not reach `paste(_:)`.
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Вырезать", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Копировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Выбрать всё", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: L10n.Menu.cut, action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.Menu.copyItem, action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.Menu.paste, action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.Menu.selectAll, action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
 
         let viewItem = NSMenuItem()
         mainMenu.addItem(viewItem)
-        let viewMenu = NSMenu(title: "Вид")
+        let viewMenu = NSMenu(title: L10n.Menu.view)
         let inspector = NSMenuItem(
-            title: "Панель задачи",
+            title: L10n.Menu.taskPanel,
             action: #selector(NSSplitViewController.toggleInspector(_:)),
             keyEquivalent: "i"
         )
         inspector.keyEquivalentModifierMask = [.command, .option]
         viewMenu.addItem(inspector)
         let full = NSMenuItem(
-            title: "Во весь экран", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
+            title: L10n.Menu.fullscreen, action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
         )
         full.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(full)
@@ -693,15 +753,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // editor (and here for the checkbox) disables what cannot run.
         let taskItem = NSMenuItem()
         mainMenu.addItem(taskItem)
-        let taskMenu = NSMenu(title: "Задача")
+        let taskMenu = NSMenu(title: L10n.Menu.task)
         for item in TaskMenu.makeTaskItems(target: nil) {
             taskMenu.addItem(item)
         }
         taskMenu.addItem(NSMenuItem(
-            title: "Дублировать", action: #selector(ColumnTextView.menuDuplicate(_:)), keyEquivalent: "d"
+            title: L10n.Menu.duplicate, action: #selector(ColumnTextView.menuDuplicate(_:)), keyEquivalent: "d"
         ))
         taskMenu.addItem(.separator())
-        let log = NSMenuItem(title: "Лог времени", action: #selector(showTimeLog(_:)), keyEquivalent: "l")
+        let log = NSMenuItem(title: L10n.Menu.timeLog, action: #selector(showTimeLog(_:)), keyEquivalent: "l")
         log.target = self
         taskMenu.addItem(log)
         taskMenu.addItem(.separator())
@@ -712,12 +772,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // system's moving and tiling ones.
         let windowItem = NSMenuItem()
         mainMenu.addItem(windowItem)
-        let windowMenu = NSMenu(title: "Окно")
+        let windowMenu = NSMenu(title: L10n.Menu.window)
         windowMenu.addItem(
-            withTitle: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"
+            withTitle: L10n.Menu.minimize, action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"
         )
-        windowMenu.addItem(withTitle: "Увеличить", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        windowMenu.addItem(withTitle: "Закрыть", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: L10n.Menu.zoom, action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: L10n.Menu.close, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowItem.submenu = windowMenu
 
         HelpSheetController.markOwn(mainMenu)
@@ -771,12 +831,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - App-wide undo/redo (phase 4d)
 
-    @objc func undoAction(_ sender: Any?) {
-        scene?.board.performUndo(redo: false)
-    }
+    @objc func undoAction(_ sender: Any?) { performUndo(redo: false) }
 
-    @objc func redoAction(_ sender: Any?) {
-        scene?.board.performUndo(redo: true)
+    @objc func redoAction(_ sender: Any?) { performUndo(redo: true) }
+
+    /// A note window has a focus of its own; the board's knows nothing of it.
+    private func performUndo(redo: Bool) {
+        // Words still waiting in a note are saved first, so undo reverts them.
+        noteWindows?.flush()
+        if noteWindows?.performUndo(redo: redo) != true { scene?.board.performUndo(redo: redo) }
     }
 
     /// Keep the settings checkmark in sync every time the menu opens, and

@@ -31,6 +31,19 @@ final class InspectorViewController: NSViewController {
     }
 
     /// Esc in the page.
+    var onOpenTask: ((String) -> Void)? {
+        get { content.onOpenTask }
+        set { content.onOpenTask = newValue }
+    }
+
+    func refreshProps() { content.refreshProps() }
+
+    /// Saves what is still waiting in the page.
+    func flush() {
+        content.bodyEditor?.flush()
+        content.pageEditor?.flushPendingRename()
+    }
+
     var onEscape: (() -> Void)? {
         get { content.onEscape }
         set { content.onEscape = newValue }

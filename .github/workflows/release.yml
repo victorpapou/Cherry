@@ -19,10 +19,10 @@
 # (`--ed-key-file -`); the login Keychain never leaves the machine.
 name: Release
 
+# Disabled for tags: the runner has no signing certificate, and an ad-hoc
+# release would reset the users' macOS permissions. Release with scripts/ship.sh.
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
