@@ -22,7 +22,7 @@ final class NoteOrbit: NSView {
     }
 
     private let face = CAShapeLayer(), text = CAShapeLayer(), mask = CAShapeLayer()
-    private let sheet = CALayer(), sign = CALayer()
+    private let sheet = CALayer(), sign = CALayer(), sticker = CALayer()
     private var started: CFTimeInterval = 0
     private var entry: [Moment] = [], lap: [Moment] = []
     private(set) var isLeaving = false
@@ -56,11 +56,19 @@ final class NoteOrbit: NSView {
         text.mask = mask
         sign.bounds = CGRect(origin: .zero, size: image.size)
         sign.position = CGPoint(x: bounds.midX + Self.shift, y: bounds.midY)
-        sign.contents = image.layerContents(forContentsScale: scale * 2)
-        sign.contentsScale = scale * 2
-        sign.shadowOpacity = 0.35
-        sign.shadowRadius = 3
-        sign.shadowOffset = CGSize(width: 0, height: -2)
+        // Owner 2026-12-19: two stacked shadows. A layer carries one shadow,
+        // so they stack the way SwiftUI's .shadow() does — nested layers: the
+        // holder has only the soft one, the sticker in it the tight one.
+        sign.shadowOpacity = 0.10
+        sign.shadowRadius = 1.5
+        sign.shadowOffset = CGSize(width: 0, height: -1)
+        sticker.frame = sign.bounds
+        sticker.contents = image.layerContents(forContentsScale: scale * 2)
+        sticker.contentsScale = scale * 2
+        sticker.shadowOpacity = 0.10
+        sticker.shadowRadius = 0.5
+        sticker.shadowOffset = CGSize(width: 0, height: -1)
+        sign.addSublayer(sticker)
         ground.addSublayer(sheet)
         ground.addSublayer(sign)
         enter()
