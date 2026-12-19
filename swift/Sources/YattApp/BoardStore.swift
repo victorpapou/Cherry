@@ -321,6 +321,10 @@ final class BoardStore {
         } else {
             command = .batch(commands: commands)
         }
+        // Counted before the change: «completed» needs the state it leaves.
+        let events = Telemetry.enabled ? Telemetry.events(for: command) { id in
+            snapshots.values.joined().first { $0.taskId == id || $0.id == id }?.done ?? false
+        } : []
         listener?.beginCapture()
         let id = try core.dispatch(cmd: command)
         // Refresh synchronously, but only the columns Rust reported as
@@ -330,6 +334,7 @@ final class BoardStore {
         // fall back to re-reading everything.
         let touched = listener?.endCapture() ?? []
         reload(columns: touched.isEmpty ? ColumnId.all : touched)
+        for (type, count) in events { Telemetry.send(type, count: count) }
         return id
     }
 }

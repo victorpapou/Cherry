@@ -176,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateLock.hostWindow = { [weak self] in self?.panelHost() }
         UpdateLock.update = { [weak self] in self?.checkForUpdatesAction(nil) }
         if FocusMode.isOn { applyFocusMode() }
+        Telemetry.send("App.opened")
         // A crash since the last launch offers its report once: the stale
         // logs are erased first, the week keeps nothing forever
         // (owner 2026-12-18).
@@ -262,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        Telemetry.flush()
         agents?.stop()
         web?.stop()
         // The windows that stand open come back at the next launch (owner
@@ -324,6 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifications.registerCategories()
         listener.onPhaseFinished = { [weak self] phase, next in
             self?.notifications.phaseFinished(phase: phase, next: next)
+            Telemetry.send("Timer.phaseFinished", ["phase": "\(phase)"])
         }
         notifications.onStartPhase = { [weak self] target in
             self?.startPhaseIfPaused(target)

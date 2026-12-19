@@ -851,6 +851,7 @@ private struct SettingsView: View {
     }
 
     @AppStorage(FocusMode.key) private var focusOn = false
+    @AppStorage(Telemetry.key) private var telemetry = false
     @AppStorage(FocusMode.autoKey) private var focusAuto = false
     @AppStorage(SwipeScrollView.key) private var swipeSpaces = true
     @State private var agents = UserDefaults.standard.bool(forKey: AgentSocket.key)
@@ -926,6 +927,10 @@ private struct SettingsView: View {
                         model.language = $0
                         UserDefaults.standard.set($0.rawValue, forKey: AppLanguage.key)
                     }), AppLanguage.allCases) { "\($0.flag) \($0.title)" }
+                    toggle(L10n.Telemetry.setting, Binding(get: { telemetry }, set: {
+                        telemetry = $0
+                        Telemetry.enabled = $0
+                    }))
                     Row(L10n.Settings.updates) {
                         Button(L10n.Settings.check) { model.onCheckUpdates() }
                             .buttonStyle(Plate())

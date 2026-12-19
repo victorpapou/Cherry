@@ -375,3 +375,5 @@ slash-number = Numbered list
 slash-todo = To-do
 slash-divider = Divider
 slash-table = Table
+
+telemetry-setting = Anonymous usage stats

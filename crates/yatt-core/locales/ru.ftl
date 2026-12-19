@@ -373,3 +373,5 @@ slash-number = Нумерованный список
 slash-todo = Чекбокс
 slash-divider = Разделитель
 slash-table = Таблица
+
+telemetry-setting = Анонимная статистика

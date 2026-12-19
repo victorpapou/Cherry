@@ -33,6 +33,9 @@ struct AgentTools {
         flush()
         var failed = false
         defer { touched(name, arguments, failed: failed) }
+        Telemetry.byAgent = true
+        defer { Telemetry.byAgent = false }
+        Telemetry.send("Agent.toolCalled", ["tool": name])
         do {
         func text(_ key: String) throws -> String {
             guard let value = arguments[key] as? String,

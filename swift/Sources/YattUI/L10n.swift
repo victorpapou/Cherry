@@ -66,6 +66,10 @@ public enum L10n {
     }
 
     /// The crash toast (owner 2026-12-18).
+    public enum Telemetry {
+        public static var setting: String { L10n.text("telemetry-setting") }
+    }
+
     public enum CrashToast {
         public static var message: String { L10n.text("crash-toast-message") }
         public static var closeTip: String { L10n.text("crash-toast-close-tip") }

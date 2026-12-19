@@ -1000,3 +1000,7 @@ uniffi-bindgen generate --library target/aarch64-apple-darwin/release/libyatt_ff
 (`ColumnView.shimmer`). Без заметки — маленький стикер после названия. Reduce
 Motion — без орбиты и шиммера. Падает `TextCenteringTests` (причина не
 проверена).
+
+## Метрики (2026-12-19)
+
+TelemetryDeck, `Telemetry.swift`, opt-in. Согласие спрашивает онбординг (ещё не сделан): на его шаге выставить `Telemetry.enabled`. До этого метрики включаются только в настройках.
