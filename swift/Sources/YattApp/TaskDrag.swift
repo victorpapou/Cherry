@@ -162,7 +162,7 @@ final class TaskDrag {
             ? window.contentView
             : (window.standardWindowButton(.closeButton)?.superview ?? window.contentView)
         guard let root else { return }
-        if root !== window.contentView { Self.letRootShowCard(root) }
+        Self.letRootShowCard(root)
         if let editor = editors.first(where: { $0.0 == column })?.1 {
             let roots = editor.allRoots
             if roots.count > 1, roots.contains(where: { $0.taskId == taskId }) {
