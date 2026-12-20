@@ -5,8 +5,8 @@ import XCTest
 
 @MainActor
 final class TimerBarTests: XCTestCase {
-    /// Every point across the island at rest goes to one of its buttons, and
-    /// every click there counts.
+    /// Every point across each island at rest goes to one of its buttons, and
+    /// every click there counts; the gap between them is not the timer's.
     func test_every_point_of_the_island_clicks() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
@@ -26,6 +26,12 @@ final class TimerBarTests: XCTestCase {
         var x: CGFloat = 1
         var points = 0
         while x < bar.bounds.width {
+            // The stopwatch is as wide as the bar is high; 8 to the pomodoro.
+            if x >= TimerBar.height, x < TimerBar.height + 8 {
+                XCTAssertNil(bar.hitTest(bar.convert(NSPoint(x: x, y: TimerBar.height / 2), to: content)))
+                x += 2
+                continue
+            }
             for y in [CGFloat(2), TimerBar.height / 2, TimerBar.height - 2] {
                 let place = bar.convert(NSPoint(x: x, y: y), to: nil)
                 let target = try XCTUnwrap(content.hitTest(place))

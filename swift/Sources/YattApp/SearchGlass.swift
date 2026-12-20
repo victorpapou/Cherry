@@ -74,6 +74,7 @@ final class SearchGlass: NSObject {
         field.textColor = .labelColor
         field.placeholderAttributedString = Self.placeholder(L10n.Search.placeholder)
         field.alphaValue = 0
+        field.isHidden = true
         field.isContinuous = true
         (field.cell as? NSTextFieldCell)?.isScrollable = true
         field.target = nil
@@ -127,6 +128,11 @@ final class SearchGlass: NSObject {
 
         super.init()
         host.addSubview(glass)
+        // Folded it is a round button, and answers the pointer as one.
+        let shade = HoverShade { [weak field] in field?.isHidden != false }
+        shade.frame = content.bounds
+        shade.autoresizingMask = [.width, .height]
+        content.addSubview(shade)
         content.addSubview(field)
         content.addSubview(mag)
 
@@ -181,6 +187,7 @@ final class SearchGlass: NSObject {
     }
 
     @objc private func magPressed() {
+        (mag.superview?.subviews.first { $0 is HoverShade } as? HoverShade)?.rest()
         expand()
     }
 

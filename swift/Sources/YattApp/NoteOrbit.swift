@@ -6,8 +6,8 @@ import QuartzCore
 /// prototype). Outlines are laid out ahead and played by Core Animation.
 final class NoteOrbit: NSView {
     private static let reach: CGFloat = 48
-    /// The ring stands a little right of the plate's place, clear of the words.
-    private static let shift: CGFloat = 10
+    /// The ring rides 4 pt right of the plate's centre (owner 2026-12-19).
+    private static let shift: CGFloat = 4
     private static let radius: CGFloat = 14, sheetScale: CGFloat = 0.84, eye: CGFloat = 60
     private static let look: CGFloat = 17 * .pi / 180, lean: CGFloat = 30 * .pi / 180
     /// Radians a second in front of the sign and behind it.
@@ -71,6 +71,9 @@ final class NoteOrbit: NSView {
         sign.addSublayer(sticker)
         ground.addSublayer(sheet)
         ground.addSublayer(sign)
+        // The sign comes up on the plate's middle and slides to its place.
+        self.sign.add(Motion.slow.eased.animation("position.x", from: bounds.midX, to: bounds.midX + Self.shift),
+                      forKey: "arrive")
         enter()
     }
 

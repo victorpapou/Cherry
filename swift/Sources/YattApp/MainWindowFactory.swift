@@ -38,10 +38,8 @@ final class MainWindowFactory {
         let inspectorItem: NSSplitViewItem
         let board: BoardView
         let pane: InspectorViewController
-        /// Кнопка Славика (dev build): держится сценой, пока лежит в тулбаре.
-#if PATCHES_ENABLED
+        /// Кнопка Славика: держится сценой, пока лежит в тулбаре.
         var slavik: SlavikToolbarButton?
-#endif
 
         private var resizeObserver: NSObjectProtocol?
         private var collapsedObservation: NSKeyValueObservation?
@@ -319,7 +317,7 @@ final class MainWindowFactory {
             ],
             style: .glass
         )
-        let help: GlassButton? = AppVersion.isDevBuild ? nil : GlassButton(
+        let help: GlassButton? = SlavikBridge.enabled ? nil : GlassButton(
             frame: .zero,
             glyphs: [
                 .init(
@@ -339,17 +337,9 @@ final class MainWindowFactory {
             help.setAction { [weak board] in board?.onHelp?() }
         }
         // Кнопка Славика (owner 2026-12-18): отдельная кнопка со своей
-        // логикой и анимацией, только в dev build — у юзеров её нет вовсе.
-#if PATCHES_ENABLED
-        var slavik: SlavikToolbarButton?
-        if AppVersion.isDevBuild {
-            slavik = SlavikToolbarButton.make()
-        }
+        // логикой и анимацией, только с личной настройкой.
+        let slavik = SlavikToolbarButton.make()
         let slavikHost: NSView? = slavik?.host
-#else
-        // Релизная сборка собрана без патчей — кнопки Славика не существует.
-        let slavikHost: NSView? = nil
-#endif
         // The update badge: the traffic lights' own material — a painted
         // gradient sphere, not glass — with a black up arrow on it (owner
         // 2026-12-14). It stands right of the green light with the same gap
@@ -459,9 +449,7 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
-#if PATCHES_ENABLED
         scene.slavik = slavik
-#endif
         updateBadge.action = { [weak scene] in scene?.onCheckUpdates?() }
         // The pane's section exists only while the pane is open (v1 «Hidden
         // while it is shut»); the tracking separator the system manages
@@ -511,9 +499,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     private static let helpID = NSToolbarItem.Identifier("yatt.help")
-#if PATCHES_ENABLED
     private static let slavikID = NSToolbarItem.Identifier("yatt.slavik")
-#endif
 
     init(searchHost: NSView, help: GlassButton?, slavik: NSView?, paneToggle: NSView, paneClose: GlassButton) {
         super.init()
@@ -545,7 +531,6 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
                 )
             )
         }
-#if PATCHES_ENABLED
         if let slavik {
             items[Self.slavikID] = Self.plain(
                 Self.slavikID,
@@ -556,7 +541,6 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
                 )
             )
         }
-#endif
         items[Self.paneToggleID] = Self.plain(
             Self.paneToggleID,
             view: Self.hosted(
@@ -586,13 +570,11 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the search at the trailing edge of the
-        // main area (v1's order). The Slavik button (dev build) stands
-        // instead of the help; release builds keep the «?».
-#if PATCHES_ENABLED
+        // main area (v1's order). The Slavik button, when turned on,
+        // stands instead of the help.
         if items[Self.slavikID] != nil {
             return [.flexibleSpace, Self.searchID, Self.slavikID]
         }
-#endif
         return [.flexibleSpace, Self.searchID, Self.helpID]
     }
 

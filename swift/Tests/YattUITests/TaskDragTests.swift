@@ -3,6 +3,7 @@ import XCTest
 import YattFFIBindings
 
 @testable import YattApp
+@testable import YattUI
 
 /// Owner 2026-12-12: tasks are dragged between places; the blocks of a
 /// column are its top-level tasks with everything under them.
@@ -26,6 +27,16 @@ final class TaskDragTests: XCTestCase {
         XCTAssertEqual(blocks[0].frame.minY, editor.blocksTop, accuracy: 1)
         XCTAssertEqual(blocks[0].frame.maxY, blocks[1].frame.minY, accuracy: 1)
         XCTAssertEqual(blocks[0].frame.height, 2 * blocks[1].frame.height, accuracy: 1)
+
+        // With pictures too: counted twice, a block reached into the next one
+        // and the drag card carried it off (2026-12-20).
+        var rows = editor.fetchRows()
+        for index in rows.indices { rows[index].images = ["missing.png"] }
+        editor.apply(rows: rows)
+        let pictured = editor.blocks(grouped: false)
+        for (above, below) in zip(pictured, pictured.dropFirst()) {
+            XCTAssertEqual(above.frame.maxY, below.frame.minY, accuracy: 1)
+        }
     }
 
     func test_dragging_the_second_task_above_the_first_moves_it() throws {

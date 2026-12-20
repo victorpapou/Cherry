@@ -32,6 +32,11 @@ final class TimerEngine {
         self.core = core
     }
 
+    func stop() {
+        tickTimer?.invalidate()
+        tickTimer = nil
+    }
+
     func start() {
         let timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {

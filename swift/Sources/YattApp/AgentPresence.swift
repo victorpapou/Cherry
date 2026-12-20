@@ -6,7 +6,7 @@ import YattUI
 enum AgentPresence {
     static let changed = Notification.Name("yatt.agentTasks")
     private static let clientKey = "yatt.mcp.client"
-    private static let stay: TimeInterval = 30
+    private static let stay: TimeInterval = 1.2
     private static var until: [String: Date] = [:]
 
     /// The name the agent gave at `initialize`.

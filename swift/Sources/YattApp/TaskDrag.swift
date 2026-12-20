@@ -48,6 +48,10 @@ final class TaskDrag {
     /// column's sides, 8 above and below the text.
     private static let inset = CGSize(width: Layout.listPadX, height: Layout.rowSpacing / 2 - 8)
 
+    /// Where the carried card is, in the window, while it is in hand; `nil`
+    /// once it is let go. The onboarding's popover rides along.
+    static var onCarry: ((NSRect?) -> Void)?
+
     private let store: BoardStore
     private let editors: [(ColumnId, ColumnTextView)]
     private var lanes: [Lane] = []
@@ -92,6 +96,9 @@ final class TaskDrag {
     private var picked: Set<String> = []
     /// The tasks in hand, to draw their branches once they have landed.
     private var moved: Set<String> = []
+    /// The play glass of the lifted rows, from the card picture's top left.
+    private var cardBadges: [NSRect] = []
+    private var cardGlasses: [NSView] = []
     /// ⌥ held as the drag began: the tasks stay and copies are carried.
     private var copying = false
     private var adopted: Set<String> = []
@@ -195,7 +202,9 @@ final class TaskDrag {
         var others: [(rowId: String, taskId: String, extra: (NSImage?, NSRect, Int)?)] = []
         for (laneColumn, editor) in editors {
             editor.rendersAll = true
+            editor.bareBadges = true
             defer {
+                editor.bareBadges = false
                 editor.rendersAll = false
                 editor.hidesTree = false
             }
@@ -226,6 +235,7 @@ final class TaskDrag {
                 lifting = (editor, rows[start..<end].map(\.rowId))
                 wrapped = home
                 split = editor.textEnd(of: rows[start].rowId, block: rows[start].frame.height)
+                cardBadges = editor.videoBadges(in: frame).map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
                 editor.liftedRow = nil
                 editor.needsDisplay = true
                 if !copying { rows.removeSubrange(start..<end) }
@@ -267,6 +277,9 @@ final class TaskDrag {
                 let view = NSImageView(frame: block.frame.offsetBy(dx: -1, dy: -top))
                 view.image = image
                 view.imageScaling = .scaleNone
+                for badge in editor.videoBadges(in: block.frame) {
+                    Self.addGlass(to: view, at: badge.origin.x - block.frame.minX, top: badge.minY - block.frame.minY)
+                }
                 views.append((block, view))
             }
             var tail: NSImageView?
@@ -411,6 +424,8 @@ final class TaskDrag {
         }
         halve(image)
         under.setFrameOrigin(NSPoint(x: 0, y: split))
+        cardGlasses.forEach { $0.removeFromSuperview() }
+        cardGlasses = cardBadges.map { Self.addGlass(to: under, at: $0.minX, top: $0.minY - split) }
         picture.wantsLayer = true
         face.layerUsesCoreImageFilters = true
         face.addSubview(picture)
@@ -628,6 +643,11 @@ final class TaskDrag {
         let from = under.frame.minY
         split = image.split
         halve(image.image)
+        // The pictures moved in with their level; the glass goes with them.
+        // Our own views only: an image view has subviews of its own.
+        for (glass, badge) in zip(cardGlasses, cardBadges) {
+            Self.place(glass, at: badge.minX + CGFloat(depth - home) * Layout.nestingStep, top: badge.minY - split)
+        }
         photo.frame = NSRect(
             x: -(inset.width + CGFloat(depth) * Layout.nestingStep), y: -inset.height,
             width: image.image.size.width, height: image.image.size.height
@@ -649,6 +669,19 @@ final class TaskDrag {
             count?.setFrameOrigin(NSPoint(x: 0, y: (now - (count?.frame.height ?? 0)) / 2))
             dress(card.bounds)
         }
+    }
+
+    @discardableResult
+    private static func addGlass(to view: NSView, at x: CGFloat, top: CGFloat) -> NSView {
+        let glass = TaskImages.playGlass()
+        view.addSubview(glass)
+        place(glass, at: x, top: top)
+        return glass
+    }
+
+    private static func place(_ glass: NSView, at x: CGFloat, top: CGFloat) {
+        guard let view = glass.superview else { return }
+        glass.setFrameOrigin(NSPoint(x: x, y: view.isFlipped ? top : view.bounds.height - top - glass.frame.height))
     }
 
     /// Cuts the picture where the lifted task's words end.
@@ -785,6 +818,8 @@ final class TaskDrag {
             y: (root.isFlipped ? point.y - grab.y : point.y + grab.y - card.frame.height - 2 * Self.inset.height) + Self.inset.height
         ))
 
+        Self.onCarry?(card.convert(card.bounds, to: nil))
+
         var next: (lane: Int, index: Int)?
         var deep = home
         tab = tabs?.tab(at: mouse)
@@ -911,7 +946,8 @@ final class TaskDrag {
                 if let id = lane.editor.rows.first(where: { $0.id == row.rowId })?.taskId { adopted.insert(id) }
             }
         }
-        Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
+        // The open note's task keeps its outline: it lands as it flew.
+        if !keepsOutline { Glide.alpha(chrome, to: 0, law: Motion.faster.eased) }
         swap(to: 0)
         Glide.alpha(lane.preview, to: 0, law: Motion.faster.eased)
         var below = first
@@ -943,12 +979,17 @@ final class TaskDrag {
         }
     }
 
+    private var keepsOutline: Bool {
+        moved == [ColumnTextView.openTaskId ?? ""] && sheets.isEmpty && lifting?.rows.count == 1
+    }
+
     /// Let go nowhere: everything flies back to where it was taken from.
     private func goHome(root: NSView) {
         for index in sheets.indices { unfold(index, to: sheets[index].home) }
         let lane = lanes[origin.lane]
         lanes.forEach { Glide.alpha($0.stage, to: 0, law: Motion.normal.eased) }
-        Glide.alpha(chrome, to: 0, law: Motion.faster.eased)
+        // The open note's task keeps its outline: it lands as it flew.
+        if !keepsOutline { Glide.alpha(chrome, to: 0, law: Motion.faster.eased) }
         swap(to: 0)
         let top = lane.blocks.prefix(origin.index).reduce(0) { $0 + $1.block.frame.height }
         let back = lane.stage.convert(
@@ -988,6 +1029,7 @@ final class TaskDrag {
     /// The columns are drawn anew first, then the pictures go at once: a
     /// fade of two layers over the text dipped it and looked like a blink.
     private func tearDown() {
+        Self.onCarry?(nil)
         drawTrees()
         trees?.stop()
         trees = nil

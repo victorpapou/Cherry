@@ -73,16 +73,8 @@ if [ ! -d "$SPARKLE_FRAMEWORK" ]; then
 fi
 
 echo "==> swift build -c release (${VERSION}, build ${BUILD})"
-# Патчи (Славик и будущие) компилируются только в dev-сборку: production
-# билд собирается без флага — патченного кода в релизном бинаре нет вовсе
-# (owner 2026-12-19).
-PATCH_FLAGS=""
-if [ "$MODE" != "production" ]; then
-  PATCH_FLAGS="-Xswiftc -DPATCHES_ENABLED"
-fi
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   swift build --package-path swift -c release \
-  $PATCH_FLAGS \
   -Xlinker -dead_strip
 
 BIN="swift/.build/release/${APP_NAME}"

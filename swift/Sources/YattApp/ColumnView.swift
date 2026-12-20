@@ -408,7 +408,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         // The icon's ink centre is the header centre; lift the title by the
         // one shared token so its ink lands on the same centre line.
         titleField.frame = CGRect(
-            x: Layout.columnHeaderPadX + iconSize + Layout.columnIconGap,
+            x: Layout.columnHeaderPadX + iconSize + Layout.iconTextGap,
             y: (Layout.columnHeaderHeight - Typography.columnTitleLineHeight) / 2
                 + Typography.columnTitleInkLift,
             width: titleWidth,
@@ -570,6 +570,7 @@ private final class DecorationOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let owner, let context = NSGraphicsContext.current?.cgContext else { return }
         owner.paintDecorations(in: dirtyRect, context: context)
+        owner.setNeedsGlass()
     }
 }
 
@@ -788,6 +789,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         )
     }
 
+    /// The plate of the Backlog's «new task» line, which is not a row yet.
+    var placeholderArea: NSRect {
+        NSRect(x: Layout.listPadX, y: textContainerOrigin.y - 8,
+               width: bounds.width - 2 * Layout.listPadX, height: Typography.taskLineHeight + 16)
+    }
+
     private func row(at point: NSPoint) -> Int? {
         rows.indices.first { rowArea($0)?.contains(point) == true }
     }
@@ -830,6 +837,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             Glide.value(self, "pic-\(id)", from: pictureLift[id] ?? 0, to: to, law: Motion.fast.eased) { [weak self] value in
                 self?.pictureLift[id] = value
                 self?.overlay?.needsDisplay = true
+                self?.placeGlass()
             }
         }
         hoveredPicture = path
@@ -963,7 +971,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     /// The row on the drag card, drawn without its checkbox.
-    var liftedRow: String?
+    var liftedRow: String? { didSet { syncOpenCard(animated: false) } }
+    var openCard: OpenTaskCard?
     /// Set while the rows are pictured to be dragged: their connectors are
     /// drawn live over the pictures instead.
     var blockEnds: (Int, Int)?
@@ -976,8 +985,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if !orbits.isEmpty { DispatchQueue.main.async { [weak self] in self?.syncOrbits() } }
     }
     @objc private func agentMoved() {
-        shimmers.values.forEach { $0.removeFromSuperlayer() }
-        shimmers = [:]
+        // Those still read keep running: a new touch must not start them over.
+        for id in Array(shimmers.keys) where !AgentPresence.shows(id) { unshimmer(id) }
+        for (id, sign) in signs where !AgentPresence.shows(id) {
+            sign.removeFromSuperlayer()
+            signs[id] = nil
+        }
         syncOrbits()
         redrawDecorations()
     }
@@ -1025,8 +1038,37 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private var shimmers: [String: CALayer] = [:]
 
-    /// A band of light runs along the words of a task an agent is at: the
-    /// words themselves, in the paper's colour, seen through a moving slit.
+    /// The grey leaves the way it came: its edge runs on across the words.
+    private func unshimmer(_ id: String) {
+        guard let layer = shimmers.removeValue(forKey: id) else { return }
+        guard let slit = layer.mask as? CAGradientLayer else { return layer.removeFromSuperlayer() }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { layer.removeFromSuperlayer() } }
+        slit.removeAllAnimations()
+        Self.wipe(slit, colors: [.clear, .black, .black], fill: .forwards)
+        CATransaction.commit()
+    }
+
+    /// A soft edge crossing the words from left to right.
+    private static func wipe(_ slit: CAGradientLayer, colors: [NSColor], fill: CAMediaTimingFillMode) {
+        let hold = CABasicAnimation(keyPath: "colors")
+        hold.fromValue = colors.map(\.cgColor)
+        hold.toValue = colors.map(\.cgColor)
+        let cross = CABasicAnimation(keyPath: "locations")
+        cross.fromValue = [-0.4, 0, 0]
+        cross.toValue = [1, 1.4, 1.4]
+        cross.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        for (key, animation) in [("tint", hold), ("cross", cross)] {
+            animation.duration = Motion.Time.slow
+            animation.fillMode = fill
+            animation.isRemovedOnCompletion = fill != .forwards
+            slit.add(animation, forKey: key)
+        }
+    }
+
+    /// Words of a task an agent is at turn grey from the left, then a band of
+    /// light keeps running along them (owner 2026-12-19): the words in the
+    /// paper's colour, seen through a mask.
     private func shimmer(_ index: Int) {
         let id = rows[index].taskId
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let overlay, let ground = overlay.layer,
@@ -1042,6 +1084,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let room = bounds.offsetBy(dx: origin.x + frame.minX, dy: origin.y + frame.minY)
         let key = "\(rows[index].title)|\(room)"
         if shimmers[id]?.name == key { return }
+        // Words retyped or moved are grey already: no second entrance.
+        let arrives = shimmers[id] == nil
         shimmers[id]?.removeFromSuperlayer()
         let scale = window?.backingScaleFactor ?? 2
         let words = NSImage(size: room.size, flipped: true) { [effectiveAppearance] rect in
@@ -1065,14 +1109,16 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         slit.frame = CGRect(origin: .zero, size: room.size)
         slit.startPoint = CGPoint(x: 0, y: 0.5)
         slit.endPoint = CGPoint(x: 1, y: 0.5)
-        slit.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        slit.colors = [NSColor.black.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor]
         slit.locations = [-0.6, -0.3, 0]
         let run = CABasicAnimation(keyPath: "locations")
         run.fromValue = [-0.6, -0.3, 0]
         run.toValue = [1, 1.3, 1.6]
         run.duration = Motion.Time.sweep
         run.repeatCount = .infinity
+        if arrives { run.beginTime = slit.convertTime(CACurrentMediaTime(), from: nil) + Motion.Time.slow }
         slit.add(run, forKey: "run")
+        if arrives { Self.wipe(slit, colors: [.black, .clear, .clear], fill: .removed) }
         layer.mask = slit
         ground.addSublayer(layer)
         CATransaction.commit()
@@ -1081,6 +1127,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     var hidesTree = false {
         didSet { needsDisplay = true }
+    }
+
+    /// The column this editor stands in.
+    var enclosingColumn: ColumnView? {
+        sequence(first: superview, next: { $0?.superview }).compactMap { $0 as? ColumnView }.first
     }
 
     /// Where the dragged row's checkbox is, for the card's handle.
@@ -1130,10 +1181,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         indent(by: shift)
         liftedRow = first
         rendersAll = true
+        bareBadges = true
         defer {
             indent(by: -shift)
             liftedRow = nil
             rendersAll = false
+            bareBadges = false
             covers.forEach { $0.isHidden = false }
             needsDisplay = true
         }
@@ -1162,8 +1215,34 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// TextKit draws only the text in view; pictures of the whole column
     /// need all of it.
+    /// Pictures for a drag leave the front video without its painted disc:
+    /// real glass rides on them (owner 2026-12-20: «стекло пропадает»).
+    var bareBadges = false
+
+    /// Where the play glass stands over the pictures inside `frame`, in the
+    /// editor's coordinates.
+    func videoBadges(in frame: NSRect) -> [NSRect] {
+        let side = Layout.playButtonSide
+        return rows.indices.compactMap { index in
+            guard let front = rows[index].images.first, TaskImages.isVideo(front),
+                  let rect = pictureFrames(row: index).first(where: { $0.path == front })?.rect,
+                  frame.contains(CGPoint(x: rect.midX, y: rect.midY))
+            else { return nil }
+            return NSRect(
+                x: (rect.midX - side / 2).rounded(), y: (rect.midY - side / 2).rounded(),
+                width: side, height: side
+            )
+        }
+    }
+
     var rendersAll = false {
         didSet {
+            // Off screen the glass comes out as a blank white disc over the
+            // painted sign, which is what a drag's pictures would take.
+            // Taken out, not hidden: the capture draws hidden glass too.
+            for glass in glasses.values {
+                if rendersAll { glass.removeFromSuperview() } else { overlay?.addSubview(glass) }
+            }
             textLayoutManager?.textViewportLayoutController.layoutViewport()
             needsDisplay = true
         }
@@ -1276,6 +1355,64 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         ))
     }
 
+    /// The video whose play disc is a glass view rather than paint: the front
+    /// picture of a row that stands still.
+    private func glassPath(row index: Int) -> String? {
+        guard let front = rows[index].images.first, TaskImages.isVideo(front) else { return nil }
+        if bareBadges { return front }
+        guard !rendersAll, rows[index].id != liftedRow, shuffle(of: rows[index].taskId) == nil
+        else { return nil }
+        return front
+    }
+
+    /// The glass discs, by task. They live in the overlay, above its pictures.
+    private var glasses: [String: NSGlassEffectView] = [:]
+    private var glassDue = false
+
+    /// After the draw: views are not moved from inside it.
+    func setNeedsGlass() {
+        guard !glassDue, !rendersAll else { return }
+        glassDue = true
+        DispatchQueue.main.async { [weak self] in
+            self?.glassDue = false
+            self?.placeGlass()
+        }
+    }
+
+    func placeGlass() {
+        // Not while a drag takes its pictures: the glass stays hidden, or it
+        // is shot where it stood, a blank disc beside the moved video.
+        guard let overlay, !rendersAll else { return }
+        var left = glasses
+        for index in rows.indices {
+            guard let path = glassPath(row: index),
+                  let rect = pictureFrames(row: index).first(where: { $0.path == path })?.rect
+            else { continue }
+            let id = rows[index].taskId
+            let glass = left.removeValue(forKey: id) ?? {
+                let glass = TaskImages.playGlass()
+                overlay.addSubview(glass)
+                glasses[id] = glass
+                return glass
+            }()
+            let side = Layout.playButtonSide
+            let origin = CGPoint(x: (rect.midX - side / 2).rounded(), y: (rect.midY - side / 2).rounded())
+            if glass.frame.origin != origin { glass.setFrameOrigin(origin) }
+            // It grows with its card: the layer is scaled about its middle, so
+            // nothing is laid out or drawn again and the sign cannot hop.
+            let grown = 1 + 0.05 * (pictureLift[path] ?? 0)
+            let shift = side * (1 - grown) / 2
+            glass.wantsLayer = true
+            glass.layer?.transform = CATransform3DConcat(
+                CATransform3DMakeScale(grown, grown, 1), CATransform3DMakeTranslation(shift, shift, 0)
+            )
+        }
+        for (id, glass) in left {
+            glass.removeFromSuperview()
+            glasses[id] = nil
+        }
+    }
+
     func pictureSet(at point: NSPoint) -> (paths: [String], index: Int)? {
         guard let row = pictureRow(at: point),
               let hit = pictureFrames(row: row).first(where: { $0.rect.contains(point) }),
@@ -1300,7 +1437,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // The pane's subtasks sit as in the Sketch sidebar: checkbox flush with
     // the title and the header, text at 24.
     private var checkboxLead: CGFloat { isPage ? 0 : 8 }
-    private var textLead: CGFloat { isPage ? 24 : 32 }
+    private var textLead: CGFloat {
+        checkboxLead + Layout.checkboxSize + Layout.iconTextGap
+    }
 
     /// The column's one UI rule besides title and icon (see `ColumnPresentation`).
     private var showsPlaceholder: Bool {
@@ -1397,6 +1536,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         self.overlay = overlay
         NotificationCenter.default.addObserver(
             self, selector: #selector(agentMoved), name: AgentPresence.changed, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(openTaskMoved), name: Self.openTaskChanged, object: nil
         )
         addSubview(overlay)
     }
@@ -1768,6 +1910,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let length = (text as NSString).length
         // Rows start after the placeholder's leading newline in the Backlog.
         var start = firstRowParagraph
+        if showsPlaceholder, length > 0 {
+            result.addAttributes(
+                attributes(forDepth: 0, spacingAfter: Layout.rowSpacing),
+                range: NSRange(location: 0, length: 1)
+            )
+        }
 
         for (index, row) in rows.enumerated() {
             let titleLength = (row.title as NSString).length
@@ -3018,13 +3166,33 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard AgentPresence.shows(rows[index].taskId), !isTitleRow(index), let at = lineEnd(index) else { return }
         shimmer(index)
         // With a note, the sign is in the middle of its sheet's ring.
-        if orbits[rows[index].taskId] != nil || wantsOrbit(index) { return }
-        let x = at.x + 6 + (rows[index].hasNote ? Self.badgeSize.width + 5 : 0)
-        AgentPresence.icon.draw(
-            in: NSRect(x: min(x, bounds.width - 18), y: at.y - 7.5, width: 15, height: 15),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
-        )
+        let id = rows[index].taskId
+        if orbits[id] != nil || wantsOrbit(index) {
+            signs.removeValue(forKey: id)?.removeFromSuperlayer()
+            return
+        }
+        guard let ground = overlay?.layer else { return }
+        let gap = 6 + (rows[index].hasNote ? Self.badgeSize.width + 5 : 0)
+        let place = CGPoint(x: min(at.x + gap, bounds.width - 18) + 7.5, y: at.y)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if let sign = signs[id] {
+            sign.position = place
+            return
+        }
+        let scale = (window?.backingScaleFactor ?? 2) * 2
+        let sign = CALayer()
+        sign.bounds = CGRect(x: 0, y: 0, width: 15, height: 15)
+        sign.contents = AgentPresence.icon.layerContents(forContentsScale: scale)
+        sign.contentsScale = scale
+        sign.position = place
+        ground.addSublayer(sign)
+        sign.add(Motion.slow.eased.animation("position.x", from: place.x - 6, to: place.x), forKey: "arrive")
+        signs[id] = sign
     }
+
+    private var signs: [String: CALayer] = [:]
 
     /// The space swatch's shape, a touch smaller, with a text mark in it.
     private func drawNoteBadge(_ index: Int) {
@@ -3177,7 +3345,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if rowIndex >= 0, !rows[rowIndex].images.isEmpty {
             // Selected: the outer ring takes the selection colour and the
             // images shake like iOS edit mode (owner 2026-12-12).
-            let selected = paragraphIsSelected(index)
+            let selected = paragraphIsWhollySelected(index)
             if selected { wantsWiggle = true }
             let dealing = shuffle(of: rows[rowIndex].taskId)
             // The same timer as the shake redraws the cards while they move.
@@ -3192,6 +3360,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 wiggle: selected ? CACurrentMediaTime() : nil,
                 shuffle: dealing,
                 lift: pictureLift,
+                glass: glassPath(row: rowIndex),
                 in: context
             )
         }
@@ -3531,6 +3700,19 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
+    /// All of the task's text is inside the selection, not just a piece of
+    /// it: only then do its pictures shake.
+    func paragraphIsWhollySelected(_ paragraph: Int) -> Bool {
+        guard paragraph < paragraphStarts.count else { return false }
+        let start = paragraphStarts[paragraph]
+        let end = paragraph + 1 < paragraphStarts.count
+            ? paragraphStarts[paragraph + 1] - 1 : (string as NSString).length
+        return selectedRanges.contains { value in
+            let r = value.rangeValue
+            return r.length > 0 && r.location <= start && NSMaxRange(r) >= max(end, start + 1)
+        }
+    }
+
     private func updateWiggleTimer() {
         if wantsWiggle, wiggle == nil {
             wiggle = Frames(rate: 60) { [weak self] in self?.overlay?.needsDisplay = true }
@@ -3603,6 +3785,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func textViewportLayoutControllerDidLayout(_ controller: NSTextViewportLayoutController) {
         super.textViewportLayoutControllerDidLayout(controller)
         if selectionPlates() != drawnPlates { needsDisplay = true }
+        // The play glass is a view over a picture: it moves with the layout.
+        setNeedsGlass()
+        syncOpenCard(animated: false)
         // The ⌥ fill is a view of its own: it stays with its task.
         if let highlight, let area = rowArea(highlight.row), highlight.frame != area {
             highlight.frame = area

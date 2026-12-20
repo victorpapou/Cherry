@@ -1691,11 +1691,10 @@ private final class BadgeView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Room for the sign to shrink and grow, about the face's middle; the
-    /// sign sits half a point high — padding bottom 0.5 (owner 2026-12-15).
+    /// Room for the sign to shrink and grow, about the face's middle.
     override func layout() {
         super.layout()
-        subviews.first?.frame = bounds.insetBy(dx: -4, dy: -4).offsetBy(dx: 0, dy: 0.5)
+        subviews.first?.frame = bounds.insetBy(dx: -4, dy: -4)
     }
 
     private func showGlyph() {
@@ -2473,41 +2472,64 @@ enum SpaceIcons {
         return image.size
     }
 
-    /// The shift that puts the glyph's ink mass on the container's centre
-    /// (owner 2026-12-17: every icon centred, by one rule, no hand moves).
-    /// Renders the glyph once, weighs the ink by alpha and returns how far
-    /// the box's centre sits from the ink's centroid: x right+, y down+
+    /// The shift that puts the glyph's optical centre on the container's
+    /// centre (owner 2026-12-17: every icon centred, by one rule, no hand
+    /// moves). The optical centre is halfway between the ink's mass and the
+    /// middle of its outline: by mass alone a bottom-heavy sign (the house)
+    /// rode high in a circle (owner 2026-12-19). Renders the glyph once and
+    /// returns how far the box's centre sits from that point: x right+, y down+
     /// (SwiftUI). Cached: the set of icons is fixed.
-    static func opticalOffset(_ name: String, size: CGFloat, weight: NSFont.Weight = .regular) -> CGSize {
-        let id = "\(name)|\(size)|\(weight.rawValue)"
+    /// `appKit` says who draws it: an `NSImageView` and SwiftUI's `Image`
+    /// place the same symbol differently (both sat it left of where its box
+    /// says), so the glyph is weighed as its own renderer lays it.
+    @MainActor
+    static func opticalOffset(
+        _ name: String, size: CGFloat, weight: NSFont.Weight = .regular, appKit: Bool = false
+    ) -> CGSize {
+        let id = "\(name)|\(size)|\(weight.rawValue)|\(appKit)"
         if let hit = opticalOffsets[id] { return hit }
-        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil),
-              let image = base.withSymbolConfiguration(.init(pointSize: size, weight: weight))
-        else { return .zero }
-        // Eight times over: the shift lands on an eighth of a point. The
-        // bitmap context is 1 pt = 1 px, so the glyph is drawn scaled by
-        // the same factor the canvas is, and the sums divide back down.
+        // Eight times over: the shift lands on an eighth of a point. Room
+        // round the glyph's box, so nothing is cut.
         let scale: CGFloat = 8
-        let box = image.size
-        let wide = Int((box.width * scale).rounded(.up))
-        let high = Int((box.height * scale).rounded(.up))
-        guard wide > 0, high > 0,
-              let rep = NSBitmapImageRep(
+        let glyph = Self.box(of: name, size: size, weight: weight)
+        let box = CGSize(width: glyph.width + 8, height: glyph.height + 8)
+        let wide = Int(box.width * scale)
+        let high = Int(box.height * scale)
+        guard let rep = NSBitmapImageRep(
                   bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high,
                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
               ),
-              let bytes = rep.bitmapData,
-              let context = NSGraphicsContext(bitmapImageRep: rep)
+              let bytes = rep.bitmapData
         else { return .zero }
-        context.imageInterpolation = NSImageInterpolation.high
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        image.draw(in: NSRect(x: 0, y: 0, width: box.width * scale, height: box.height * scale))
-        NSGraphicsContext.restoreGraphicsState()
+        rep.size = box
+        if appKit {
+            guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil),
+                  let image = base.withSymbolConfiguration(.init(pointSize: size, weight: weight))
+            else { return .zero }
+            let view = NSImageView(frame: NSRect(x: 4, y: 4, width: glyph.width, height: glyph.height))
+            view.imageScaling = .scaleNone
+            view.image = image
+            // Solid: untinted, a symbol's pale layers fall under the outline.
+            view.contentTintColor = .black
+            let host = NSView(frame: NSRect(origin: .zero, size: box))
+            host.addSubview(view)
+            host.cacheDisplay(in: host.bounds, to: rep)
+        } else {
+            let renderer = ImageRenderer(content: Image(systemName: name)
+                .font(.system(size: size, weight: weight == .semibold ? .semibold : .regular))
+                .foregroundStyle(.black)
+                .frame(width: glyph.width, height: glyph.height)
+                .frame(width: box.width, height: box.height))
+            renderer.scale = scale
+            guard let drawn = renderer.cgImage, let context = NSGraphicsContext(bitmapImageRep: rep)
+            else { return .zero }
+            context.cgContext.draw(drawn, in: CGRect(origin: .zero, size: box))
+        }
         // The rep's rows read from the top; the ink is weighed by alpha,
         // so a chimney counts as much as the eye gives it.
         var massX: CGFloat = 0, massY: CGFloat = 0, mass: CGFloat = 0
+        var left = wide, right = 0, top = high, bottom = 0
         let stride = rep.bytesPerRow
         for y in 0..<high {
             let row = bytes + y * stride
@@ -2515,11 +2537,17 @@ enum SpaceIcons {
                 let a = CGFloat(row[x * 4 + 3])
                 guard a > 0 else { continue }
                 massX += CGFloat(x) * a; massY += CGFloat(y) * a; mass += a
+                // Half-covered and up: the outline the eye sees.
+                guard a >= 128 else { continue }
+                left = min(left, x); right = max(right, x + 1)
+                top = min(top, y); bottom = max(bottom, y + 1)
             }
         }
         guard mass > 0 else { return .zero }
-        let inkX = massX / mass / scale
-        let inkTopY = massY / mass / scale
+        // Sideways the outline alone: by mass the signs sat left to the eye
+        // (owner 2026-12-19). +0.5: a pixel's middle, not its corner.
+        let inkX = CGFloat(left + right) / 2 / scale
+        let inkTopY = (massY / mass + 0.5 + CGFloat(top + bottom) / 2) / 2 / scale
         let shift = CGSize(width: box.width / 2 - inkX, height: box.height / 2 - inkTopY)
         opticalOffsets[id] = shift
         return shift

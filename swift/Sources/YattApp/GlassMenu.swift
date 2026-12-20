@@ -110,10 +110,7 @@ final class GlassMenu {
         }
     }
 
-    init(
-        content: NSView, width: CGFloat, height: CGFloat, headroom: CGFloat = 0,
-        material: NSVisualEffectView.Material? = nil
-    ) {
+    init(content: NSView, width: CGFloat, height: CGFloat, headroom: CGFloat = 0) {
         self.headroom = headroom
         // The menu's own panel: no arrow, the system's glass rounded 18.
         panel = KeyPanel(
@@ -136,26 +133,12 @@ final class GlassMenu {
         panel.orderOut(nil)
 
         let frame = NSRect(x: GlassMenu.margin, y: GlassMenu.margin, width: width, height: height)
-        let glass: NSView
-        if let material {
-            let plate = NSVisualEffectView(frame: frame)
-            plate.material = material
-            plate.state = .active
-            plate.maskImage = Self.mask(GlassMenu.radius)
-            content.frame = NSRect(origin: .zero, size: frame.size)
-            plate.addSubview(content)
-            // The material casts no shadow of its own.
-            panel.hasShadow = true
-            glass = plate
-        } else {
-            let plate = NSGlassEffectView(frame: frame)
-            plate.cornerRadius = GlassMenu.radius
-            if plate.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
-                plate.setValue(true, forKey: "useReducedShadowRadius")
-            }
-            plate.contentView = content
-            glass = plate
+        let glass = NSGlassEffectView(frame: frame)
+        glass.cornerRadius = GlassMenu.radius
+        if glass.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
+            glass.setValue(true, forKey: "useReducedShadowRadius")
         }
+        glass.contentView = content
         holder = glass
         self.glass = glass
         self.content = content
@@ -176,20 +159,6 @@ final class GlassMenu {
         // not cover (v1 relied on `hidesOnDeactivate` alone, which only hid
         // the panel and left the monitor and the open flag behind).
         addLifetimeObservers()
-    }
-
-    /// A stretchable continuous round for a material's `maskImage`.
-    private static func mask(_ radius: CGFloat) -> NSImage {
-        let cap = ceil(radius * 1.6)
-        let side = cap * 2 + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            NSColor.black.setFill()
-            MainActor.assumeIsolated { NSBezierPath.smooth(rect, radius: radius).fill() }
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: cap, left: cap, bottom: cap, right: cap)
-        image.resizingMode = .stretch
-        return image
     }
 
     /// The one state the menu animates to: open or shut. Each change runs
@@ -261,7 +230,8 @@ final class GlassMenu {
     /// Whether the menu is open or animating shut.
     var isOpen: Bool { open }
 
-    /// Opens centred under `anchor` (growing out of its top edge), or shuts
+    /// Opens centred under `anchor` (growing out of its edge), kept inside the
+    /// window, or shuts
     /// it if open (v1 `toggle` with Align::Center).
     func toggle(anchor: NSView) {
         if open {
@@ -279,7 +249,13 @@ final class GlassMenu {
         // Placed only when it is not on screen (mid-way out it stays put).
         if !panel.isVisible {
             let size = panel.frame.size
-            let x = r.origin.x + r.size.width / 2.0 - size.width / 2.0
+            // Never past the window's sides (the pill stands at its right,
+            // owner 2026-12-20); the margin around the menu may hang out.
+            let inset: CGFloat = 8
+            let x = min(
+                max(r.midX - size.width / 2.0, win.frame.minX + inset - GlassMenu.margin),
+                win.frame.maxX - inset + GlassMenu.margin - size.width
+            )
             panel.setFrameOrigin(
                 NSPoint(x: x, y: up
                     ? r.maxY + GlassMenu.gap - GlassMenu.margin
@@ -288,7 +264,11 @@ final class GlassMenu {
         }
         // It zooms to the edge it is aligned with: centred under the trigger,
         // growing out of its middle-top (v1: pivot = holder's top centre).
-        pivot = NSPoint(x: holder.bounds.width / 2.0, y: holder.isFlipped != up ? 0 : holder.bounds.height)
+        let under = r.midX - panel.frame.minX - GlassMenu.margin
+        pivot = NSPoint(
+            x: min(max(under, GlassMenu.radius), holder.bounds.width - GlassMenu.radius),
+            y: holder.isFlipped != up ? 0 : holder.bounds.height
+        )
         openFlag.value = true
         if panel.parent == nil {
             win.addChildWindow(panel, ordered: .above)

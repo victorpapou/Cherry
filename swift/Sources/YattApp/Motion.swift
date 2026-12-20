@@ -255,6 +255,20 @@ final class Animated {
     }
 }
 
+extension Spring {
+    /// The same spring for Core Animation to drive.
+    func animation(_ keyPath: String, from: CGFloat, to: CGFloat) -> CASpringAnimation {
+        let animation = CASpringAnimation(keyPath: keyPath)
+        animation.mass = mass
+        animation.stiffness = stiffness
+        animation.damping = damping
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = animation.settlingDuration
+        return animation
+    }
+}
+
 /// Every motion in the app is picked from here, by feel: how fast, and how
 /// springy (owner 2026-12-13). `Motion.normal.bouncy1`; no numbers at the
 /// call site. The values are v1's `tuning.rs`, rounded onto this grid.

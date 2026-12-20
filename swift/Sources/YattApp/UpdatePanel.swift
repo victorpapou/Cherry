@@ -149,13 +149,13 @@ final class UpdatePanelModel: ObservableObject {
         case .checking:
             L10n.Update.checkingDetail(AppVersion.short)
         case .found(let version):
-            warned((critical ? L10n.Update.important + " " : "") + L10n.Update.foundDetail(version, AppVersion.short))
+            (critical ? L10n.Update.important + " " : "") + L10n.Update.foundDetail(version, AppVersion.short)
         case .downloading:
             L10n.Update.downloadingDetail
         case .extracting:
             L10n.Update.extractingDetail
         case .ready(let version):
-            warned(L10n.Update.readyDetail(version))
+            L10n.Update.readyDetail(version)
         case .installing:
             L10n.Update.installingDetail
         case .upToDate:
@@ -163,11 +163,6 @@ final class UpdatePanelModel: ObservableObject {
         case .failed(let message):
             message
         }
-    }
-
-    /// A release replaces a patched build: said before «Install», not after.
-    private func warned(_ text: String) -> String {
-        Patches.enabled ? text + " " + L10n.Update.patchesWarning : text
     }
 }
 

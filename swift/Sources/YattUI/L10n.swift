@@ -452,19 +452,12 @@ public enum L10n {
         public static var combo: String { L10n.text("help-sheet-combo") }
     }
 
-    /// The update panel (Sparkle).
-    public enum Patches {
-        public static var lostTitle: String { L10n.text("patches-lost-title") }
-        public static var lostBody: String { L10n.text("patches-lost-body") }
-    }
-
     public enum Update {
         public static var important: String { L10n.text("update-important") }
         public static var requiredTitle: String { L10n.text("update-required-title") }
         public static var requiredDetail: String { L10n.text("update-required-detail") }
         public static var lookOnly: String { L10n.text("update-look-only") }
         public static var updateNow: String { L10n.text("update-now") }
-        public static var patchesWarning: String { L10n.text("update-patches-warning") }
         public static var checking: String { L10n.text("update-checking") }
         public static var found: String { L10n.text("update-found") }
         public static var downloading: String { L10n.text("update-downloading") }

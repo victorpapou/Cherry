@@ -4,9 +4,10 @@ import SwiftUI
 import YattFFIBindings
 import YattUI
 
-/// The timer in the footer: one glass island. The stopwatch and the
-/// pomodoro are two modes apart (owner 2026-12-12, as in v1): at rest both
-/// buttons stand in it, while one mode goes only its controls stay.
+/// The timer in the footer's right corner. The stopwatch and the pomodoro
+/// are two modes apart (owner 2026-12-12, as in v1): at rest each is a glass
+/// button of its own (owner 2026-12-20), while one mode goes only its
+/// controls stay, in one island.
 final class TimerBar: NSView, PointerZones {
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
@@ -17,7 +18,10 @@ final class TimerBar: NSView, PointerZones {
 
     static let height: CGFloat = 36
 
-    private let island = Capsule()
+    private let island = GlassIsland()
+    /// The stopwatch apart from the pomodoro, at rest: an island of its own.
+    private let side = GlassIsland()
+    private static let gap: CGFloat = 8
 
     private let start = CapsuleButton()
     private let tomato = CapsuleButton()
@@ -28,6 +32,7 @@ final class TimerBar: NSView, PointerZones {
     override init(frame: NSRect) {
         super.init(frame: frame)
         addSubview(island)
+        addSubview(side)
         chevron.run = { [weak self] in
             guard let self else { return }
             onMenu?(chevron)
@@ -76,6 +81,7 @@ final class TimerBar: NSView, PointerZones {
             tomato.join(nil)
             chevron.join(nil)
             // No chevron: a cycle under way is not to be set up.
+            side.items = []
             island.items = [clock] + (onBreak ? [skip] : []) + [stop]
         } else {
             start.run = { [weak self] in self?.onPlay?() }
@@ -87,8 +93,11 @@ final class TimerBar: NSView, PointerZones {
             // One button to the eye, two to the click (owner 2026-12-12).
             tomato.join(chevron)
             chevron.join(tomato)
-            island.items = [start, tomato, chevron]
+            // The stopwatch leaves the island before the other takes it.
+            island.items = [tomato, chevron]
+            side.items = [start]
         }
+        side.isHidden = side.items.isEmpty
         needsLayout = true
         superview?.needsLayout = true
     }
@@ -99,20 +108,39 @@ final class TimerBar: NSView, PointerZones {
     }
 
     /// The width the content asks for.
-    var fittingWidth: CGFloat { island.width }
+    var fittingWidth: CGFloat {
+        island.width + (side.items.isEmpty ? 0 : side.width + Self.gap)
+    }
+
+    /// The button that starts the stopwatch, in the superview's space.
+    var playFrame: NSRect {
+        let part = side.items.isEmpty ? island.frame : side.frame
+        return part.offsetBy(dx: frame.minX, dy: frame.minY)
+    }
 
     override func layout() {
         super.layout()
-        island.frame = bounds
+        let alone = side.items.isEmpty
+        side.frame = NSRect(x: 0, y: 0, width: alone ? 0 : side.width, height: bounds.height)
+        let left = alone ? 0 : side.width + Self.gap
+        island.frame = NSRect(x: left, y: 0, width: bounds.width - left, height: bounds.height)
+        side.needsLayout = true
         island.needsLayout = true
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
+
+    // Between the two buttons is the column, not the timer.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let x = convert(point, from: superview).x
+        let between = !side.items.isEmpty && x >= side.frame.maxX && x < island.frame.minX
+        return between ? nil : super.hitTest(point)
+    }
 }
 
 /// A button of its own: the whole tile takes the click, the hover fill stands
 /// 4 pt inside the island (owner 2026-12-12).
-private final class CapsuleButton: HoverView {
+final class CapsuleButton: HoverView {
     var run: (() -> Void)?
     var onHover: (() -> Void)?
     var isHovered: Bool { hovered }
@@ -220,8 +248,10 @@ private final class CapsuleButton: HoverView {
     }
 
     fileprivate func paint() {
-        let shared: CGFloat = partner?.hovered == true ? 0.06 : 0
-        Glide.alpha(fill, to: pressed ? 0.18 : hovered ? 0.12 : shared, law: Motion.faster.eased)
+        let shared: CGFloat = partner?.hovered == true ? 0.6 : 0
+        // At once, as Radian's (owner 2026-12-20); the press is the glass's.
+        fill.pressed = pressed
+        fill.alphaValue = pressed || hovered ? 1 : shared
     }
 
     // The tile is one target: its picture and text are not.
@@ -252,13 +282,19 @@ private final class FillView: NSView {
     var inner: Side? {
         didSet { needsDisplay = true }
     }
+    var pressed = false {
+        didSet { needsDisplay = true }
+    }
+
+    override func viewDidMoveToWindow() { HoverBurn.blend(self) }
+    override func viewDidChangeEffectiveAppearance() { HoverBurn.blend(self) }
 
     override func draw(_ dirtyRect: NSRect) {
         let outer = bounds.height / 2
         let left = inner == .left ? 2 : outer
         let right = inner == .right ? 2 : outer
         let path = NSBezierPath.smooth(bounds, left: left, right: right)
-        NSColor.labelColor.setFill()
+        HoverBurn.color(for: self, pressed: pressed).setFill()
         path.fill()
     }
 }
@@ -273,7 +309,9 @@ private final class RuleView: NSView {
 
 /// One glass island holding buttons side by side, the buttons inside the
 /// glass so that it answers their press.
-private final class Capsule: NSView {
+final class GlassIsland: NSView {
+    /// Halves with no line between them, as back and forward.
+    var ruleless = false
     private static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
     private static let split: CGFloat = 1
@@ -322,6 +360,11 @@ private final class Capsule: NSView {
                     DispatchQueue.main.async { [weak item] in
                         if let item, !item.leaving { PillMotion.pop(item, out: false) }
                     }
+                } else if fresh {
+                    // It may still be fading out of the other island: a
+                    // bare alpha would be written over (owner 2026-12-20,
+                    // play gone after a start and a stop).
+                    Glide.alpha(item, to: 1, law: PillMotion.swap)
                 } else {
                     item.alphaValue = 1
                 }
@@ -333,7 +376,7 @@ private final class Capsule: NSView {
     /// Whether a rule stands after the button at `index`: between any two
     /// that are not halves of one.
     private func ruled(_ index: Int) -> Bool {
-        index + 1 < items.count && items[index + 1] !== items[index].partner
+        !ruleless && index + 1 < items.count && items[index + 1] !== items[index].partner
     }
 
     /// The buttons either side of each rule.

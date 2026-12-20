@@ -307,6 +307,11 @@ int8_t uniffi_yatt_ffi_fn_method_core_can_undo(uint64_t ptr, RustCallStatus *_No
 RustBuffer uniffi_yatt_ffi_fn_method_core_children(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_CLOSE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_CLOSE
+void uniffi_yatt_ffi_fn_method_core_close(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_CREATE_SPACE
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_FN_METHOD_CORE_CREATE_SPACE
 RustBuffer uniffi_yatt_ffi_fn_method_core_create_space(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
@@ -781,6 +786,12 @@ uint16_t uniffi_yatt_ffi_checksum_method_core_can_undo(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_CHILDREN
 #define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_CHILDREN
 uint16_t uniffi_yatt_ffi_checksum_method_core_children(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_CLOSE
+#define UNIFFI_FFIDEF_UNIFFI_YATT_FFI_CHECKSUM_METHOD_CORE_CLOSE
+uint16_t uniffi_yatt_ffi_checksum_method_core_close(void
     
 );
 #endif

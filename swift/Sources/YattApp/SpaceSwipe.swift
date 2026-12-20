@@ -373,10 +373,11 @@ final class SwipeFace: NSView {
                 // on a live layer lays the glyph off the middle, measured.
                 // The mass shift then puts the ink itself on the centre.
                 let box = view.image?.size ?? .zero
-                let shift = SpaceIcons.opticalOffset(target.icon, size: 15, weight: .semibold)
+                let shift = SpaceIcons.opticalOffset(target.icon, size: 15, weight: .semibold, appKit: true)
+                // Onto the screen's own pixels, or the layer picks a side.
                 view.frame = NSRect(
-                    x: (bounds.width - box.width) / 2 + shift.width,
-                    y: (bounds.height - box.height) / 2 - shift.height,
+                    x: ((bounds.width - box.width + shift.width * 2)).rounded() / 2,
+                    y: ((bounds.height - box.height - shift.height * 2)).rounded() / 2,
                     width: box.width, height: box.height
                 )
             }

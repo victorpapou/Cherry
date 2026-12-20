@@ -23,6 +23,12 @@ enum SharedBoardFixture {
         return store
     }
 
+    /// Lets the one board go: for a test that opens a folder of its own.
+    static func release() {
+        _store?.core.close()
+        _store = nil
+    }
+
     /// Deletes every task in every column.
     static func clearBoard() {
         for column in ColumnId.all {

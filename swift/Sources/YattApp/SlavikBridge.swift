@@ -1,4 +1,3 @@
-#if PATCHES_ENABLED
 import Foundation
 
 /// Славик: синк по кнопке (только dev build). Клик — один цикл синка:
@@ -35,6 +34,14 @@ final class SlavikBridge: NSObject {
     /// Ставит AppDelegate: то же, чем работает MCP-агент.
     var tools: AgentTools?
 
+    /// Славик есть в любой сборке, но включается только личной настройкой
+    /// (owner 2026-12-19), она переживает обновления:
+    /// `defaults write com.viktor.yatt slavik.enabled -bool true`.
+    static var enabled: Bool {
+        enabledOverride ?? UserDefaults.standard.bool(forKey: "slavik.enabled")
+    }
+    nonisolated(unsafe) static var enabledOverride: Bool?
+
     /// Последний закончившийся синк: когда и сколько задач ушло в Yatt.
     /// Живёт в UserDefaults — поповер при ховере показывает его всегда.
     struct LastSync {
@@ -64,10 +71,9 @@ final class SlavikBridge: NSObject {
     }
 
     /// Клик по кнопке: запустить синк (или проверку, если уже «всё перенесено»).
-    /// Славик — личный мод юзера: в релизной сборке мост мёртв, никакое
-    /// подключение не происходит (owner 2026-12-19).
+    /// Без личной настройки мост мёртв: никакое подключение не происходит.
     func check() {
-        guard AppVersion.isDevBuild else { return }
+        guard Self.enabled else { return }
         guard state != .syncing else { return }
         attempts = 0
         reconnecting = false
@@ -350,5 +356,3 @@ extension SlavikBridge: URLSessionWebSocketDelegate {
         }
     }
 }
-
-#endif

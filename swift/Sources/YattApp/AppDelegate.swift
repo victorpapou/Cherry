@@ -80,6 +80,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMainMenu()
         PicturePreview.shared.install()
 
+        let dataDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Yatt", isDirectory: true).path
+        if let mode = Onboarding.mode(
+            arguments: CommandLine.arguments, dataDir: dataDir, defaults: .standard
+        ) {
+            let onboarding = Onboarding(mode: mode) { [weak self] _ in
+                // To the eye one window: the board takes the practice
+                // one's place at once (owner 2026-12-20).
+                let practice = self?.scene?.window
+                self?.onboarding = nil
+                self?.scene = nil
+                self?.launchBoard()
+                if let practice, let window = self?.scene?.window {
+                    window.setFrame(practice.frame, display: true)
+                }
+                practice?.animationBehavior = .none
+                practice?.orderOut(nil)
+            }
+            self.onboarding = onboarding
+            // ⌘Z and the Dock reach the practice board while it is up.
+            onboarding.onScene = { [weak self] in self?.scene = $0 }
+            onboarding.start()
+            return
+        }
+        launchBoard()
+    }
+
+    private var onboarding: Onboarding?
+
+    /// «Показать онбординг»: the app starts again with it.
+    @objc func showOnboardingAgain(_ sender: Any?) {
+        guard onboarding == nil else { return showMainWindow() }
+        let setup = NSWorkspace.OpenConfiguration()
+        setup.createsNewApplicationInstance = true
+        setup.arguments = ["--onboarding-replay"]
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: setup) { app, _ in
+            guard app != nil else { return }
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard let onboarding, !hasVisibleWindows else { return true }
+        onboarding.showWindow()
+        return false
+    }
+
+    private func launchBoard() {
+
         let support = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
@@ -105,18 +154,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         dataURL = URL(fileURLWithPath: dataDir)
         noteWindows = NoteWindows(store: store)
-#if PATCHES_ENABLED
-        // Славик (dev build) работает теми же тулами, что и MCP-агент.
+        // Славик работает теми же тулами, что и MCP-агент.
         SlavikBridge.shared.tools = AgentTools(store: store) { [weak self] in
             self?.noteWindows?.flush()
             self?.scene?.board.flushPendingEdits()
-        }
-#endif
-        // Проверка после обновления (owner 2026-12-19): обновление по Sparkle
-        // ставит релизный бинарь, в котором личных патчей нет. Если они были
-        // включены — предупредить один раз.
-        if Patches.checkAfterLaunch() {
-            Patches.warnPatchesLost()
         }
         // The windows that stood open at the last quit come back (owner
         // 2026-12-15); the notes wait for the tasks to be in.
@@ -142,6 +183,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             scene?.showInspector()
         }
         self.scene = scene
+        paneShut = scene.inspectorItem.observe(\.isCollapsed) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.markOpenTask() }
+        }
         scene.board.onPopOut = { [weak self] in
             guard let taskId = self?.paneTaskId else { return NSSound.beep() }
             self?.noteWindows?.show(taskId)
@@ -264,6 +308,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Telemetry.flush()
+        // Quit from the onboarding: the practice board must not overwrite the
+        // real window's state.
+        guard onboarding == nil else { return }
         agents?.stop()
         web?.stop()
         // The windows that stand open come back at the next launch (owner
@@ -576,6 +623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMainWindow() {
+        if let onboarding { return onboarding.showWindow() }
         NSApp.activate(ignoringOtherApps: true)
         scene?.window.makeKeyAndOrderFront(nil)
     }
@@ -605,7 +653,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The status menu row click: open the window and focus the task by
     /// TaskId (owner phase 4c).
     /// The task the pane shows (a `TaskRow.id`); `nil` until one is opened.
-    private var paneTaskId: String?
+    private var paneTaskId: String? { didSet { markOpenTask() } }
+    private var paneShut: NSKeyValueObservation?
+
+    /// The board outlines the task whose note the open sidebar shows.
+    private func markOpenTask() {
+        let shut = scene?.inspectorItem.isCollapsed ?? true
+        ColumnTextView.openTaskId = shut ? nil : paneTaskId
+    }
 
     /// Fills the pane from the live snapshots. A task that is gone (deleted,
     /// undone) leaves the pane empty.
@@ -693,6 +748,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         settingsItem.target = self
         appMenu.addItem(settingsItem)
+        let onboardingItem = NSMenuItem(
+            title: L10n.text("onb-menu"), action: #selector(showOnboardingAgain(_:)), keyEquivalent: ""
+        )
+        onboardingItem.target = self
+        appMenu.addItem(onboardingItem)
         appMenu.addItem(.separator())
         appMenu.addItem(
             withTitle: L10n.Menu.quit,

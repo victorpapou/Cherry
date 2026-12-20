@@ -24,6 +24,9 @@ enum Telemetry {
         }
     }
 
+    /// Set while the onboarding's practice board is up: its changes are play.
+    static var practice = false
+
     /// Set while an MCP tool runs: its changes count as the agent's.
     static var byAgent = false
 

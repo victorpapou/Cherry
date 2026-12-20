@@ -57,6 +57,9 @@ public final class GlassButton: NSView {
     }
 
     private var glyphs: [Glyph] = []
+    /// Under the pointer: a fill that stands 4 pt inside the glass, as in the
+    /// timer (owner 2026-12-20: the same on every round button).
+    private let shade = HoverShade()
     private let cover = NSButton(title: "", target: nil, action: nil)
     private var action: (() -> Void)?
     private var style: Style = .glass
@@ -137,7 +140,16 @@ public final class GlassButton: NSView {
         positionGlyphs()
     }
 
+    /// Dimmed and deaf, as a disabled button.
+    public var isEnabled = true {
+        didSet {
+            cover.isEnabled = isEnabled
+            content?.alphaValue = isEnabled ? 1 : 0.35
+        }
+    }
+
     @objc private func clicked() {
+        shade.paint()
         action?()
     }
 
@@ -146,6 +158,9 @@ public final class GlassButton: NSView {
         for (_, view) in rendered {
             view.removeFromSuperview()
         }
+        shade.frame = content.bounds
+        shade.autoresizingMask = [.width, .height]
+        content.addSubview(shade, positioned: .below, relativeTo: nil)
         rendered = glyphs.map { glyph in
             let view = makeView(for: glyph)
             content.addSubview(view)
@@ -155,6 +170,7 @@ public final class GlassButton: NSView {
         // A real button inside the glass, over the glyphs: the glass presses
         // under it and it fires on release, so the press is seen before
         // anything opens.
+        shade.pressing = { [weak self] in self?.cover.isHighlighted == true }
         cover.target = self
         cover.action = #selector(clicked)
         cover.isBordered = false
@@ -297,4 +313,73 @@ public final class GlassButton: NSView {
         }
         return surface
     }
+}
+
+/// The inset hover fill of a round glass button. Takes no clicks.
+// CUSTOM-VIEW: no system button style draws an inset hover on glass.
+/// The grey under the pointer is burnt into the glass, not laid over it
+/// (owner 2026-12-20; Radian uses linear burn, and its recording takes the
+/// same 21 levels off every channel). Dark lays thin white over: an adding
+/// filter is not applied over glass and painted the button near black.
+@MainActor
+public enum HoverBurn {
+    public static func blend(_ view: NSView) {
+        view.wantsLayer = true
+        view.layerUsesCoreImageFilters = true
+        let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        view.layer?.compositingFilter = dark ? nil : CIFilter(name: "CILinearBurnBlendMode")
+    }
+
+    public static func color(for view: NSView, pressed: Bool) -> NSColor {
+        let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let step: CGFloat = pressed ? 0.11 : 0.082
+        return dark ? NSColor(white: 1, alpha: step) : NSColor(white: 1 - step, alpha: 1)
+    }
+}
+
+public final class HoverShade: NSView {
+    var pressing: () -> Bool = { false }
+    private let shows: () -> Bool
+
+    public init(shows: @escaping () -> Bool = { true }) {
+        self.shows = shows
+        super.init(frame: .zero)
+        alphaValue = 0
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override public func draw(_ dirtyRect: NSRect) {
+        let inner = bounds.insetBy(dx: 4, dy: 4)
+        HoverBurn.color(for: self, pressed: pressing()).setFill()
+        NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).fill()
+    }
+
+    override public func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private var hovered = false
+    func paint() {
+        alphaValue = hovered && shows() ? 1 : 0
+        needsDisplay = true
+    }
+
+    override public func viewDidMoveToWindow() { HoverBurn.blend(self) }
+    override public func viewDidChangeEffectiveAppearance() { HoverBurn.blend(self) }
+
+    /// Back to rest, for a button that turns into something else.
+    public func rest() {
+        hovered = false
+        paint()
+    }
+
+    override public func mouseEntered(with event: NSEvent) {
+        hovered = true
+        paint()
+    }
+
+    override public func mouseExited(with event: NSEvent) { rest() }
 }

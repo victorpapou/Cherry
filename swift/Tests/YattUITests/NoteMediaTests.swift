@@ -104,8 +104,44 @@ final class NoteMediaTests: XCTestCase {
         XCTAssertEqual(store.core.page(id: row.id)[1].width, 0)
         let full = try XCTUnwrap(note.pictureRect(for: page[1].path))
         let middle = NSPoint(x: full.midX, y: full.midY)
-        NSApp.postEvent(event(.leftMouseUp, middle), atStart: false)
-        note.mouseDown(with: event(.leftMouseDown, middle))
+        let film = try movie().path
+        let at = CGPoint(x: 10, y: 5)
+        let mid = TaskImages.frames([film], at: at)[0].rect
+        var drift: [Double] = []
+        for step in 0...20 {
+            let up = CGFloat(step) / 20
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 100, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            let image = NSImage(size: NSSize(width: 80, height: 50), flipped: true) { _ in
+                NSColor.black.setFill(); NSRect(x: 0, y: 0, width: 80, height: 50).fill()
+                TaskImages.draw(paths: [film], at: at, background: .black, lift: [film: up], in: NSGraphicsContext.current!.cgContext)
+                return true
+            }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            image.draw(in: NSRect(x: 0, y: 0, width: 160, height: 100))
+            NSGraphicsContext.restoreGraphicsState()
+            var sx = 0.0, sy = 0.0, n = 0.0
+            let cx = Int(mid.midX * 2), cy = Int(mid.midY * 2)
+            for x in (cx - 14)...(cx + 14) { for y in (cy - 14)...(cy + 14) {
+                let v = Double(rep.colorAt(x: x, y: y)!.redComponent)
+                let w = max(0, v - 0.55)
+                sx += w * (Double(x) + 0.5); sy += w * (Double(y) + 0.5); n += w
+            } }
+            let scale = 1 + 0.05 * Double(up)
+            drift.append((sx / n - Double(mid.midX) * 2) / scale)
+            drift.append((sy / n - Double(mid.midY) * 2) / scale)
+        }
+        for axis in 0...1 {
+            let values = stride(from: axis, to: drift.count, by: 2).map { drift[$0] }
+            XCTAssertLessThan(values.max()! - values.min()!, 0.4, "the play sign hops while the picture grows")
+        }
+        func buttons(_ view: NSView) -> [NSButton] {
+            view.subviews.flatMap { [$0 as? NSButton].compactMap { $0 } + buttons($0) }
+        }
+        let button = try XCTUnwrap(buttons(note).first)
+        XCTAssertEqual(button.frame.width, 20)
+        XCTAssertTrue(note.hitTest(note.superview!.convert(middle, from: note)) === button)
+        button.performClick(nil)
         XCTAssertEqual(note.subviews.filter { $0 is AVPlayerView }.map(\.frame), [full])
         // Deleting the block takes the player with it.
         note.setSelectedRange(NSRange(location: (note.string as NSString).length - 2, length: 1))

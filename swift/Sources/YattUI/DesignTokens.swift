@@ -162,7 +162,9 @@ public enum Layout {
 
     public static let columnHeaderPadX: CGFloat = 24
     public static let columnIconBox: CGFloat = 16
-    public static let columnIconGap: CGFloat = 8
+    /// The gap after an icon: text after a checkbox in a row, and the
+    /// column's title after its sign — one token (owner 2026-12-19).
+    public static let iconTextGap: CGFloat = 10
 
     public static let listPadX: CGFloat = 12
     /// Sketch: первый ряд на y=8 в Stack 2 (E23DAE5F) внутри Scroll View —
@@ -191,11 +193,17 @@ public enum Layout {
     /// «gap чуть чуть больше» — 20.
     public static let rowSpacing: CGFloat = 20
     /// Sketch Check States → Image: the images sit under the text after a gap
-    /// of 10 in a stack with 4 pt padding top and bottom (64 high).
-    public static let imageGap: CGFloat = 10
+    /// of 10 in a stack with 4 pt padding top and bottom (64 high). Owner
+    /// 2026-12-20: 8, so the picture stands 12 under the text's line.
+    public static let imageGap: CGFloat = 8
     /// A picture or video in the note that was never resized is at most this
     /// high (owner 2026-12-19: a tall narrow one was huge).
     public static let mediaMaxHeight: CGFloat = 360
+    /// The play button on a video, as a glass button of the toolbar.
+    public static let playButtonSide: CGFloat = 20
+    public static let playGlyphSize: CGFloat = 12
+    /// A triangle centred by its box looks pushed to the left.
+    public static let playGlyphNudge: CGFloat = 1
     /// The grid a pull on the handle steps along, as Notion's resizer does
     /// (read from its app, 2026-12-19): 48 pt, and 12 pt under 144.
     public static let mediaStep: CGFloat = 48

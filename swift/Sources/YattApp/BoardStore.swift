@@ -322,7 +322,7 @@ final class BoardStore {
             command = .batch(commands: commands)
         }
         // Counted before the change: «completed» needs the state it leaves.
-        let events = Telemetry.enabled ? Telemetry.events(for: command) { id in
+        let events = Telemetry.enabled && !Telemetry.practice ? Telemetry.events(for: command) { id in
             snapshots.values.joined().first { $0.taskId == id || $0.id == id }?.done ?? false
         } : []
         listener?.beginCapture()

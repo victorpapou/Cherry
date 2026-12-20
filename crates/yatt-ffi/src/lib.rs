@@ -596,6 +596,12 @@ impl Core {
     pub fn shutdown(&self) -> Result<(), CoreError> {
         with_board(|board| board.shutdown())?.map_err(map_error)
     }
+
+    /// Lets the board go, so that another data folder can be opened: the
+    /// onboarding's practice board gives way to the real one.
+    pub fn close(&self) {
+        BOARD.with(|cell| cell.borrow_mut().take());
+    }
 }
 
 impl Core {

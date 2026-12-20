@@ -58,6 +58,25 @@ final class BoardView: NSView {
     private let headerRule = HeaderRule()
     private var timerWidth: CGFloat = 0
 
+    // MARK: - Onboarding geometry
+
+    var timerFrame: NSRect { timerBar.playFrame }
+
+    func onboardingColumn(_ id: ColumnId?) -> NSRect? {
+        guard let id, let editor = columnsContainer.editor(id), let column = editor.enclosingColumn else { return nil }
+        return convert(column.bounds, from: column)
+    }
+
+    /// A task's own plate (the ⌥ and drag one); `nil` row is the «new task» line.
+    func onboardingPlate(_ rowId: String?, in id: ColumnId) -> NSRect? {
+        guard let editor = columnsContainer.editor(id) else { return nil }
+        guard let rowId else { return convert(editor.placeholderArea, from: editor) }
+        guard let index = editor.rows.firstIndex(where: { $0.id == rowId }),
+              let area = editor.rowArea(index)
+        else { return nil }
+        return convert(area, from: editor)
+    }
+
     func setDurationsMenu(open: Bool) {
         timerBar.menuOpen = open
     }
@@ -130,7 +149,7 @@ final class BoardView: NSView {
         )
         let width = timerBar.fittingWidth
         let frame = NSRect(
-            x: (area.midX - width / 2).rounded(),
+            x: (min(area.maxX, safeAreaRect.maxX) - width - 8).rounded(),
             y: area.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
             width: width, height: TimerBar.height
         )
@@ -686,6 +705,10 @@ private final class ColumnsContainerView: NSView {
 
     private func askColumn() {
         if let window { columnMenu.add(in: window) }
+    }
+
+    func editor(_ column: ColumnId) -> ColumnTextView? {
+        columnViews.first { $0.column == column }?.editor
     }
 
     func applySnapshots(columns: [ColumnId]) {

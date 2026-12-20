@@ -74,15 +74,31 @@ final class DetailPaneView: NSView {
         scrollView.contentView.bounds.minY + scrollView.contentInsets.top
     }
 
-    /// The big checkbox stands where it does at rest and stays there as the
-    /// page goes up; an overscroll carries it down with the page.
+    /// Where the stuck checkbox's middle stands: level with the pane's
+    /// buttons, as the traffic lights are (owner 2026-12-19: «выше»).
+    private var stickMid: CGFloat {
+        guard let light = window?.standardWindowButton(.closeButton) else {
+            return bounds.maxY - safeAreaInsets.top / 2
+        }
+        return convert(light.bounds, from: light).midY
+    }
+
+    /// How far the checkbox goes up with the page before it sticks.
+    private func checkLift(_ frame: NSRect) -> CGFloat {
+        restCheckMid = frame.midY - scrolled
+        return max(0, stickMid - restCheckMid)
+    }
+    private var restCheckMid: CGFloat = 0
+
+    /// The big checkbox goes up with the page as far as `stickMid` and stays
+    /// there; an overscroll carries it down with the page.
     private func placeCheck() {
         guard pinsCheck, let editor = page?.editor, let rect = editor.titleCheckRect() else {
             pinned.isHidden = true
             return
         }
         var frame = editor.convert(rect, to: self)
-        frame.origin.y -= max(0, scrolled)
+        frame.origin.y -= max(0, scrolled - checkLift(frame))
         pinned.editor = editor
         pinned.isHidden = false
         // Room around the box for its press to swell into.
@@ -128,7 +144,9 @@ final class DetailPaneView: NSView {
             // at rest.
             let box = pinned.frame.insetBy(dx: PinnedCheck.margin, dy: PinnedCheck.margin)
             let foot = scrollView.frame.maxY - box.minY
-            solid = above + foot + min(Self.titleGap + up, Self.fadeRamp)
+            // The box rides with the title until it sticks.
+            let lift = max(0, stickMid - restCheckMid)
+            solid = above + foot + min(Self.titleGap + max(0, up - lift), Self.fadeRamp)
             clear = max(0, solid - Self.fadeRamp)
         }
         // The scroll view is flipped: 0 is its head.
@@ -519,6 +537,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         overlay.frame = bounds
         overlay.needsDisplay = true
         placePlayers()
+        overlay.placeButtons(
+            pictureFrames().compactMap { $0.1.isVideo && players[$0.1.blockId] == nil ? ($0.1, $0.2) : nil }
+        )
         placeTables()
         let range = selectedRange()
         let shaking = window?.firstResponder === self
@@ -1575,7 +1596,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
     }
 
-    private func play(_ picture: PictureAttachment) {
+    fileprivate func play(_ picture: PictureAttachment) {
         guard players[picture.blockId] == nil else { return }
         let view = NotePlayer()
         view.controlsStyle = .inline
@@ -1797,15 +1818,21 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// an empty line under the caret tells about «/».
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: Typography.taskSize),
-            .foregroundColor: Palette.textPlaceholder,
-        ]
+        let font = NSFont.systemFont(ofSize: Typography.taskSize)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Palette.textPlaceholder]
+        // On the baseline where `CenteredTextLayoutFragment` puts the text,
+        // so typing replaces the placeholder in place.
+        func place(_ words: String, x: CGFloat, lineTop: CGFloat) {
+            guard let context = NSGraphicsContext.current?.cgContext else { return }
+            context.saveGState()
+            context.setShouldSmoothFonts(false)
+            let baseline = lineTop + Typography.taskLineHeight / 2 + font.capHeight / 2 - 1
+            NSAttributedString(string: words, attributes: attributes)
+                .draw(with: NSRect(x: x, y: baseline, width: 0, height: 0), options: [])
+            context.restoreGState()
+        }
         guard window?.firstResponder === self else {
-            if string.isEmpty {
-                NSAttributedString(string: L10n.Detail.descriptionPlaceholder, attributes: attributes)
-                    .draw(at: NSPoint(x: 0, y: 3))
-            }
+            if string.isEmpty { place(L10n.Detail.descriptionPlaceholder, x: textContainerOrigin.x, lineTop: textContainerOrigin.y) }
             return
         }
         guard !hasMarkedText(), selectedRange().length == 0,
@@ -1814,11 +1841,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         else { return }
         let caret = convert(window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
         // Plain text, no key drawn in it (owner 2026-12-19).
-        let line = NSAttributedString(string: L10n.Detail.slashHint, attributes: attributes)
-        line.draw(at: NSPoint(
-            x: textContainerOrigin.x + 2,
-            y: caret.midY - line.size().height / 2
-        ))
+        place(L10n.Detail.slashHint, x: caret.minX, lineTop: caret.minY)
     }
 }
 
@@ -2174,7 +2197,50 @@ private final class PictureOverlay: NSView {
         didSet { needsDisplay = true }
     }
     override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// Only the play buttons take clicks; the rest goes to the text.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
+
+    /// The system's glass button over each video that stands still.
+    private var buttons: [String: (button: NSButton, picture: PictureAttachment)] = [:]
+
+    func placeButtons(_ videos: [(PictureAttachment, NSRect)]) {
+        for (block, entry) in buttons where !videos.contains(where: { $0.0.blockId == block }) {
+            entry.button.removeFromSuperview()
+            buttons[block] = nil
+        }
+        for (picture, rect) in videos {
+            let button = buttons[picture.blockId]?.button ?? {
+                let button = NSButton(
+                    image: TaskImages.playGlyph(),
+                    target: self, action: #selector(playPressed)
+                )
+                button.bezelStyle = .glass
+                button.borderShape = .circle
+                button.controlSize = .regular
+                // The system's own dark glass under a white sign, in either theme.
+                button.appearance = NSAppearance(named: .darkAqua)
+                button.contentTintColor = .white
+                button.wantsLayer = true
+                button.shadow = TaskImages.playShadow()
+                addSubview(button)
+                return button
+            }()
+            buttons[picture.blockId] = (button, picture)
+            let side = Layout.playButtonSide
+            // Whole points: a button between pixels shakes as the picture resizes.
+            button.frame = NSRect(
+                x: (rect.midX - side / 2).rounded(), y: (rect.midY - side / 2).rounded(), width: side, height: side
+            )
+        }
+    }
+
+    @objc private func playPressed(_ sender: NSButton) {
+        guard let picture = buttons.values.first(where: { $0.button === sender })?.picture else { return }
+        owner?.play(picture)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let owner, let context = NSGraphicsContext.current?.cgContext else { return }
@@ -2194,7 +2260,7 @@ private final class PictureOverlay: NSView {
             let selected = focused && NSLocationInRange(location, selection)
             context.saveGState()
             if selected, !playing {
-                let angle = sin(CACurrentMediaTime() * 2 * .pi * 7) * min(0.008, 2 / rect.width)
+                let angle = sin(CACurrentMediaTime() * 2 * .pi * 3) * min(0.008, 2 / rect.width)
                 context.translateBy(x: rect.midX, y: rect.midY)
                 context.rotate(by: angle)
                 context.translateBy(x: -rect.midX, y: -rect.midY)
@@ -2208,7 +2274,6 @@ private final class PictureOverlay: NSView {
                     in: rect, from: NSRect(origin: .zero, size: attachment.picture?.size ?? .zero),
                     operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
                 )
-                if attachment.isVideo { TaskImages.drawPlayBadge(in: rect) }
                 NSGraphicsContext.restoreGraphicsState()
             }
             if selected {

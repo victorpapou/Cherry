@@ -86,7 +86,7 @@ enum Keycap {
     static func draw(_ text: String, in rect: NSRect, pressed: Bool, lit: Bool = false) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         // The edge under the face: what says the key goes down.
-        NSColor(white: dark ? 0.19 : 0.85, alpha: 1).setFill()
+        NSColor(white: dark ? 0.19 : 0.91, alpha: 1).setFill()
         TaskImages.continuous(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face), 5).fill()
         let top = NSRect(
             x: rect.minX, y: rect.minY + (pressed ? 0.25 : travel), width: rect.width, height: face

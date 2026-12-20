@@ -63,9 +63,7 @@ final class SlashMenu {
 
     private let list = List(frame: .zero)
     private lazy var glass = GlassMenu(
-        content: list, width: Self.width, height: height(SlashBlock.allCases.count),
-        // Owner's trial (2026-12-19): the menu's material, glass under the pick.
-        material: .menu
+        content: list, width: Self.width, height: height(SlashBlock.allCases.count)
     )
 
     private(set) var shown: [SlashBlock] = []
@@ -118,10 +116,11 @@ final class SlashMenu {
         private var rows: [Row] = []
         private let clock = DisplayClock()
         private var travel: Animated?
-        private let pick: NSGlassEffectView = {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = GlassMenu.radius - SlashMenu.padding
-            return glass
+        /// The popover rows' own fill, travelling with the pick.
+        private let pick: HoverFill = {
+            let fill = HoverFill(alpha: 0.055)
+            fill.radius = GlassMenu.radius - SlashMenu.padding
+            return fill
         }()
 
         override var isFlipped: Bool { true }
@@ -145,8 +144,7 @@ final class SlashMenu {
         }
 
         func light(_ index: Int) {
-            pick.isHidden = !rows.indices.contains(index)
-            for (i, row) in rows.enumerated() { row.lit = i == index }
+            pick.show(rows.indices.contains(index), fading: false)
             guard rows.indices.contains(index) else { return }
             let frame = rows[index].frame
             // A filled list shows the plate at once; after that it travels.
@@ -163,12 +161,6 @@ final class SlashMenu {
     private final class Row: NSButton {
         var onPress: (() -> Void)?
         var onHover: (() -> Void)?
-        var lit = false {
-            didSet {
-                label.textColor = lit ? .labelColor : .tertiaryLabelColor
-                icon.contentTintColor = lit ? .labelColor : .tertiaryLabelColor
-            }
-        }
         private let icon = NSImageView()
         private let label: NSTextField
 
@@ -181,12 +173,14 @@ final class SlashMenu {
             target = self
             action = #selector(press)
             icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            icon.contentTintColor = .secondaryLabelColor
+            icon.contentTintColor = Palette.textPrimary
             label.font = .systemFont(ofSize: 13)
-            label.textColor = .labelColor
+            label.textColor = Palette.textPrimary
             label.sizeToFit()
-            icon.frame = NSRect(x: 8, y: 7, width: 18, height: 16)
-            label.frame.origin = NSPoint(x: 34, y: (SlashMenu.rowHeight - label.frame.height) / 2)
+            // The popover rows' own places (`TabMenuRow`).
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.frame = NSRect(x: 9, y: 7, width: 16, height: 16)
+            label.frame.origin = NSPoint(x: 29, y: (SlashMenu.rowHeight - label.frame.height) / 2)
             addSubview(icon)
             addSubview(label)
         }

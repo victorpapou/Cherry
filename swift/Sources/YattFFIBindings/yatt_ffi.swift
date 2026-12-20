@@ -650,6 +650,12 @@ public protocol CoreProtocol: AnyObject, Sendable {
     
     func children(id: String)  -> [TaskRow]
     
+    /**
+     * Lets the board go, so that another data folder can be opened: the
+     * onboarding's practice board gives way to the real one.
+     */
+    func close() 
+    
     func createSpace(name: String) throws  -> String
     
     func deleteColumn(column: ColumnId, moveTo: ColumnId?) throws 
@@ -862,6 +868,18 @@ open func children(id: String) -> [TaskRow]  {
         FfiConverterString.lower(id),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Lets the board go, so that another data folder can be opened: the
+     * onboarding's practice board gives way to the real one.
+     */
+open func close()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_yatt_ffi_fn_method_core_close(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
 open func createSpace(name: String)throws  -> String  {
@@ -3253,6 +3271,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_children() != 26400) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_yatt_ffi_checksum_method_core_close() != 32204) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_yatt_ffi_checksum_method_core_create_space() != 44264) {

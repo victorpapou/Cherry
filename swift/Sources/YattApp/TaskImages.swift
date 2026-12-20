@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 import YattUI
@@ -17,7 +18,7 @@ enum TaskImages {
     static func draw(
         paths: [String], at point: CGPoint, background: NSColor, wiggle: Double? = nil,
         shuffle: (from: [String], progress: CGFloat)? = nil, lift: [String: CGFloat] = [:],
-        in context: CGContext
+        glass: String? = nil, in context: CGContext
     ) {
         // The outer ring is a cut-out, not a colour: everything is drawn in
         // a transparency layer and the ring clears the images behind it, so
@@ -37,7 +38,7 @@ enum TaskImages {
             drawImage(
                 item.path, in: item.rect.offsetBy(dx: -item.rect.midX, dy: -item.rect.midY),
                 radius: paths.count == 1 ? Layout.imageRadius : Layout.imageStackRadius,
-                background: background, weight: up, context: context
+                background: background, weight: up, badge: item.path != glass, context: context
             )
             context.restoreGState()
         }
@@ -135,10 +136,10 @@ enum TaskImages {
         return ceil(Layout.imageGap + bottom + Layout.imageStackPad)
     }
 
-    /// ±1.5° at ~7 Hz, each image out of phase with the next (iOS jiggle).
+    /// ±1° at 3 Hz, each image out of phase with the next (a calm iOS jiggle).
     private static func shake(_ clock: Double?, _ index: Int) -> CGFloat {
         guard let clock else { return 0 }
-        return CGFloat(sin(clock * 2 * .pi * 7 + Double(index) * 1.9)) * 1.5 * .pi / 180
+        return CGFloat(sin(clock * 2 * .pi * 3 + Double(index) * 1.9)) * .pi / 180
     }
 
     /// A rounded rectangle with Apple's continuous corners, drawn by Apple.
@@ -157,7 +158,7 @@ enum TaskImages {
 
     private static func drawImage(
         _ path: String, in rect: CGRect, radius: CGFloat, background: NSColor, weight: CGFloat,
-        context: CGContext
+        badge: Bool, context: CGContext
     ) {
         let shape = continuous(rect, radius)
         NSGraphicsContext.saveGraphicsState()
@@ -173,7 +174,7 @@ enum TaskImages {
             NSColor.quaternaryLabelColor.setFill()
             rect.fill()
         }
-        if isVideo(path) { drawPlayBadge(in: rect) }
+        if badge, isVideo(path), let image = thumbnail(path) { drawPlayBadge(in: rect, over: image, path: path) }
         NSGraphicsContext.restoreGraphicsState()
         // A hair just outside the image (it keeps its whole frame) and a rim
         // inside; under the pointer the outline darkens, no thicker.
@@ -238,19 +239,104 @@ enum TaskImages {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
-    /// The mark that tells a video from a picture.
-    static func drawPlayBadge(in rect: CGRect) {
-        let side = min(44, min(rect.width, rect.height) * 0.6)
+    /// The mark that tells a video from a picture, on the board. The front one
+    /// wears the system's glass (`PlayGlass`); this drawn disc stands in where
+    /// no view can: under a stack, in a drag's picture, while cards move.
+    // CUSTOM-VIEW: thumbnails are drawn, turned and dragged as one picture.
+    private static func drawPlayBadge(in rect: CGRect, over image: NSImage, path: String) {
+        let side = min(Layout.playButtonSide, min(rect.width, rect.height) * 0.6)
         let circle = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
-        NSColor.black.withAlphaComponent(0.5).setFill()
-        NSBezierPath(ovalIn: circle).fill()
-        let triangle = NSBezierPath()
-        triangle.move(to: CGPoint(x: circle.minX + side * 0.39, y: circle.minY + side * 0.3))
-        triangle.line(to: CGPoint(x: circle.minX + side * 0.39, y: circle.maxY - side * 0.3))
-        triangle.line(to: CGPoint(x: circle.minX + side * 0.71, y: circle.midY))
-        triangle.close()
-        NSColor.white.setFill()
-        triangle.fill()
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(ovalIn: circle).addClip()
+        blurred(image, path: path).draw(
+            in: rect, from: fill(image.size, to: rect.size),
+            operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
+        NSColor.black.withAlphaComponent(0.35).setFill()
+        circle.fill(using: .sourceOver)
+        NSGraphicsContext.restoreGraphicsState()
+        // `NSImage.draw` puts a symbol on whole pixels, so it hopped while the
+        // hovered picture grew. Its bitmap drawn by Core Graphics is not
+        // snapped and grows with the picture.
+        let sign = playSymbol(.init(hierarchicalColor: .white))
+        var proposed = CGRect(origin: .zero, size: sign.size)
+        let sharp = NSAffineTransform()
+        sharp.scale(by: 8)
+        guard let context = NSGraphicsContext.current?.cgContext,
+              let bitmap = sign.cgImage(forProposedRect: &proposed, context: nil, hints: [.ctm: sharp])
+        else { return }
+        let scale = side / Layout.playButtonSide
+        let size = CGSize(width: sign.size.width * scale, height: sign.size.height * scale)
+        context.interpolationQuality = .high
+        // The triangle is its own mirror image, so the flipped view needs no turn.
+        context.draw(bitmap, in: CGRect(
+            x: circle.midX - size.width / 2 + Layout.playGlyphNudge * scale, y: circle.midY - size.height / 2,
+            width: size.width, height: size.height
+        ))
+    }
+
+    private static func playSymbol(_ look: NSImage.SymbolConfiguration? = nil) -> NSImage {
+        let base = NSImage.SymbolConfiguration(pointSize: Layout.playGlyphSize, weight: .semibold)
+        return NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Play")!
+            .withSymbolConfiguration(look.map { base.applying($0) } ?? base)!
+    }
+
+    /// The system's sign for a glass button, nudged to where it looks centred.
+    static func playGlyph() -> NSImage {
+        let sign = playSymbol()
+        let nudge = Layout.playGlyphNudge
+        // A square of even whole points sits on whole pixels in the button.
+        let side = (max(sign.size.width + nudge * 2, sign.size.height) / 2).rounded(.up) * 2
+        let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in
+            sign.draw(in: CGRect(
+                x: (side - sign.size.width) / 2 + nudge, y: (side - sign.size.height) / 2,
+                width: sign.size.width, height: sign.size.height
+            ))
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Play"
+        return image
+    }
+
+    /// On a white picture the glass's lit rim melts into it and the disc
+    /// reads as an oval; a shadow draws its whole circle.
+    static func playShadow() -> NSShadow {
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+        shadow.shadowBlurRadius = 4
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        return shadow
+    }
+
+    /// Real glass for the board, matching the note's button. Takes no clicks.
+    static func playGlass() -> NSGlassEffectView {
+        let side = Layout.playButtonSide
+        let glass = NSGlassEffectView(frame: CGRect(x: 0, y: 0, width: side, height: side))
+        glass.style = .regular
+        glass.cornerRadius = side / 2
+        glass.appearance = NSAppearance(named: .darkAqua)
+        glass.wantsLayer = true
+        glass.shadow = playShadow()
+        let sign = NSImageView(image: playGlyph())
+        sign.contentTintColor = .white
+        sign.imageScaling = .scaleNone
+        glass.contentView = sign
+        return glass
+    }
+
+    private static func blurred(_ image: NSImage, path: String) -> NSImage {
+        let key = (path + "#blur") as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return image }
+        let input = CIImage(cgImage: cg)
+        let soft = input.clampedToExtent()
+            .applyingGaussianBlur(sigma: Double(cg.width) / 24)
+            .cropped(to: input.extent)
+        guard let out = CIContext().createCGImage(soft, from: input.extent) else { return image }
+        let result = NSImage(cgImage: out, size: image.size)
+        cache.setObject(result, forKey: key)
+        return result
     }
 
     static func thumbnail(_ path: String) -> NSImage? {

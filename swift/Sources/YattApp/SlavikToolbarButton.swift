@@ -1,17 +1,16 @@
-#if PATCHES_ENABLED
 import AppKit
 import YattUI
 
-/// Кнопка Славика в тулбаре (только dev build): те же «⋯», что и на табах,
+/// Кнопка Славика в тулбаре (только с личной настройкой): те же «⋯», что и на табах,
 /// и та же анимация — drawOn + точки загораются по одной, пока идёт синк.
 /// Клик — синк; когда воркер ответил «пусто» — простой свап на галочку;
 /// ещё клик — проверка заново. Цвет кнопки не трогается.
 @MainActor
 final class SlavikToolbarButton: NSObject {
-    /// Единственный способ создать кнопку: в релизной сборке её не существует
-    /// вовсе — Славик личный мод юзера (owner 2026-12-19).
+    /// Единственный способ создать кнопку: без личной настройки
+    /// кнопки не существует (owner 2026-12-19).
     static func make() -> SlavikToolbarButton? {
-        guard AppVersion.isDevBuild else { return nil }
+        guard SlavikBridge.enabled else { return nil }
         return SlavikToolbarButton()
     }
 
@@ -166,11 +165,11 @@ final class SlavikToolbarButton: NSObject {
 
         let target = state == .done ? Self.checkImage : Self.dotsImage
         if glyphView.image !== target, let target {
-            // Нативный свап символа средствами AppKit: старый уходит, новый
-            // встаёт — выравнивание и переход делает сама система. Эффекты
-            // синка — только после него, иначе слои накладываются.
+            // Свап своими слоями: системный replace уводил значки разной
+            // формы в сторону (owner 2026-12-20). Эффекты синка — только
+            // после него, иначе слои накладываются.
             glyphView.removeAllSymbolEffects()
-            glyphView.setSymbolImage(target, contentTransition: .replace, options: .default)
+            IconSwap.swap(glyphView, to: target)
             hold(Motion.Time.symbolSwap) { [weak self] in self?.spin(glyphView, state) }
         } else {
             spin(glyphView, state)
@@ -338,5 +337,3 @@ final class SlavikToolbarButton: NSObject {
         return "Синк в \(formatter.string(from: last.date)) · \(tasks)"
     }
 }
-
-#endif
