@@ -1,6 +1,6 @@
 # Automatic release: pushing a v* tag builds from main and publishes a GitHub
 # Release with the appcast Sparkle reads from
-# https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml
+# https://github.com/victorpapou/Cherry/releases/latest/download/appcast.xml
 #
 # Releases are built ONLY from main. The job checks out main and refuses to
 # build if the pushed tag does not point at main's tip — never post-redesign,

@@ -247,8 +247,8 @@ private struct CopyCell<Content: View>: View {
 
     var body: some View {
         Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(text, forType: .string)
             copied = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
         } label: {

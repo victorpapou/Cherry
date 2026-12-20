@@ -10,7 +10,7 @@ import YattFFIBindings
 public enum AppLanguage: String, CaseIterable {
     case system, russian, english
 
-    public static let key = "yatt.language"
+    public static let key = "cherry.language"
     public static var current: AppLanguage {
         UserDefaults.standard.string(forKey: key).flatMap(AppLanguage.init) ?? .system
     }

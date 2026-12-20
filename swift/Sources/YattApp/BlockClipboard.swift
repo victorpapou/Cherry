@@ -2,8 +2,8 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// Whole tasks on the clipboard (owner 2026-12-13). Text goes out as titles,
-/// indented; inside Yatt the tasks themselves are moved or copied. A cut one
+/// Whole tasks on the clipboard (owner 2026-12-13). Text goes out as to-do
+/// lines, indented; inside Yatt the tasks themselves are moved or copied. A cut one
 /// stays, dimmed, until it is pasted: its note and pictures go with it.
 @MainActor
 enum BlockClipboard {
@@ -11,15 +11,15 @@ enum BlockClipboard {
     private static var cutting = false
     private static var change = -1
 
-    static var isCurrent: Bool { !taskIds.isEmpty && NSPasteboard.general.changeCount == change }
+    static var isCurrent: Bool { !taskIds.isEmpty && Clipboard.board.changeCount == change }
     static var cut: Set<String> { cutting && isCurrent ? Set(taskIds) : [] }
 
     static func take(_ roots: [TaskRow], text: String, cut: Bool) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Clipboard.board.clearContents()
+        Clipboard.board.setString(text, forType: .string)
         taskIds = roots.map(\.taskId)
         cutting = cut
-        change = NSPasteboard.general.changeCount
+        change = Clipboard.board.changeCount
     }
 
     static func clear() {

@@ -8,6 +8,8 @@ extension ColumnTextView {
     private var litTasks: Set<String> {
         var lit: Set<String> = []
         if let hover = commandHover, rows.indices.contains(hover.row) { lit.insert(rows[hover.row].taskId) }
+        // The task open in the sidebar stands on a plate too.
+        if let open = Self.openTaskId, rows.contains(where: { $0.taskId == open }) { lit.insert(open) }
         if picksRows { lit.formUnion(rows.indices.filter(isPicked).map { rows[$0].taskId }) }
         return lit
     }

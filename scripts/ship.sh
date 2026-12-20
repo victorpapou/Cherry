@@ -23,7 +23,7 @@ NOTES="${1:-}"
 if [ $# -gt 1 ]; then
   NOTES="$2"
 else
-  NOTES="${RELEASE_NOTES:-Yatt $VERSION}"
+  NOTES="${RELEASE_NOTES:-Cherry $VERSION}"
 fi
 
 # Before any push: a dirty tree must not reach main and then fail.

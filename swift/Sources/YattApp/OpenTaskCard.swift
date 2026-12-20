@@ -69,12 +69,13 @@ extension ColumnTextView {
             NotificationCenter.default.post(name: openTaskChanged, object: nil)
         }
     }
-    static let openTaskChanged = Notification.Name("yatt.openTaskChanged")
+    static let openTaskChanged = Notification.Name("cherry.openTaskChanged")
 
     /// `animated` only when another note was opened; a task that moved or a
     /// column laid out anew takes its card along at once.
     func syncOpenCard(animated: Bool) {
         guard !isPage else { return }
+        syncTreeStates()
         let index = Self.openTaskId.flatMap { id in rows.firstIndex { $0.taskId == id } }
         let area = index.flatMap { rows[$0].id == liftedRow ? nil : rowArea($0) }
         if let card = openCard, area == nil || card.taskId != Self.openTaskId {

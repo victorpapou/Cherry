@@ -34,7 +34,7 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         authorizationRequested = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
             granted, error in
-            if !granted { NSLog("Yatt notifications refused: %@", String(describing: error)) }
+            if !granted { NSLog("Cherry notifications refused: %@", String(describing: error)) }
         }
     }
 
@@ -48,7 +48,7 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
         // For the logs when «nothing arrives»: what the system allows.
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             NSLog(
-                "Yatt notifications: authorization %ld, alerts %ld",
+                "Cherry notifications: authorization %ld, alerts %ld",
                 settings.authorizationStatus.rawValue, settings.alertSetting.rawValue
             )
         }
@@ -83,11 +83,11 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
     }
 
     /// The settings' «Звук в конце фазы», on unless turned off.
-    static let soundKey = "yatt.phaseSound"
+    static let soundKey = "cherry.phaseSound"
     static var playsSound: Bool { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true }
 
     /// Which of the system's sounds, Glass unless picked.
-    static let soundNameKey = "yatt.phaseSoundName"
+    static let soundNameKey = "cherry.phaseSoundName"
     static var soundName: String { UserDefaults.standard.string(forKey: soundNameKey) ?? "Glass" }
     static let sounds = [
         "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse",

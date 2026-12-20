@@ -1,9 +1,9 @@
 # Выпуск и автообновление (Sparkle 2)
 
 Приложение обновляется через Sparkle 2. Сервер — GitHub Releases репозитория
-`victorpapou/yatt`:
+`victorpapou/Cherry`:
 
-- лента: `https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml`
+- лента: `https://github.com/victorpapou/Cherry/releases/latest/download/appcast.xml`
 - архив обновления: `Yatt-<версия>.zip` в том же релизе;
 - первый установочный образ: `Yatt-<версия>.dmg`.
 

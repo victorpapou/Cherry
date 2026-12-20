@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// updates).
 @MainActor
 enum LinkMeta {
-    static let arrived = Notification.Name("yatt.linkMetaArrived")
+    static let arrived = Notification.Name("cherry.linkMetaArrived")
 
     final class Page {
         let title: String
@@ -26,7 +26,7 @@ enum LinkMeta {
     static var fetches = NSClassFromString("XCTestCase") == nil
 
     private static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("com.viktor.yatt/links", isDirectory: true)
+        .appendingPathComponent("com.viktor.cherry/links", isDirectory: true)
 
     private static func file(_ url: URL, _ kind: String) -> URL {
         // FNV-1a: stable between runs, unlike `hashValue`.

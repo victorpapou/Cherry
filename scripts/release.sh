@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds and publishes a Yatt release to GitHub Releases, and regenerates the
+# Builds and publishes a Cherry release to GitHub Releases, and regenerates the
 # appcast Sparkle reads from:
 #
-#   https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml
+#   https://github.com/victorpapou/Cherry/releases/latest/download/appcast.xml
 #
 #   scripts/release.sh 0.2.2
 #
@@ -28,8 +28,8 @@ if [ -z "$VERSION" ]; then
   exit 1
 fi
 BUILD="$(echo "$VERSION" | awk -F. '{ printf "%d", ($1 + 0) * 10000 + ($2 + 0) * 100 + ($3 + 0) }')"
-ZIP="dist/Yatt-${VERSION}.zip"
-DMG="dist/Yatt-${VERSION}.dmg"
+ZIP="dist/Cherry-${VERSION}.zip"
+DMG="dist/Cherry-${VERSION}.dmg"
 UPDATES="dist/updates"
 TOOLS="${SPARKLE_TOOLS:-tools/sparkle}"
 
@@ -49,7 +49,13 @@ YATT_VERSION="$VERSION" YATT_BUILD="$BUILD" ./scripts/make_app.sh --production
 # archive for that; the dmg stays the first-install download.
 echo "==> zip for Sparkle"
 rm -f "$ZIP"
-ditto -c -k --sequesterRsrc --keepParent dist/Yatt.app "$ZIP"
+# The app inside the update archive is still named Yatt.app, and must stay so:
+# an installed Yatt looks for that name (or its old bundle id) and rejects the
+# update otherwise. The app renames itself to Cherry.app at launch (OldBundle).
+rm -rf dist/zip-stage && mkdir -p dist/zip-stage
+ditto dist/Cherry.app dist/zip-stage/Yatt.app
+ditto -c -k --sequesterRsrc --keepParent dist/zip-stage/Yatt.app "$ZIP"
+rm -rf dist/zip-stage
 
 # The feed served from `releases/latest/download/appcast.xml` only needs the
 # newest item. Keeping only this zip also avoids delta updates that would point
@@ -74,7 +80,7 @@ mkdir -p "$UPDATES"
 cp "$ZIP" "$UPDATES/"
 printf '%s\n' "$EDDSA_KEY_STDIN" | "$TOOLS/bin/generate_appcast" \
   $EDDSA_KEY_ARGS \
-  --download-url-prefix "https://github.com/victorpapou/yatt/releases/download/v${VERSION}/" \
+  --download-url-prefix "https://github.com/victorpapou/Cherry/releases/download/v${VERSION}/" \
   "$UPDATES"
 # Critical release / minimum version: scripts/update_policy (or the env).
 python3 -I scripts/update_policy.py "$UPDATES/appcast.xml" scripts/update_policy "$VERSION"
@@ -101,10 +107,10 @@ gh release create "v${VERSION}" \
   "$ZIP" \
   "$DMG" \
   "dist/appcast.xml" \
-  --title "Yatt ${VERSION}" \
-  --notes "${RELEASE_NOTES:-Yatt ${VERSION}}"
+  --title "Cherry ${VERSION}" \
+  --notes "${RELEASE_NOTES:-Cherry ${VERSION}}"
 
 echo "==> published"
-echo "    app:     https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml"
-echo "    dmg:     https://github.com/victorpapou/yatt/releases/download/v${VERSION}/Yatt-${VERSION}.dmg"
-echo "    zip:     https://github.com/victorpapou/yatt/releases/download/v${VERSION}/Yatt-${VERSION}.zip"
+echo "    app:     https://github.com/victorpapou/Cherry/releases/latest/download/appcast.xml"
+echo "    dmg:     https://github.com/victorpapou/Cherry/releases/download/v${VERSION}/Cherry-${VERSION}.dmg"
+echo "    zip:     https://github.com/victorpapou/Cherry/releases/download/v${VERSION}/Cherry-${VERSION}.zip"

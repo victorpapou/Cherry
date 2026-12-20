@@ -12,7 +12,7 @@ import YattUI
 /// same in both places.
 final class DetailPaneView: NSView {
     private let contentStack = NSStackView()
-    let scrollView = NSScrollView()
+    let scrollView = PaneScrollView()
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
@@ -42,8 +42,6 @@ final class DetailPaneView: NSView {
         }
     }
     private var sides: [NSLayoutConstraint] = []
-    /// Where the big checkbox's middle should stand, from the pane's left.
-    var iconMiddle: CGFloat?
     /// The top of a note window: the page melts away under the lights.
     var fadeTop: CGFloat = 0
     /// The fade stands above the page's own top, `fadeTop` high and still.
@@ -51,9 +49,21 @@ final class DetailPaneView: NSView {
     private let topFade = CAGradientLayer()
 
     private let pinned = PinnedCheck()
-    /// A note window lets the big checkbox leave with the page and shows a
-    /// small one in its header instead.
-    var pinsCheck = true
+    private static let checkSide = Layout.titlebarItemSize
+    /// Where the box's row starts; a note window's starts after its lights.
+    var barLead: CGFloat?
+    /// The main window's bar has a button of its own for the tick: told the
+    /// task's state, `nil` with no task (owner 2026-12-20: the very button
+    /// «?» is, which the bar lets hover and press).
+    var barCheck: ((Bool?) -> Void)?
+
+    func tickTitle() {
+        page?.editor.tickTitle()
+        placeCheck()
+    }
+    /// Where the task's checkbox stands in the bar.
+    private var boxX: CGFloat { barLead ?? sideInset }
+    var barEnd: CGFloat { boxX + Self.checkSide }
     var onScrolled: (() -> Void)?
 
     /// The title's first line has gone up under a header `height` tall.
@@ -77,37 +87,36 @@ final class DetailPaneView: NSView {
     /// Where the stuck checkbox's middle stands: level with the pane's
     /// buttons, as the traffic lights are (owner 2026-12-19: «выше»).
     private var stickMid: CGFloat {
+        // In the main window the lights move about with the system's bar.
+        if let window, window.contentView !== self,
+           let head = window.contentView {
+            return convert(NSPoint(x: 0, y: head.frame.height - Layout.titlebarHeight / 2), from: nil).y
+        }
         guard let light = window?.standardWindowButton(.closeButton) else {
             return bounds.maxY - safeAreaInsets.top / 2
         }
         return convert(light.bounds, from: light).midY
     }
 
-    /// How far the checkbox goes up with the page before it sticks.
-    private func checkLift(_ frame: NSRect) -> CGFloat {
-        restCheckMid = frame.midY - scrolled
-        return max(0, stickMid - restCheckMid)
-    }
-    private var restCheckMid: CGFloat = 0
-
-    /// The big checkbox goes up with the page as far as `stickMid` and stays
-    /// there; an overscroll carries it down with the page.
+    /// The checkbox always stands in the bar (owner 2026-12-20).
     private func placeCheck() {
-        guard pinsCheck, let editor = page?.editor, let rect = editor.titleCheckRect() else {
+        guard let editor = page?.editor, editor.titleCheckRect() != nil else {
             pinned.isHidden = true
+            barCheck?(nil)
             return
         }
-        var frame = editor.convert(rect, to: self)
-        frame.origin.y -= max(0, scrolled - checkLift(frame))
+        if let barCheck {
+            pinned.isHidden = true
+            barCheck(editor.titleDone)
+            return
+        }
+        let side = Self.checkSide
         pinned.editor = editor
         pinned.isHidden = false
-        // Room around the box for its press to swell into.
-        pinned.frame = frame.insetBy(dx: -PinnedCheck.margin, dy: -PinnedCheck.margin)
-        pinned.needsDisplay = true
+        pinned.frame = NSRect(x: boxX, y: stickMid - side / 2, width: side, height: side)
+        pinned.dress()
     }
 
-    /// Between the checkbox's foot and the title's line.
-    private static let titleGap: CGFloat = 12
     private static let fadeRamp: CGFloat = 32
 
     private func fadeHead() {
@@ -133,22 +142,9 @@ final class DetailPaneView: NSView {
         // grows to its full depth as the page goes up under the lights.
         let inset = scrollView.contentInsets.top
         let up = max(0, scrolled)
-        var clear: CGFloat = 0
-        var solid = bleeds ? fadeTop : min(fadeTop, inset + up)
-        if !pinsCheck {
-            // Gone under the window's header, so the two never read at once.
-            clear = max(0, solid - Self.fadeRamp)
-        } else if !pinned.isHidden {
-            // Nothing shows through the checkbox that stays: the page is
-            // gone by its foot and whole a little below, never past the title
-            // at rest.
-            let box = pinned.frame.insetBy(dx: PinnedCheck.margin, dy: PinnedCheck.margin)
-            let foot = scrollView.frame.maxY - box.minY
-            // The box rides with the title until it sticks.
-            let lift = max(0, stickMid - restCheckMid)
-            solid = above + foot + min(Self.titleGap + max(0, up - lift), Self.fadeRamp)
-            clear = max(0, solid - Self.fadeRamp)
-        }
+        // Gone under the bar, so it never reads together with what is there.
+        let solid = bleeds ? fadeTop : min(fadeTop, inset + up)
+        let clear = max(0, solid - Self.fadeRamp)
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
@@ -162,6 +158,10 @@ final class DetailPaneView: NSView {
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }
+
+    /// The way to the task shown now.
+    private var trail: [String] = []
+    private var lastPath: [String] = []
 
     private var shownProps: (props: TaskProps, host: NSHostingView<TaskPropsView>, taskId: String)?
     /// The parent named among the properties was clicked.
@@ -199,11 +199,50 @@ final class DetailPaneView: NSView {
             move: { column in send { .move(ids: [$0], to: column, after: nil) } },
             setDue: { date in send { .setDue(id: $0, due: date.map(TaskProps.day.string(from:))) } },
             openParent: { [weak self] id in
-                if let open = self?.onOpenTask { open(id) } else {
-                    NotificationCenter.default.post(name: NoteWindows.open, object: id)
-                }
+                self?.openTask(id)
             }
         )
+    }
+
+    /// The way to a task from the top of its tree, itself last.
+    private static func path(_ id: String?, _ store: BoardStore?) -> [String] {
+        guard let id, let store else { return [] }
+        for column in ColumnId.all {
+            let rows = store.snapshot(column)
+            var row = rows.first { $0.taskId == id }
+            var path: [String] = []
+            while let at = row {
+                path.insert(at.taskId, at: 0)
+                row = rows.first { $0.id == at.parent }
+            }
+            if !path.isEmpty { return path }
+        }
+        return []
+    }
+
+    func hitHead(_ point: NSPoint, from view: NSView) -> NSView? {
+        let here = convert(point, from: view)
+        return [pinned].lazy.compactMap { $0.isHidden ? nil : $0.hitTest(here) }.first
+    }
+
+    /// Back is to the parent, forward to the subtask left.
+    private var parentId: String? { lastPath.dropLast().last }
+    private var aheadId: String? {
+        trail.count > lastPath.count && trail.starts(with: lastPath) ? trail[lastPath.count] : nil
+    }
+
+    func canTurn(forward: Bool) -> Bool {
+        (forward ? aheadId : parentId) != nil
+    }
+
+    func turn(forward: Bool) {
+        if let to = forward ? aheadId : parentId { openTask(to) }
+    }
+
+    private func openTask(_ id: String) {
+        if let open = onOpenTask { open(id) } else {
+            NotificationCenter.default.post(name: NoteWindows.open, object: id)
+        }
     }
 
     /// A click under the text goes on writing at its end.
@@ -216,6 +255,13 @@ final class DetailPaneView: NSView {
 
     /// ⌘↩ anywhere in a line of the note starts the next one.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // ⌘[ and ⌘], by the keys themselves so every layout has them.
+        if event.keyCode == 33 || event.keyCode == 30, !isHiddenOrHasHiddenAncestor, bounds.width > 1,
+           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+           canTurn(forward: event.keyCode == 30) {
+            turn(forward: event.keyCode == 30)
+            return true
+        }
         if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
            let text = bodyEditor, window?.firstResponder === text
         {
@@ -300,7 +346,9 @@ final class DetailPaneView: NSView {
         let cap = contentStack.widthAnchor.constraint(
             lessThanOrEqualTo: document.widthAnchor, constant: -2 * Layout.paneContentX
         )
+        scrollView.swipe = PaneSwipe(pane: self, page: scrollView)
         sides = [fill, cap]
+        contentStack.topAnchor.constraint(equalTo: document.topAnchor).isActive = true
         NSLayoutConstraint.activate([
             emptyHint.centerYAnchor.constraint(equalTo: centerYAnchor),
             emptyHint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.paneContentX),
@@ -314,7 +362,6 @@ final class DetailPaneView: NSView {
             document.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             // Right under the titlebar, which the scroll view's own inset
             // already clears (owner 2026-12-13: it sat too low).
-            contentStack.topAnchor.constraint(equalTo: document.topAnchor),
             contentStack.centerXAnchor.constraint(equalTo: document.centerXAnchor),
             contentStack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
             cap,
@@ -331,7 +378,15 @@ final class DetailPaneView: NSView {
     /// Shows the page of a task with its pictures; `nil` empties the pane.
     /// The editor outlives refreshes of the same task, so the caret stays.
     func show(taskId: String?, column: ColumnId, store: BoardStore?) {
-        let sameTask = page?.editor.pageTaskId == taskId
+        let old = page?.editor.pageTaskId
+        let sameTask = old == taskId
+        let new = Self.path(taskId, store)
+        if !sameTask {
+            // Deeper to the left, back to the right.
+            let before = lastPath, after = new
+            if !before.isEmpty, after.starts(with: before) { push(1) }
+            else if !after.isEmpty, before.starts(with: after) { push(-1) }
+        }
         if !sameTask { body?.text.flush() }
         contentStack.arrangedSubviews.filter { !sameTask || ($0 !== page && $0 !== body) }.forEach {
             contentStack.removeArrangedSubview($0)
@@ -346,6 +401,7 @@ final class DetailPaneView: NSView {
         guard let taskId, let store else {
             page = nil
             body = nil
+            lastPath = []
             placeCheck()
             return
         }
@@ -353,18 +409,22 @@ final class DetailPaneView: NSView {
             editor: ColumnTextView(column: column, store: store, pageTaskId: taskId)
         )
         page = host
-        host.editor.titleCheckPinned = pinsCheck
         if host.superview == nil {
             contentStack.insertArrangedSubview(host, at: 0)
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
         propsStore = store
         refreshProps()
-        if let iconMiddle, let editor = page?.editor {
-            editor.iconShift = iconMiddle - editor.convert(editor.textContainerOrigin, to: self).x
-                - ColumnTextView.iconSize / 2
-        }
         host.reload()
+        host.editor.onOpenRow = { [weak self] id in self?.openTask(id) }
+        // The way walked down is kept, to step forward along it again; a
+        // task taken out of it is dropped.
+        if !trail.starts(with: new) { trail = new }
+        if trail.count > new.count, Self.path(trail[new.count], store) != Array(trail.prefix(new.count + 1)) {
+            trail = new
+        }
+        lastPath = new
+        placeCheck()
         // The body is its own section after the subtasks.
         contentStack.setCustomSpacing(24, after: host)
 
@@ -413,6 +473,26 @@ final class DetailPaneView: NSView {
         scrolledPage()
     }
 
+    /// The pages move side by side and fade on the way, deeper from the right and back from the left (owner 2026-12-20,
+    /// Radian's settings). Called before the page changes.
+    private func push(_ way: CGFloat) {
+        guard way != 0, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        scrollView.wantsLayer = true
+        // The system holds the old page's picture: drawn by hand, its
+        // SwiftUI rows take the wrong inks.
+        let turn = CATransition()
+        turn.type = .push
+        turn.subtype = way > 0 ? .fromRight : .fromLeft
+        turn.duration = Motion.Time.normal
+        turn.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        scrollView.layer?.add(turn, forKey: "pageTurn")
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = Motion.Time.normal
+        scrollView.layer?.add(fade, forKey: "pageFade")
+    }
+
     /// The page editor, for tests.
     var pageEditor: ColumnTextView? { page?.editor }
     var bodyEditor: PageBodyTextView? { body?.text }
@@ -421,18 +501,53 @@ final class DetailPaneView: NSView {
 /// The page's big checkbox, held at the head of the note.
 // CUSTOM-VIEW: the same hand-drawn checkbox as in the text lines, which
 // cannot stay put inside the scrolling text view.
-final class PinnedCheck: NSView, PointerZones {
-    static let margin: CGFloat = 6
+final class PinnedCheck: NSButton, PointerZones {
     weak var editor: ColumnTextView?
 
-    override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        editor?.drawTitleCheck(in: bounds.insetBy(dx: Self.margin, dy: Self.margin), view: self, context: context)
+    init() {
+        super.init(frame: .zero)
+        bezelStyle = .glass
+        borderShape = .circle
+        controlSize = .extraLarge
+        title = ""
+        imagePosition = .imageOnly
+        contentTintColor = .white
+        target = self
+        action = #selector(pressed)
+        // The same grey under the pointer as «?» and its neighbours.
+        let shade = HoverShade()
+        shade.frame = bounds
+        shade.autoresizingMask = [.width, .height]
+        addSubview(shade)
     }
 
-    override func mouseDown(with event: NSEvent) { editor?.tickTitle() }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// In the main window's bar, where no editor is at hand.
+    var press: (() -> Void)?
+
+    /// The task's tick as the glass wears it: the accent and a mark, or bare.
+    func dress() { dress(done: editor?.titleDone ?? false) }
+
+    func dress(done: Bool) {
+        bezelColor = done ? Palette.checkboxOn : nil
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold)
+            // In the mark itself: the glass paints a template black.
+            .applying(.init(paletteColors: [Palette.checkmark]))
+        image = done
+            ? NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(config)
+            : NSImage(size: NSSize(width: 1, height: 1))
+        setAccessibilityValue(done ? 1 : 0)
+    }
+
+    @objc private func pressed() {
+        if let press { return press() }
+        editor?.tickTitle()
+        dress()
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
 
     override func scrollWheel(with event: NSEvent) { editor?.enclosingScrollView?.scrollWheel(with: event) }
 
@@ -846,8 +961,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
         let markdown = PageLists.markdown(part)
         guard !held, markdown != part.string else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(markdown, forType: .string)
+        Clipboard.board.clearContents()
+        Clipboard.board.setString(markdown, forType: .string)
     }
 
     private var selectedPart: NSAttributedString? {
@@ -868,7 +983,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     /// Pasted markdown lists and headings arrive as lists and headings.
     private func pasteMarkdown() -> Bool {
-        guard let textStorage, let text = NSPasteboard.general.string(forType: .string),
+        guard let textStorage, let text = Clipboard.board.string(forType: .string),
               text.range(of: "(?m)^ *(- |[0-9]+\\. |## |---$)", options: .regularExpression) != nil
         else { return false }
         let shown = NSMutableAttributedString(
@@ -1758,7 +1873,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(paste(_:)),
-           NSPasteboard.general.availableType(from: [.png, .tiff, .fileURL]) != nil
+           Clipboard.board.availableType(from: [.png, .tiff, .fileURL]) != nil
         {
             return true
         }

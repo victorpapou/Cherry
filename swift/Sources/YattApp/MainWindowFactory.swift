@@ -23,12 +23,12 @@ import YattUI
 final class MainWindowFactory {
     /// `NSSplitView` autosave name. The overlay inspector takes its initial
     /// width from this autosave entry, so the entry is seeded each launch.
-    static let splitAutosaveName = "yatt.main.split"
+    static let splitAutosaveName = "cherry.main.split"
     /// Collapsed state is mirrored separately so the pane comes back exactly
     /// as the user left it (the autosave frames also carry it).
-    static let collapsedKey = "yatt.main.inspectorCollapsed"
+    static let collapsedKey = "cherry.main.inspectorCollapsed"
     /// Pane width in points, saved on every split resize.
-    static let widthKey = "yatt.main.inspectorWidth"
+    static let widthKey = "cherry.main.inspectorWidth"
 
     @MainActor
     final class Scene {
@@ -45,6 +45,7 @@ final class MainWindowFactory {
         /// the observation that hides the pane's section when it collapses.
         fileprivate var toolbarDelegate: BoardToolbarDelegate?
         fileprivate var toolbarObservation: NSKeyValueObservation?
+        fileprivate var fullScreen: FullScreenChrome?
 
         /// The scene's own callback (the AppDelegate wires it to the
         /// update check).
@@ -199,7 +200,7 @@ final class MainWindowFactory {
             seedSplitAutosave(width: paneWidth, collapsed: paneCollapsed)
         }
 
-        let window = NSWindow(
+        let window = MainWindow(
             contentRect: NSRect(
                 x: 0,
                 y: 0,
@@ -212,7 +213,7 @@ final class MainWindowFactory {
             backing: .buffered,
             defer: false
         )
-        window.title = "Yatt"
+        window.title = "Cherry"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isRestorable = false
@@ -353,14 +354,27 @@ final class MainWindowFactory {
         // whole section hides (the menu's ⌘⌥I brings the pane back).
         paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
 
+        // The open task's tick, at the head of its pane: the note window's own
+        // button, so it hovers and presses just so (owner 2026-12-20).
+        let paneCheck = PinnedCheck()
+        paneCheck.press = { [weak pane] in pane?.tickTitle() }
+        pane.barCheck = { [weak paneCheck] done in
+            guard let paneCheck else { return }
+            paneCheck.alphaValue = done == nil ? 0 : 1
+            paneCheck.isEnabled = done != nil
+            paneCheck.dress(done: done ?? false)
+        }
+        pane.barCheck?(nil)
+
         let delegate = BoardToolbarDelegate(
-            searchHost: board.searchGlass.host,
+            paneCheck: paneCheck,
             help: help,
             paneToggle: paneToggle,
             paneClose: paneClose
         )
-        board.searchGlass.grown.to = { [weak board] width in board?.searchWidth = width }
-        let toolbar = NSToolbar(identifier: "yatt.toolbar")
+        // Toolbars of one identifier mirror each other: a test or snapshot
+        // window gets its own.
+        let toolbar = NSToolbar(identifier: autosave ? "cherry.toolbar" : "cherry.toolbar.\(UUID().uuidString)")
         toolbar.delegate = delegate
         toolbar.displayMode = .iconOnly
         // Right clicks in the bar belong to the space tabs.
@@ -372,6 +386,7 @@ final class MainWindowFactory {
         // The spaces stand beside the traffic lights (owner 2026-12-12), over
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
+        var mountTabs: (NSView, Bool) -> Void = { _, _ in }
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
             // The badge's centre 36 pt right of the green light's: the
             // owner asked for wider margins both sides (2026-12-15; was
@@ -387,33 +402,69 @@ final class MainWindowFactory {
             // bleeds 8 pt past its visible edges (owner 2026-12-16: «-mx-8
             // px-8»), so the visible edge stays at 96 (a little
             // farther from the lights and the badge, owner 2026-12-17).
-            let alone = 96 - TabScroller.spill
-            let tabs = board.tabScroller.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor, constant: alone)
-            titlebar.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
-            NSLayoutConstraint.activate([
-                centre,
-                tabs,
-                updateBadge.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
-                updateBadge.widthAnchor.constraint(equalToConstant: 30),
-                updateBadge.heightAnchor.constraint(equalToConstant: 30),
-                board.tabScroller.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
-            ])
-            updateBadge.onShown = { [weak titlebar, weak updateBadge, weak board] shown, animated in
-                guard let titlebar, let updateBadge else { return }
-                titlebar.layoutSubtreeIfNeeded()
+            // In full screen the lights are away and the row stands at the
+            // bar's own margin (owner 2026-12-20).
+            // In full screen the row stands at the bar's own margin.
+            let windowedEdge: CGFloat = 96
+            var edge = windowedEdge
+            var badged = false
+            var tabs: NSLayoutConstraint?
+            var placed: [NSLayoutConstraint] = []
+            let place: (Bool) -> Void = { [weak updateBadge, weak board] animated in
+                guard let updateBadge, let tabs, let bar = updateBadge.superview else { return }
+                bar.layoutSubtreeIfNeeded()
+                let alone = edge - TabScroller.spill
                 let beside = updateBadge.frame.midX + 29.5 - TabScroller.spill
                 // The row's room shrinks by the step the row moved right, or
                 // the pinned «+» at its tail ends over the search (owner
                 // 2026-12-15).
-                board?.tabScroller.headroom = shown ? beside - alone : 0
-                let target = shown ? beside : alone
+                board?.tabScroller.headroom = badged ? beside - alone : 0
+                let target = badged ? beside : alone
                 guard animated else { return tabs.constant = target }
                 Glide.value(tabs, "leading", from: tabs.constant, to: target,
-                            law: PointSpring(spring: Motion.slow.bouncy1)) {
+                            law: PointSpring(spring: Motion.slow.bouncy1)) { [weak bar] in
                     tabs.constant = $0
-                    titlebar.layoutSubtreeIfNeeded()
+                    bar?.layoutSubtreeIfNeeded()
                 }
             }
+            // Always on the window itself, a fixed way under its top: held by
+            // the lights they jumped as the bar changed (owner 2026-12-20).
+            titlebar.layoutSubtreeIfNeeded()
+            let light = zoom?.frame.midX ?? 0
+            mountTabs = { [weak board, weak updateBadge, weak window] _, full in
+                guard let board, let updateBadge, let head = window?.contentView?.superview else { return }
+                NSLayoutConstraint.deactivate(placed)
+                // Sketch: the sign in the open tab's plate stands on the line
+                // of the column icons (owner 2026-12-20).
+                edge = full ? Layout.columnHeaderPadX - 9 : windowedEdge
+                board.headRoom = windowedEdge - edge
+                updateBadge.translatesAutoresizingMaskIntoConstraints = false
+                if board.tabScroller.superview !== head {
+                    head.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
+                    head.addSubview(updateBadge, positioned: .above, relativeTo: nil)
+                }
+                // Alone in full screen, the badge's disc stands on the margin.
+                let centre = updateBadge.centerXAnchor.constraint(
+                    equalTo: head.leadingAnchor, constant: full ? edge + 7 : light + 36)
+                let leading = board.tabScroller.leadingAnchor.constraint(
+                    equalTo: head.leadingAnchor, constant: edge - TabScroller.spill)
+                tabs = leading
+                placed = [
+                    centre, leading,
+                    head.topAnchor.anchorWithOffset(to: board.tabScroller.centerYAnchor)
+                        .constraint(equalToConstant: Layout.titlebarHeight / 2),
+                    updateBadge.centerYAnchor.constraint(equalTo: board.tabScroller.centerYAnchor),
+                    updateBadge.widthAnchor.constraint(equalToConstant: 30),
+                    updateBadge.heightAnchor.constraint(equalToConstant: 30),
+                ]
+                NSLayoutConstraint.activate(placed)
+                place(false)
+            }
+            updateBadge.onShown = { shown, animated in
+                badged = shown
+                place(animated)
+            }
+            mountTabs(titlebar, false)
             updateBadge.follow()
         }
         window.toolbarStyle = .unified
@@ -444,6 +495,16 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
+        if let ask = delegate.control(BoardToolbarDelegate.helpID),
+           let toggle = delegate.control(BoardToolbarDelegate.paneToggleID),
+           let check = delegate.control(BoardToolbarDelegate.paneCheckID),
+           let close = delegate.control(BoardToolbarDelegate.paneCloseID) {
+            let chrome = FullScreenChrome(
+                window: window, split: split, help: ask,
+                toggle: toggle, close: close, check: check, tabs: mountTabs)
+            scene.fullScreen = chrome
+            window.delegate = chrome
+        }
         updateBadge.action = { [weak scene] in scene?.onCheckUpdates?() }
         // The pane's section exists only while the pane is open (v1 «Hidden
         // while it is shut»); the tracking separator the system manages
@@ -474,9 +535,9 @@ final class MainWindowFactory {
 /// (the window's content controller), as in Finder.
 @MainActor
 final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
-    private static let searchID = NSToolbarItem.Identifier("yatt.search")
-    private static let paneToggleID = NSToolbarItem.Identifier("yatt.paneToggle")
-    private static let paneCloseID = NSToolbarItem.Identifier("yatt.paneClose")
+    static let paneToggleID = NSToolbarItem.Identifier("cherry.paneToggle")
+    static let paneCloseID = NSToolbarItem.Identifier("cherry.paneClose")
+    static let paneCheckID = NSToolbarItem.Identifier("cherry.paneCheck")
     /// The system's inspector tracking separator (its identifier is a stable
     /// string constant; the split view controller manages the item itself).
     private static let inspectorSeparatorID = NSToolbarItem.Identifier(
@@ -487,15 +548,23 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     /// pane's width, then «в отдельном окне» right beside the close, 8 apart
     /// like any two neighbours (owner 2026-12-14).
     private static let sectionIDs: [NSToolbarItem.Identifier] = [
-        inspectorSeparatorID, .flexibleSpace, paneToggleID, paneCloseID,
+        inspectorSeparatorID, paneCheckID, .flexibleSpace, paneToggleID, paneCloseID,
     ]
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
-    private static let helpID = NSToolbarItem.Identifier("yatt.help")
+    static let helpID = NSToolbarItem.Identifier("cherry.help")
 
-    init(searchHost: NSView, help: GlassButton?, paneToggle: NSView, paneClose: GlassButton) {
+    init(paneCheck: NSView, help: GlassButton?, paneToggle: NSView, paneClose: GlassButton) {
         super.init()
+        items[Self.paneCheckID] = Self.plain(
+            Self.paneCheckID,
+            view: Self.hosted(
+                paneCheck,
+                capsuleWidth: Layout.titlebarItemSize,
+                capsuleHeight: Layout.titlebarItemSize
+            )
+        )
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
         // between any two neighbouring elements of the bar and from an end
@@ -506,14 +575,6 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         // the token on each side: 4 (host) + 4 (system) = 8 to an edge and
         // 4 + 4 = 8 across an item boundary. Vertically the 36 pt capsules
         // ride 8 pt from the strip's top and bottom on their own.
-        items[Self.searchID] = Self.plain(
-            Self.searchID,
-            view: Self.hosted(
-                searchHost,
-                capsuleWidth: SearchGlass.open,
-                capsuleHeight: SearchGlass.height
-            )
-        )
         if let help {
             items[Self.helpID] = Self.plain(
                 Self.helpID,
@@ -542,6 +603,12 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         )
     }
 
+    /// The control inside an item, and its holder.
+    func control(_ id: NSToolbarItem.Identifier) -> FullScreenChrome.Control? {
+        guard let holder = items[id]?.view, let view = holder.subviews.first else { return nil }
+        return FullScreenChrome.Control(view: view, holder: holder)
+    }
+
     func toolbar(
         _ toolbar: NSToolbar,
         itemForItemIdentifier identifier: NSToolbarItem.Identifier,
@@ -552,9 +619,9 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // The design's strip: only the search at the trailing edge of the
-        // main area (v1's order).
-        return [.flexibleSpace, Self.searchID, Self.helpID]
+        // The design's strip: only the «?» at the trailing edge of the
+        // main area; the search stands at the board's foot (owner 2026-12-20).
+        return [.flexibleSpace, Self.helpID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

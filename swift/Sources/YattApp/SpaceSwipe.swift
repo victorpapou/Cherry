@@ -15,7 +15,7 @@ final class SwipeScrollView: NSScrollView {
     var target: ((Bool) -> SwipeTarget?)?
     var turn: ((Bool) -> Void)?
     /// Settings → General; on unless switched off.
-    static let key = "yatt.swipeSpaces"
+    static let key = "cherry.swipeSpaces"
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     /// How far past the end it takes.
     static let pull: CGFloat = 300
@@ -373,7 +373,11 @@ final class SwipeFace: NSView {
                 // on a live layer lays the glyph off the middle, measured.
                 // The mass shift then puts the ink itself on the centre.
                 let box = view.image?.size ?? .zero
-                let shift = SpaceIcons.opticalOffset(target.icon, size: 15, weight: .semibold, appKit: true)
+                var shift = SpaceIcons.opticalOffset(target.icon, size: 15, weight: .semibold, appKit: true)
+                // A chevron centred by its outline reads as sitting back:
+                // a point further the way it points.
+                if target.icon == "chevron.left" { shift.width -= 1 }
+                if target.icon == "chevron.right" { shift.width += 1 }
                 // Onto the screen's own pixels, or the layer picks a side.
                 view.frame = NSRect(
                     x: ((bounds.width - box.width + shift.width * 2)).rounded() / 2,

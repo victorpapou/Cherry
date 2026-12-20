@@ -428,8 +428,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
 /// 2026-12-12: SectionId changes on cross-column moves and their undo, TaskId
 /// survives — long-lived references must be TaskId-based).
 extension NSAttributedString.Key {
-    static let yattTaskId = NSAttributedString.Key("yatt.taskId")
-    static let yattDepth = NSAttributedString.Key("yatt.depth")
+    static let yattTaskId = NSAttributedString.Key("cherry.taskId")
+    static let yattDepth = NSAttributedString.Key("cherry.depth")
 }
 
 /// Sketch центрирует глифы в строке: baseline = top + (lh − (asc − desc)) / 2
@@ -660,7 +660,20 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if let first, let range = titleRange(max(first - 1, 0)) { setCaret(NSMaxRange(range)) }
     }
 
+    /// With nothing selected, ⌘C takes the task under the caret.
+    var copiesCaretTask: Bool {
+        !isPage && !picksRows && selectedRange().length == 0 && caretRow != nil
+    }
+
     override func copy(_ sender: Any?) {
+        if copiesCaretTask, let at = caretRow {
+            flushPendingRename()
+            let root = rows[at]
+            let lines = rows[at..<subtreeEnd(at)].map { DragOut.line($0, under: root) }
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(lines.joined(separator: "\n"), forType: .string)
+            return
+        }
         guard picksRows else { return super.copy(sender) }
         flushPendingRename()
         copyPicked(cut: false)
@@ -952,6 +965,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     /// A task was pulled by its checkbox or pictures: the board takes over.
+    /// A page's subtask asked for its own note, by task id.
+    var onOpenRow: ((String) -> Void)?
     var onDragTask: ((String, NSEvent) -> Void)?
     /// ↑ on the first line: the caret leaves for the title, at this window x.
     var onUpOut: ((CGFloat) -> Void)?
@@ -1472,15 +1487,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// A page's title checkbox is its icon, above the title as in Notion.
-    static let iconSize: CGFloat = 32
-    private static let iconArea: CGFloat = 48
-
-    /// The whole icon area sits above the text, none below it.
-    override var textContainerOrigin: NSPoint {
-        isPage ? NSPoint(x: 0, y: Self.iconArea) : super.textContainerOrigin
-    }
-
     // MARK: - Configuration
 
     private func configure() {
@@ -1514,8 +1520,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // listPadY 8 + rowPadY 8 (Sketch: Scroll View 0,52 → Stack 2 12,0 →
         // Basic 6C325A2F y=8 → Stack 3 y=8 → текст): первая строка на 16 pt
         // ниже шапки. По горизонтали listPadX 12 + listInnerPadX 4.
+        titleCheckPinned = isPage
         textContainerInset = isPage
-            ? NSSize(width: 0, height: Self.iconArea / 2)
+            // Air between the bar's boxes and the title.
+            ? NSSize(width: 0, height: 12)
             : NSSize(width: Layout.listPadX + Layout.listInnerPadX,
                      height: Layout.listPadY + Layout.rowPadY)
         textContainer?.lineFragmentPadding = 0
@@ -1615,12 +1623,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The room the properties take; changing it lays the title out again.
     var propsHeight: CGFloat = 0 {
         didSet { if oldValue != propsHeight, props != nil { roomForProps() } }
-    }
-
-    /// Moves the page's big checkbox sideways: a note window stands it under
-    /// its yellow light.
-    var iconShift: CGFloat = 0 {
-        didSet { needsDisplay = true }
     }
 
     /// The task's properties, in a room of their own between the page's
@@ -2667,10 +2669,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// reached `paste(_:)`.
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(paste(_:)),
-           NSPasteboard.general.availableType(from: [.png, .tiff, .fileURL]) != nil
+           Clipboard.board.availableType(from: [.png, .tiff, .fileURL]) != nil
         {
             return true
         }
+        if item.action == #selector(copy(_:)), copiesCaretTask { return true }
         return super.validateUserInterfaceItem(item)
     }
 
@@ -2690,7 +2693,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         guard !hasMarkedText(),
               let id = translator.touchedTaskIds(rows: liveRows(), selection: selectedRange()).first,
-              let files = TaskImages.pasteboardImageFiles(NSPasteboard.general)
+              let files = TaskImages.pasteboardImageFiles(Clipboard.board)
         else {
             super.paste(sender)
             return
@@ -2767,10 +2770,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         ]
         // The menu asks here, not `validateUserInterfaceItem`.
         if menuItem.action == #selector(paste(_:)),
-           NSPasteboard.general.availableType(from: [.png, .tiff, .fileURL]) != nil
+           Clipboard.board.availableType(from: [.png, .tiff, .fileURL]) != nil
         {
             return true
         }
+        if menuItem.action == #selector(copy(_:)), copiesCaretTask { return true }
         guard let action = menuItem.action, taskActions.contains(action) else {
             return super.validateMenuItem(menuItem)
         }
@@ -2907,6 +2911,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
             return
         }
+        // In a page ⌥ opens the subtask's own note (owner 2026-12-20). The
+        // first row is the page's task itself.
+        if isPage, event.modifierFlags.contains(.option), let index = row(at: point), index > 0 {
+            onOpenRow?(rows[index].taskId)
+            return
+        }
         // Any other press off the plates drops that pick.
         if !BlockPick.ids.isEmpty, checkboxRow(at: point) == nil,
            !selectionPlates().contains(where: { $0.contains(point) })
@@ -3005,12 +3015,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // MARK: - Decoration
 
     private func checkboxRect(_ index: Int, lineTop: CGFloat, originX: CGFloat) -> CGRect {
-        if isTitleRow(index) {
-            return CGRect(
-                x: originX + iconShift, y: lineTop - Self.iconArea + 4,
-                width: Self.iconSize, height: Self.iconSize
-            )
-        }
+        // A page's title has its box in the bar above, not here.
+        if isTitleRow(index) { return .zero }
         let size = Layout.checkboxSize
         let depth = CGFloat(visualDepth(index))
         return CGRect(
@@ -3345,7 +3351,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if rowIndex >= 0, !rows[rowIndex].images.isEmpty {
             // Selected: the outer ring takes the selection colour and the
             // images shake like iOS edit mode (owner 2026-12-12).
-            let selected = paragraphIsWhollySelected(index)
+            let selected = paragraphIsWhollySelected(index) || isPicked(rowIndex)
             if selected { wantsWiggle = true }
             let dealing = shuffle(of: rows[rowIndex].taskId)
             // The same timer as the shake redraws the cards while they move.
@@ -3607,7 +3613,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         super.didAddSubview(subview)
         hushTextHighlight()
         if let overlay, subview !== overlay, !(subview is DragStage), !(subview is RowHighlight), overlay.superview === self {
-            addSubview(overlay, positioned: .above, relativeTo: nil)
+            // Never over a drag's pictures: the rows under them would show
+            // through as stray boxes and branches.
+            if let stage = subviews.first(where: { $0 is DragStage }) {
+                addSubview(overlay, positioned: .below, relativeTo: stage)
+            } else {
+                addSubview(overlay, positioned: .above, relativeTo: nil)
+            }
         }
     }
 
@@ -3982,18 +3994,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// Where the big checkbox stands on the page, in the editor's own space.
     func titleCheckRect() -> NSRect? {
         guard isPage, !rows.isEmpty else { return nil }
-        return checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x)
+        return NSRect(origin: textContainerOrigin, size: .zero)
     }
 
-    func drawTitleCheck(in rect: CGRect, view: NSView, context: CGContext) {
-        guard isPage, let row = rows.first else { return }
-        let empty = (paragraphTitle(at: firstRowParagraph) ?? row.title).isEmpty
-        let frame = titleMotion.frame(
-            for: row.taskId, state: empty ? .placeholder : (row.done ? .checked : .unchecked),
-            born: false, redraw: view
-        )
-        drawEnlarged(rect, frame: frame, in: context)
-    }
+    var titleDone: Bool { rows.first?.done ?? false }
 
     /// The same checkbox, enlarged as a whole.
     private func drawEnlarged(_ rect: CGRect, frame: CheckboxMotion.Frame, in context: CGContext) {
@@ -4062,9 +4066,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let frame = fragment.layoutFragmentFrame
             // A subtask's line runs up to its parent, far above the row: past
             // the redrawn area go on to the end of the task.
-            // A page's big checkbox stands above its title's line: a strip
-            // redrawn there alone still has to reach that row.
-            if frame.minY >= relativeRect.maxY + (self.isPage ? Self.iconArea : 0) {
+            if frame.minY >= relativeRect.maxY {
                 guard let paragraph = self.paragraphIndex(for: fragment.rangeInElement.location),
                       self.rows.indices.contains(paragraph - self.firstRowParagraph),
                       self.rows[paragraph - self.firstRowParagraph].depth > 0

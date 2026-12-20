@@ -122,7 +122,7 @@ final class PermissionsWindow: NSObject, NSWindowDelegate {
                         self?.granted(.notifications)
                     } else {
                         // Refused before: only the settings can turn it on.
-                        self?.open("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.viktor.yatt")
+                        self?.open("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.viktor.cherry")
                     }
                 }
             }

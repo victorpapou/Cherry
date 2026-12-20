@@ -30,7 +30,7 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     var onOpen: (() -> Void)?
     private var keys: Any?
 
-    private static let modeKey = "yatt.menuTimer"
+    private static let modeKey = "cherry.menuTimer"
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let engine: TimerEngine
     private var lastKey: TimerLookKey?

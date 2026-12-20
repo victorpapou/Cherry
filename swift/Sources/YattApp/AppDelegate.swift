@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             // A bare executable has no feed or key in Info.plist; the app
             // bundle always starts.
-            NSLog("Yatt: Sparkle did not start — %@", error.localizedDescription)
+            NSLog("Cherry: Sparkle did not start — %@", error.localizedDescription)
         }
         // Dev aid: the badge as if a newer version were out.
         if ProcessInfo.processInfo.environment["YATT_UPDATE_BADGE"] != nil {
@@ -80,8 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMainMenu()
         PicturePreview.shared.install()
 
-        let dataDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Yatt", isDirectory: true).path
+        let dataDir = DataFolder.path
         if let mode = Onboarding.mode(
             arguments: CommandLine.arguments, dataDir: dataDir, defaults: .standard
         ) {
@@ -129,11 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func launchBoard() {
 
-        let support = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        )[0]
-        let dataDir = support.appendingPathComponent("Yatt", isDirectory: true).path
+        let dataDir = DataFolder.path
 
         let core = try! Core.open(dataDir: dataDir, listener: listener)
         let store = BoardStore(core: core, listener: listener)
@@ -278,6 +273,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             timeLogWindow.show(store: store, dataDir: dataURL)
         }
         noteWindows?.restore(pendingNotes)
+        // Back already: or the first change (a tick) opened a closed one
+        // again (owner 2026-12-20).
+        let back = Set(noteWindows?.openTaskIds ?? [])
+        pendingNotes.removeAll { back.contains($0) }
     }
 
     private var agents: AgentSocket?

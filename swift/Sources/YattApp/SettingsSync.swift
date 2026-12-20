@@ -2,7 +2,7 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// The settings as one `yatt.json` in iCloud Drive (owner 2026-12-13), the
+/// The settings as one `Cherry.json` in iCloud Drive (owner 2026-12-13), the
 /// same on every Mac. Without iCloud Drive it sits next to the data.
 struct SyncedSettings: Codable, Equatable {
     var theme: String
@@ -32,7 +32,7 @@ enum SettingsMerge: Equatable {
 
 @MainActor
 final class SettingsSync {
-    private static let lastKey = "yatt.syncedSettings"
+    private static let lastKey = "cherry.syncedSettings"
     private let store: BoardStore
     private let url: URL
     private var running = false
@@ -40,9 +40,49 @@ final class SettingsSync {
     static func fileURL(fallback: URL) -> URL {
         let drive = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        let folder = FileManager.default.fileExists(atPath: drive.path)
-            ? drive.appendingPathComponent("Yatt", isDirectory: true) : fallback
-        return folder.appendingPathComponent("yatt.json")
+        if FileManager.default.fileExists(atPath: drive.path) {
+            return renamed(
+                from: drive.appendingPathComponent("Yatt/yatt.json"),
+                to: drive.appendingPathComponent("Cherry/Cherry.json")
+            )
+        }
+        return renamed(
+            from: fallback.appendingPathComponent("yatt.json"),
+            to: fallback.appendingPathComponent("Cherry.json")
+        )
+    }
+
+    /// The file under its new name. The old one goes, and its folder too if
+    /// nothing else is in it (owner 2026-12-20).
+    static func renamed(from old: URL, to new: URL) -> URL {
+        let files = FileManager.default
+        if files.fileExists(atPath: old.path) {
+            do {
+                if files.fileExists(atPath: new.path) {
+                    try files.removeItem(at: old)
+                } else {
+                    try files.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try files.moveItem(at: old, to: new)
+                }
+            } catch {
+                return files.fileExists(atPath: new.path) ? new : old
+            }
+            let folder = old.deletingLastPathComponent()
+            if folder.lastPathComponent == "Yatt",
+               (try? files.contentsOfDirectory(atPath: folder.path))?.allSatisfy({ $0 == ".DS_Store" }) == true {
+                try? files.removeItem(at: folder)
+            }
+        } else if !files.fileExists(atPath: new.path), !files.fileExists(atPath: placeholder(new).path),
+                  files.fileExists(atPath: placeholder(old).path) {
+            // Not downloaded yet: fetch it, rename on a later launch.
+            try? files.startDownloadingUbiquitousItem(at: old)
+            return old
+        }
+        return new
+    }
+
+    private static func placeholder(_ url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
     }
 
     init(store: BoardStore, url: URL) {
@@ -77,9 +117,7 @@ final class SettingsSync {
                   let read = try? JSONDecoder().decode(SyncedSettings.self, from: data)
             else { return }
             file = read
-        } else if files.fileExists(atPath: url.deletingLastPathComponent()
-            .appendingPathComponent(".yatt.json.icloud").path)
-        {
+        } else if files.fileExists(atPath: Self.placeholder(url).path) {
             // Not downloaded yet.
             try? files.startDownloadingUbiquitousItem(at: url)
             return

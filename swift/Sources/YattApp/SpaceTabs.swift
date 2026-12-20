@@ -205,9 +205,9 @@ final class SpaceTabs: NSView {
         faces(of: id).forEach { $0.revive() }
     }
 
-    static let agentAt = Notification.Name("yatt.agentAt")
+    static let agentAt = Notification.Name("cherry.agentAt")
     /// A call came back wrong: the tab's dots wiggle.
-    static let agentFailedAt = Notification.Name("yatt.agentFailedAt")
+    static let agentFailedAt = Notification.Name("cherry.agentFailedAt")
     private var thinking: [String: Timer] = [:]
 
     /// An agent's call came back wrong: the space's dots wiggle once.
@@ -2447,7 +2447,7 @@ private final class DropContent: NSView {
 
 /// The sign on a space's plate, kept by the space's id.
 enum SpaceIcons {
-    static let key = "yatt.spaceIcons"
+    static let key = "cherry.spaceIcons"
     static let standard = "square.stack.fill"
     static let all = [
         standard, "briefcase.fill", "house.fill", "star.fill", "bolt.fill", "flag.fill",
@@ -2561,7 +2561,7 @@ enum SpaceIcons {
 /// off, the one picked in the settings stays.
 @MainActor
 enum SpaceAccent {
-    static let key = "yatt.spaceAccentOn"
+    static let key = "cherry.spaceAccentOn"
     static var isOn: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }
@@ -3224,7 +3224,9 @@ final class TabScroller: NSScrollView {
         // The left edge: the head has left the road, and the melt deepens
         // while the head is still close to it (owner 2026-12-16).
         var left = Stops(); var lastL: CGFloat = 0
-        if over > 0.5, bLeft <= 0.5 {
+        // A row that fits, pushed past its end, runs into the left edge too:
+        // cut hard without the melt (owner 2026-12-20).
+        if over > 0.5 || bRight > 0.5, bLeft <= 0.5 {
             // The head's zero rides the road's edge itself — no offset on
             // the left (owner 2026-12-16) — and the count starts from the
             // row's 8 pt of air: at rest the melt already spans it (owner

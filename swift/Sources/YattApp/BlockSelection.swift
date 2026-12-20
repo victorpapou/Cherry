@@ -248,7 +248,7 @@ extension ColumnTextView {
             for root in editor.pickedRoots {
                 guard let start = editor.rows.firstIndex(where: { $0.id == root.id }) else { continue }
                 for row in editor.rows[start..<editor.subtreeEnd(start)] {
-                    lines.append(String(repeating: "  ", count: Int(row.depth - root.depth)) + row.title)
+                    lines.append(DragOut.line(row, under: root))
                 }
             }
         }

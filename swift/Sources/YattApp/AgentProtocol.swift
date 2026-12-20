@@ -27,7 +27,7 @@ enum AgentProtocol {
             answer["result"] = [
                 "protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                 "capabilities": ["tools": [String: Any]()],
-                "serverInfo": ["name": "yatt", "version": "1"],
+                "serverInfo": ["name": "Cherry", "version": "1"],
             ]
         case "ping":
             answer["result"] = [String: Any]()

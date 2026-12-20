@@ -7,6 +7,8 @@ import YattFFIBindings
 /// Owner 2026-12-13: a whole title selected, or Esc, takes the task as a block.
 @MainActor
 final class BlockTests: XCTestCase {
+    override func setUp() { Clipboard.board = NSPasteboard(name: .init("cherry.tests")) }
+
     private var store: BoardStore { SharedBoardFixture.store }
 
     private func editor(_ column: ColumnId) -> ColumnTextView {
@@ -32,7 +34,7 @@ final class BlockTests: XCTestCase {
         here.setSelectedRange(NSRange(location: 0, length: 1))
         XCTAssertTrue(here.picksRows)
         here.copy(nil)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "a\n  sub")
+        XCTAssertEqual(Clipboard.board.string(forType: .string), "- [ ] a\n  - [ ] sub")
         here.paste(nil)
         XCTAssertEqual(titles(.inProgress), ["a", "sub", "a", "sub", "b"])
         XCTAssertEqual(Set(store.snapshot(.inProgress).map(\.taskId)).count, 5)

@@ -22,6 +22,11 @@ final class TimerBar: NSView, PointerZones {
     /// The stopwatch apart from the pomodoro, at rest: an island of its own.
     private let side = GlassIsland()
     private static let gap: CGFloat = 8
+    /// A change of mode under way (owner 2026-12-20): the island that stays
+    /// grows out of the button clicked, the other one only fades.
+    private var morph: (grower: GlassIsland, from: NSRect)?
+    var isMorphing: Bool { morph != nil }
+    private var runningMode: Mode?
 
     private let start = CapsuleButton()
     private let tomato = CapsuleButton()
@@ -58,6 +63,9 @@ final class TimerBar: NSView, PointerZones {
     func pointer(at point: NSPoint, flags: NSEvent.ModifierFlags) -> NSCursor? { .arrow }
 
     func show(_ state: TimerState?) {
+        let wasApart = !side.items.isEmpty
+        let was = (side: side.frame, island: island.frame, mode: runningMode)
+        runningMode = state.flatMap { $0.phase == .idle ? nil : $0.mode }
         if let state, state.phase != .idle {
             let isPomodoro = state.mode == .pomodoro
             let onBreak = isPomodoro && state.phase != .work
@@ -71,8 +79,9 @@ final class TimerBar: NSView, PointerZones {
                 tomato.padding.left = 0
                 tomato.run = { [weak self] in self?.onPlay?() }
                 tomato.set(
-                    symbol: nil, title: onBreak ? L10n.TimerBar.breakLabel(time) : "\(SymbolName.tomato) " + time,
-                    tip: tip, kind: onBreak ? "break" : "pomodoro", dim: !state.isRunning
+                    symbol: nil, title: onBreak ? L10n.TimerBar.breakLabel(time) : time,
+                    tip: tip, size: 16, kind: onBreak ? "break" : "pomodoro",
+                    dim: !state.isRunning, logo: !onBreak
                 )
             } else {
                 start.run = { [weak self] in self?.onPlay?() }
@@ -89,7 +98,7 @@ final class TimerBar: NSView, PointerZones {
             tomato.run = { [weak self] in self?.onPomodoro?() }
             tomato.fixedWidth = TimerBar.height - 6
             tomato.padding.left = 2
-            tomato.set(symbol: nil, title: SymbolName.tomato, tip: L10n.TimerBar.pomodoro, kind: "tomato")
+            tomato.set(symbol: nil, title: nil, tip: L10n.TimerBar.pomodoro, size: 18, kind: "tomato", logo: true)
             // One button to the eye, two to the click (owner 2026-12-12).
             tomato.join(chevron)
             chevron.join(tomato)
@@ -97,9 +106,45 @@ final class TimerBar: NSView, PointerZones {
             island.items = [tomato, chevron]
             side.items = [start]
         }
-        side.isHidden = side.items.isEmpty
+        settle(wasApart: wasApart, was: was)
         needsLayout = true
         superview?.needsLayout = true
+    }
+
+    /// Sets up the way from the islands of a moment ago to the new ones.
+    private func settle(wasApart: Bool, was: (side: NSRect, island: NSRect, mode: Mode?)) {
+        let apart = !side.items.isEmpty
+        if apart { side.isHidden = false }
+        let calm = window == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard wasApart != apart, !calm else {
+            if wasApart != apart || calm {
+                side.alphaValue = 1
+                island.alphaValue = 1
+                side.isHidden = !apart
+            }
+            return
+        }
+        let stopwatch = (runningMode ?? was.mode) == .stopwatch
+        let grower = !apart ? island : stopwatch ? side : island
+        // Starting: out of the button clicked. Stopping: back into it.
+        let source = !apart && stopwatch ? was.side : was.island
+        morph = (grower, source.offsetBy(dx: frame.minX, dy: frame.minY))
+        addSubview(grower, positioned: .above, relativeTo: nil)
+        Glide.alpha(grower, to: 1, law: Motion.faster.eased)
+        let other = grower === side ? island : side
+        if apart {
+            other.alphaValue = 0
+            Glide.alpha(other, to: 1, law: Motion.slow.eased)
+        } else if stopwatch {
+            // The island starts where the other stood: nothing left to fade.
+            other.alphaValue = 0
+            other.isHidden = true
+        } else {
+            Glide.alpha(other, to: 0, law: Motion.fast.eased) { [weak self] in
+                guard let self, side.items.isEmpty else { return }
+                side.isHidden = true
+            }
+        }
     }
 
     /// The chevron points back while its menu is open.
@@ -120,10 +165,24 @@ final class TimerBar: NSView, PointerZones {
 
     override func layout() {
         super.layout()
-        let alone = side.items.isEmpty
-        side.frame = NSRect(x: 0, y: 0, width: alone ? 0 : side.width, height: bounds.height)
-        let left = alone ? 0 : side.width + Self.gap
-        island.frame = NSRect(x: left, y: 0, width: bounds.width - left, height: bounds.height)
+        let apart = !side.items.isEmpty
+        let left = apart ? side.width + Self.gap : 0
+        let places = [
+            (island, NSRect(x: left, y: 0, width: bounds.width - left, height: bounds.height)),
+            // An emptied island fades where it stood, at its own size.
+            (side, apart ? NSRect(x: 0, y: 0, width: side.width, height: bounds.height) : nil),
+        ]
+        // Not before the board has given the bar its new place.
+        if let morph, abs(bounds.width - fittingWidth) < 0.5,
+           let to = places.first(where: { $0.0 === morph.grower })?.1 {
+            self.morph = nil
+            let from = morph.from.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            morph.grower.frame = NSRect(x: from.minX, y: 0, width: from.width, height: bounds.height)
+            Glide.span(morph.grower, x: to.minX, width: to.width, spring: Motion.slow.eased)
+        }
+        for (view, place) in places {
+            if let place, !Glide.isMoving(view) { view.frame = place }
+        }
         side.needsLayout = true
         island.needsLayout = true
     }
@@ -164,6 +223,8 @@ final class CapsuleButton: HoverView {
     private lazy var content: NSHostingView<PillFace> = {
         let view = NSHostingView(rootView: PillFace(model: model))
         view.sizingOptions = []
+        // Near a title bar the glyph sank by its safe area.
+        view.safeAreaRegions = []
         return view
     }()
     override func hoverChanged() { paint(); partner?.paint(); onHover?() }
@@ -204,7 +265,7 @@ final class CapsuleButton: HoverView {
 
     func set(
         symbol: String?, title: String?, tip: String, size: CGFloat = 12,
-        kind: String = "", dim: Bool = false
+        kind: String = "", dim: Bool = false, logo: Bool = false
     ) {
         let calm = window == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         withAnimation(calm ? nil : .spring(Motion.normal.eased)) {
@@ -214,6 +275,7 @@ final class CapsuleButton: HoverView {
             model.kind = kind
             model.tint = tint
             model.dim = dim
+            model.logo = logo
         }
         toolTip = tip
         setAccessibilityLabel(tip)
@@ -226,6 +288,7 @@ final class CapsuleButton: HoverView {
     }
 
     private var iconWidth: CGFloat {
+        if model.logo { return model.size }
         let look = NSImage.SymbolConfiguration(pointSize: model.size, weight: .semibold)
         let image = model.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         return image?.withSymbolConfiguration(look).map { ceil($0.size.width) } ?? 0
@@ -291,8 +354,8 @@ private final class FillView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let outer = bounds.height / 2
-        let left = inner == .left ? 2 : outer
-        let right = inner == .right ? 2 : outer
+        let left = inner == .left ? 6 : outer
+        let right = inner == .right ? 6 : outer
         let path = NSBezierPath.smooth(bounds, left: left, right: right)
         HoverBurn.color(for: self, pressed: pressed).setFill()
         path.fill()
@@ -314,7 +377,7 @@ final class GlassIsland: NSView {
     var ruleless = false
     private static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
-    private static let split: CGFloat = 1
+    private static let split: CGFloat = 3
     private let surface: NSView
     private let buttons = NSView()
     private var rules: [RuleView] = []

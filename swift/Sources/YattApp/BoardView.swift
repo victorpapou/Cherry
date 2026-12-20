@@ -20,8 +20,9 @@ final class BoardView: NSView {
     private var columnsContainer: ColumnsContainerView
     /// Hosted by the window's toolbar, beside the traffic lights.
     let spaceTabs = SpaceTabs()
-    var searchWidth = CGFloat(SearchGlass.folded) {
-        didSet { if searchWidth != oldValue { needsLayout = true } }
+    /// Room the tabs gain at the head when the traffic lights leave the bar.
+    var headRoom: CGFloat = 0 {
+        didSet { if headRoom != oldValue { needsLayout = true } }
     }
     private(set) lazy var tabScroller = TabScroller(spaceTabs)
     /// Another space is open; the host closes what belonged to the last one.
@@ -134,6 +135,7 @@ final class BoardView: NSView {
             self?.onPomodoroMenu?()
         }
         addSubview(timerBar)
+        addSubview(searchGlass.host)
         refreshTimerBars()
     }
 
@@ -153,6 +155,11 @@ final class BoardView: NSView {
             y: area.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
             width: width, height: TimerBar.height
         )
+        // The search, at the foot's other end (owner 2026-12-20).
+        searchGlass.host.frame = NSRect(
+            x: max(area.minX, safeAreaRect.minX) + 8, y: frame.minY + (frame.height - SearchGlass.height) / 2,
+            width: SearchGlass.open, height: SearchGlass.height
+        )
         // Стопка над островком (the view is flipped: above is a smaller
         // y); раскладка — дело центра, подъём — анимации.
         toasts.place(centerX: area.midX, anchorY: frame.minY - 6)
@@ -160,8 +167,8 @@ final class BoardView: NSView {
         // A resize of the window moves it at once.
         let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
         timerWidth = width
-        if changed, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            Glide.span(timerBar, x: frame.minX, width: width, spring: Motion.slow.bouncy1)
+        if changed, window != nil, !timerBar.isMorphing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            Glide.span(timerBar, x: frame.minX, width: width, spring: Motion.slow.eased)
         } else if !Glide.isMoving(timerBar) {
             timerBar.frame = frame
         }
@@ -227,7 +234,6 @@ final class BoardView: NSView {
             object: nil
         )
 
-        configureToolbarViews()
         configureSpaceTabs()
         configureColumns()
 
@@ -332,13 +338,6 @@ final class BoardView: NSView {
     }
 
     // MARK: - Build
-
-    /// The search glass is hosted by the toolbar's `yatt.search` item; the
-    /// host keeps the full open-field size so the glass folds from the right.
-    private func configureToolbarViews() {        searchGlass.host.translatesAutoresizingMaskIntoConstraints = false
-        searchGlass.host.widthAnchor.constraint(equalToConstant: SearchGlass.open).isActive = true
-        searchGlass.host.heightAnchor.constraint(equalToConstant: SearchGlass.height).isActive = true
-    }
 
     // MARK: - Spaces
 
@@ -543,7 +542,7 @@ final class BoardView: NSView {
         // The board runs under the pane: only what the pane leaves counts.
         // Traffic lights (96), help and the gaps (88), and the search as
         // wide as it now is.
-        tabScroller.room = safeAreaRect.width - 168 - searchWidth
+        tabScroller.room = safeAreaRect.width - 168 + headRoom
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 
@@ -815,11 +814,11 @@ private final class ColumnsContainerView: NSView {
 
 /// ADHD mode (owner 2026-12-13): only the working column, one task lit.
 enum FocusMode {
-    static let key = "yatt.focusMode"
-    static let autoKey = "yatt.focusOnPomodoro"
+    static let key = "cherry.focusMode"
+    static let autoKey = "cherry.focusOnPomodoro"
     static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
-    static let frameKey = "yatt.frameBeforeFocus"
-    static let changed = Notification.Name("yatt.focusModeChanged")
+    static let frameKey = "cherry.frameBeforeFocus"
+    static let changed = Notification.Name("cherry.focusModeChanged")
     /// Narrower, «?» fell out of the bar and the space's name was cut.
     static let windowSize = NSSize(width: 380, height: 360)
 }

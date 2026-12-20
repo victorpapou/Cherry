@@ -38,6 +38,13 @@ final class InspectorViewController: NSViewController {
 
     func refreshProps() { content.refreshProps() }
 
+    var barCheck: ((Bool?) -> Void)? {
+        get { content.barCheck }
+        set { content.barCheck = newValue }
+    }
+
+    func tickTitle() { content.tickTitle() }
+
     /// Saves what is still waiting in the page.
     func flush() {
         content.bodyEditor?.flush()
@@ -55,7 +62,8 @@ final class InspectorViewController: NSViewController {
         // opaque `#121212`, the native material is translucent — the owner
         // chose the native material (2026-12-11: «у сайдбара должен быть
         // материал .inspector»).
-        let root = NSView()
+        let root = PaneRoot()
+        root.page = content
         view = root
         // From the window's own edge down to the end of the bar, and still.
         content.fadeTop = 52
@@ -72,5 +80,15 @@ final class InspectorViewController: NSViewController {
             content.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
+    }
+}
+
+/// The stuck checkbox and the arrows stand in the bar, above the page's own
+/// bounds, where a click would not find them.
+private final class PaneRoot: NSView {
+    weak var page: DetailPaneView?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        page?.hitHead(convert(point, from: superview), from: self) ?? super.hitTest(point)
     }
 }

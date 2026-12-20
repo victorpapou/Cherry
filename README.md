@@ -1,4 +1,4 @@
-# Yatt
+# Cherry
 
 Native macOS task board: Swift/AppKit draws the whole UI, Rust (`yatt-core`)
 owns the data. See `AGENTS.md` for the product rules and `docs/technical-spec.md`
@@ -38,8 +38,8 @@ notifications (UNUserNotificationCenter). Release build: dead-strip at
 link time, local symbols stripped afterwards. Sizes are printed at the end.
 
 ```sh
-scripts/make_app.sh          # -> dist/Yatt.app
-open dist/Yatt.app
+scripts/make_app.sh          # -> dist/Cherry.app
+open dist/Cherry.app
 ```
 
 ### Regenerating the Swift FFI bindings

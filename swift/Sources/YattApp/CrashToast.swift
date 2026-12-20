@@ -46,7 +46,7 @@ enum CrashToast {
         let items: [Any] = [letter(), report]
         if let mail = NSSharingService(named: .composeEmail), mail.canPerform(withItems: items) {
             mail.recipients = [recipient]
-            mail.subject = "Yatt crash report"
+            mail.subject = "Cherry crash report"
             mail.perform(withItems: items)
         } else if let host = view.superview {
             // От хоста: сам тост сейчас уйдёт.
@@ -70,7 +70,7 @@ enum CrashToast {
         return """
         \(os) (сборка \(build))
         \(model) · \(chip) · \(gb) ГБ
-        Yatt \(version) (сборка \(appBuild))
+        Cherry \(version) (сборка \(appBuild))
         """
     }
 

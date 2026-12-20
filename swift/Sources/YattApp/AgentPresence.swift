@@ -4,13 +4,13 @@ import YattUI
 /// Which tasks an agent has just read or changed, and whose sign marks them.
 @MainActor
 enum AgentPresence {
-    static let changed = Notification.Name("yatt.agentTasks")
-    private static let clientKey = "yatt.mcp.client"
+    static let changed = Notification.Name("cherry.agentTasks")
+    private static let clientKey = "cherry.mcp.client"
     private static let stay: TimeInterval = 1.2
     private static var until: [String: Date] = [:]
 
     /// The name the agent gave at `initialize`.
-    nonisolated static func met(_ name: String) { UserDefaults.standard.set(name, forKey: "yatt.mcp.client") }
+    nonisolated static func met(_ name: String) { UserDefaults.standard.set(name, forKey: "cherry.mcp.client") }
 
     static func shows(_ task: String) -> Bool { until[task].map { $0 > Date() } ?? false }
 

@@ -910,8 +910,8 @@ final class TableView: NSView, NSTextViewDelegate {
 
         override func copy(_ sender: Any?) {
             guard let many else { return super.copy(sender) }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(many.pickedText, forType: .string)
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(many.pickedText, forType: .string)
         }
 
         override func cut(_ sender: Any?) {

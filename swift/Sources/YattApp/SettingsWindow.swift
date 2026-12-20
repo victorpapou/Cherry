@@ -9,7 +9,7 @@ import YattUI
 enum TreeStyle: String, CaseIterable {
     case corner, lines, dots, elbows, off
 
-    static let key = "yatt.treeStyle"
+    static let key = "cherry.treeStyle"
     static var current: TreeStyle {
         UserDefaults.standard.string(forKey: key).flatMap(TreeStyle.init) ?? .corner
     }
@@ -29,7 +29,7 @@ enum TreeStyle: String, CaseIterable {
 enum AppTheme: String, CaseIterable {
     case system, light, dark
 
-    static let key = "yatt.theme"
+    static let key = "cherry.theme"
     static var current: AppTheme {
         UserDefaults.standard.string(forKey: key).flatMap(AppTheme.init) ?? .system
     }
@@ -859,8 +859,8 @@ private struct SettingsView: View {
 
     private func copy(_ text: String, shown: String = "") -> some View {
         Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(text, forType: .string)
             copied = text
         } label: {
             HStack(spacing: 8) {
@@ -911,7 +911,7 @@ private struct SettingsView: View {
                     if agents {
                         Row(L10n.Settings.serverAddress) { copy(AgentHTTP.address, shown: AgentHTTP.address) }
                         Row(L10n.Settings.claudeCommand) {
-                            copy("claude mcp add --transport http yatt \(AgentHTTP.address)")
+                            copy("claude mcp add --transport http Cherry \(AgentHTTP.address)")
                         }
                     }
                 }

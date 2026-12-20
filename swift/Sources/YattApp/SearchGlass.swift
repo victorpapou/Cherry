@@ -17,17 +17,14 @@ final class SearchGlass: NSObject {
     static let open: Double = 220.0
     static let height: Double = 36.0
 
-    /// The header row's view: as wide as the open field, the glass at its
-    /// right; the rest lets clicks through to the bar.
+    /// The foot's view: as wide as the open field, the glass at its left;
+    /// the rest lets clicks through.
     let host: NSView
     private let glass: NSGlassEffectView
     /// The open field (every keystroke's text goes to `onText`).
     let field: NSTextField
     private let mag: NSButton
     private var motion: Animated?
-    /// The row of tabs takes what the search leaves.
-    final class Grown { var to: ((CGFloat) -> Void)? }
-    let grown: Grown
     private var openFlag = false
     // nonisolated: removed from deinit (the monitor must die with the view).
     nonisolated(unsafe) private var monitor: Any?
@@ -41,7 +38,7 @@ final class SearchGlass: NSObject {
         self.host = host
 
         let glass = NSGlassEffectView(frame: NSRect(
-            x: Self.open - Self.folded, y: 0, width: Self.folded, height: Self.height
+            x: 0, y: 0, width: Self.folded, height: Self.height
         ))
         glass.cornerRadius = Self.height / 2.0
         // The same surface as the header's GlassButtons (regular style,
@@ -96,12 +93,9 @@ final class SearchGlass: NSObject {
         let spring = Motion.normal.bouncy1
         let magLayer = mag.layer
         let magBounds = mag.bounds.size
-        let grown = Grown()
-        self.grown = grown
         let motion = Animated(clock: clock, law: spring, x: 0) { [weak glass, weak field] p in
             let w = Self.folded + (Self.open - Self.folded) * p
-            glass?.frame = NSRect(x: Self.open - w, y: 0, width: w, height: Self.height)
-            grown.to?(CGFloat(w))
+            glass?.frame = NSRect(x: 0, y: 0, width: w, height: Self.height)
             field?.alphaValue = CGFloat(min(max((p - 0.35) / 0.65, 0.0), 1.0))
             // Folded, the field takes no clicks.
             field?.isHidden = p < 0.01

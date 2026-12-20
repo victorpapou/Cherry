@@ -8,6 +8,8 @@ import YattFFIBindings
 /// and the picture lands on the task under the caret.
 @MainActor
 final class PasteImageTests: XCTestCase {
+    override func setUp() { Clipboard.board = NSPasteboard(name: .init("cherry.tests")) }
+
     func test_picturePastesIntoTheRow() throws {
         let store = SharedBoardFixture.store
         SharedBoardFixture.clearBoard()
@@ -26,7 +28,7 @@ final class PasteImageTests: XCTestCase {
             bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         )!
-        let pasteboard = NSPasteboard.general
+        let pasteboard = Clipboard.board
         let before = pasteboard.pasteboardItems?.map { item in
             item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
         } ?? []

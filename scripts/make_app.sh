@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs the release-built Yatt executable into a real .app bundle.
+# Packs the release-built Cherry executable into a real .app bundle.
 #
 #   scripts/make_app.sh                       # dev build (the daily one)
 #   scripts/make_app.sh --install             # and put it in /Applications
@@ -17,14 +17,15 @@
 # `YATT_BUILD` defaults to the semver as a monotonic integer: 0.2.2 -> 20202.
 # Sparkle compares CFBundleVersion as a version, so every release must raise it.
 #
-# Result: dist/Yatt.app (arm64, release). The bundle is
+# Result: dist/Cherry.app (arm64, release). The bundle is
 # required for UNUserNotificationCenter (menu-bar notifications, phase 4c),
 # for a stable bundle id, and for Sparkle auto-updates.
 set -e
 cd "$(dirname "$0")/.."
 
-APP_NAME="Yatt"
-BUNDLE_ID="com.viktor.yatt"
+APP_NAME="Cherry"
+BIN_NAME="Yatt"   # SwiftPM product name (internal)
+BUNDLE_ID="com.viktor.cherry"
 # Two modes: dev (the default) and production. `--production` needs an
 # explicit version — a release must never silently take the last git tag's
 # version, which is what a dev build does.
@@ -63,7 +64,7 @@ APP="dist/${APP_NAME}.app"
 # commit; the private key lives in the developer's login Keychain and is used
 # only by `generate_appcast` / `sign_update` from `scripts/release.sh`.
 SPARKLE_PUBLIC_KEY="8JWXpTfocFcQXdZdkd2Bjzsc8LPc8+VMfdSXmlW1WDI="
-SPARKLE_FEED_URL="https://github.com/victorpapou/yatt/releases/latest/download/appcast.xml"
+SPARKLE_FEED_URL="https://github.com/victorpapou/Cherry/releases/latest/download/appcast.xml"
 SPARKLE_FRAMEWORK="swift/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 
 if [ ! -d "$SPARKLE_FRAMEWORK" ]; then
@@ -77,7 +78,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   swift build --package-path swift -c release \
   -Xlinker -dead_strip
 
-BIN="swift/.build/release/${APP_NAME}"
+BIN="swift/.build/release/${BIN_NAME}"
 
 echo "==> assembling ${APP}"
 rm -rf "$APP"
@@ -171,7 +172,9 @@ ls -lh "$APP/Contents/MacOS/${APP_NAME}" | awk '{print "bin:  " $5}'
 if [ "$INSTALL" = "1" ]; then
   echo "==> installing /Applications/${APP_NAME}.app"
   pkill -x "$APP_NAME" || true
+  pkill -x Yatt || true
   sleep 1
+  rm -rf "/Applications/Yatt.app"   # the app was called Yatt before the rename
   rm -rf "/Applications/${APP_NAME}.app"
   ditto "$APP" "/Applications/${APP_NAME}.app"
   open "/Applications/${APP_NAME}.app"

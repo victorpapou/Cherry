@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the first-install disk image from an already assembled dist/Yatt.app.
+# Builds the first-install disk image from an already assembled dist/Cherry.app.
 #
 #   scripts/make_dmg.sh 0.2.2
 #
@@ -9,8 +9,8 @@ set -e
 cd "$(dirname "$0")/.."
 
 VERSION="${1:-${YATT_VERSION:-0.2.1}}"
-APP="dist/Yatt.app"
-DMG="dist/Yatt-${VERSION}.dmg"
+APP="dist/Cherry.app"
+DMG="dist/Cherry-${VERSION}.dmg"
 STAGE="dist/dmg-stage"
 
 if [ ! -d "$APP" ]; then
@@ -21,11 +21,11 @@ fi
 echo "==> staging ${DMG}"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/Yatt.app"
+ditto "$APP" "$STAGE/Cherry.app"
 ln -s /Applications "$STAGE/Applications"
 
 rm -f "$DMG"
-hdiutil create -volname "Yatt" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Cherry" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
 
 echo "==> $DMG"

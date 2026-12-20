@@ -7,6 +7,8 @@ import XCTest
 /// caret where it was.
 @MainActor
 final class NoteEditingTests: XCTestCase {
+    override func setUp() { Clipboard.board = NSPasteboard(name: .init("cherry.tests")) }
+
     func test_lists_survive_copy_tab_takes_every_line_undo_moves_the_caret() throws {
         SharedBoardFixture.clearBoard()
         SharedBoardFixture.create("a", in: .inProgress)
@@ -32,7 +34,7 @@ final class NoteEditingTests: XCTestCase {
         var body = try open(list)
         body.selectAll(nil)
         body.copy(nil)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), list)
+        XCTAssertEqual(Clipboard.board.string(forType: .string), list)
         body.setSelectedRange(NSRange(location: (body.string as NSString).length, length: 0))
         body.insertNewline(nil)
         body.paste(nil)

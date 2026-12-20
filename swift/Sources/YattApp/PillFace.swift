@@ -15,6 +15,7 @@ final class PillModel {
     var tint = NSColor.labelColor
     var angle: Double = 0
     var dim = false
+    var logo = false
 }
 
 struct PillFace: View {
@@ -22,6 +23,12 @@ struct PillFace: View {
 
     var body: some View {
         HStack(spacing: 3) {
+            if model.logo {
+                Image(nsImage: CherryLogo.image)
+                    .resizable()
+                    .frame(width: model.size, height: model.size)
+                    .opacity(model.dim ? 0.5 : 1)
+            }
             if let symbol = model.symbol {
                 SwapIcon(symbol: symbol)
                     .font(.system(size: model.size, weight: .semibold))

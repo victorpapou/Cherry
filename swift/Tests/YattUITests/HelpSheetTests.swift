@@ -192,14 +192,14 @@ final class HelpSheetTests: XCTestCase {
 
     // MARK: - The button and the sheet
 
-    func test_help_stands_in_the_toolbar_beside_the_search() throws {
+    func test_help_stands_in_the_toolbar_in_the_bar() throws {
         let scene = makeScene(collapsed: false)
         XCTAssertTrue(scene.board.subviews.compactMap { $0 as? NSButton }
             .allSatisfy { $0.accessibilityLabel() != "Справка" })
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let allowed = try XCTUnwrap(toolbar.delegate?.toolbarDefaultItemIdentifiers?(toolbar))
             .map(\.rawValue)
-        XCTAssertEqual(allowed.suffix(2), ["yatt.search", "yatt.help"])
+        XCTAssertEqual(allowed.last, "cherry.help")
         // The factory wires the button to the sheet.
         XCTAssertNotNil(scene.board.onHelp)
     }

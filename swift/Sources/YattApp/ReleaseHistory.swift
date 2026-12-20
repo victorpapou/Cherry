@@ -72,7 +72,7 @@ final class ReleaseHistoryController: NSViewController {
     }
 
     private static let feed = URL(
-        string: "https://api.github.com/repos/victorpapou/yatt/releases?per_page=25"
+        string: "https://api.github.com/repos/victorpapou/Cherry/releases?per_page=25"
     )!
 
     /// The last good answer: an opening with no network still shows the
@@ -100,7 +100,7 @@ final class ReleaseHistoryController: NSViewController {
     /// The version alone: the release names begin with «Yatt», and the chip
     /// doesn't repeat it (owner 2026-12-17).
     static func versionOnly(_ title: String) -> String {
-        title.hasPrefix("Yatt ") ? String(title.dropFirst("Yatt ".count)) : title
+        title.hasPrefix("Cherry ") ? String(title.dropFirst("Cherry ".count)) : title.hasPrefix("Yatt ") ? String(title.dropFirst("Yatt ".count)) : title
     }
 
     /// The notes as they were written: blank edges and the markdown's

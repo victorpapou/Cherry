@@ -18,9 +18,9 @@ final class Onboarding: NSObject, NSWindowDelegate {
         case fake
     }
 
-    static let doneKey = "yatt.onboarding.done"
-    static let stepKey = "yatt.onboarding.step"
-    static let tipKey = "yatt.onboarding.boardTip"
+    static let doneKey = "cherry.onboarding.done"
+    static let stepKey = "cherry.onboarding.step"
+    static let tipKey = "cherry.onboarding.boardTip"
 
     /// Which onboarding this launch asks for; `nil` for the usual start. A
     /// user with data never sees it by itself.
@@ -110,7 +110,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     private func event(_ name: String, _ extra: [String: String] = [:]) {
         // Trying it out under the flag counts for nothing.
-        guard mode != .fake else { return NSLog("Yatt: %@ %@", name, extra.description) }
+        guard mode != .fake else { return NSLog("Cherry: %@ %@", name, extra.description) }
         Telemetry.send(name, extra)
     }
 
@@ -124,7 +124,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         Telemetry.practice = true
         let core: Core
         do { core = try Core.open(dataDir: folder.path, listener: listener) } catch {
-            NSLog("Yatt: practice board did not open — %@", "\(error)")
+            NSLog("Cherry: practice board did not open — %@", "\(error)")
             return finish(skipped: true)
         }
         let store = BoardStore(core: core, listener: listener)

@@ -152,8 +152,8 @@ struct CopyButton: View {
 
     var body: some View {
         Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text(), forType: .string)
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(text(), forType: .string)
             copied = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
         } label: {
@@ -168,7 +168,7 @@ struct CopyButton: View {
 
 private struct TimeLogView: View {
     @ObservedObject var model: TimeLogModel
-    @AppStorage("yatt.logRounding") private var step = 0
+    @AppStorage("cherry.logRounding") private var step = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -212,7 +212,7 @@ private struct TimeLogView: View {
                 CopyButton { model.report(step: step) }
                 Button(L10n.TimeLog.saveCSV) {
                     let panel = NSSavePanel()
-                    panel.nameFieldStringValue = "yatt-\(model.day.formatted(.iso8601.year().month().day())).csv"
+                    panel.nameFieldStringValue = "Cherry-\(model.day.formatted(.iso8601.year().month().day())).csv"
                     if panel.runModal() == .OK, let url = panel.url {
                         do {
                             try model.csv(step: step).write(to: url, atomically: true, encoding: .utf8)

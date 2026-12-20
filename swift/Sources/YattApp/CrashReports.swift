@@ -22,7 +22,7 @@ enum CrashReports {
             options: .skipsHiddenFiles
         )) ?? []
         return files
-            .filter { $0.lastPathComponent.hasPrefix("Yatt-") && $0.pathExtension == "ips" }
+            .filter { ($0.lastPathComponent.hasPrefix("Yatt-") || $0.lastPathComponent.hasPrefix("Cherry-")) && $0.pathExtension == "ips" }
             .sorted { modified($0) < modified($1) }
     }
 

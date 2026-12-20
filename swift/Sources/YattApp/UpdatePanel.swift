@@ -76,7 +76,7 @@ enum UpdateTone: String {
 /// newer version is known, and turns a ring while the updater is at work.
 @MainActor
 enum UpdateStatus {
-    static let changed = Notification.Name("yatt.updateStatus")
+    static let changed = Notification.Name("cherry.updateStatus")
     static var available = false {
         didSet { if oldValue != available { NotificationCenter.default.post(name: changed, object: nil) } }
     }

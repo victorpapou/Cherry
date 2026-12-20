@@ -57,7 +57,7 @@ fn run() -> Result<()> {
     let home = PathBuf::from(std::env::var_os("HOME").context("нет $HOME")?);
     let support = home.join("Library/Application Support");
     let mut v1 = support.join("yatt");
-    let mut v2 = support.join("Yatt");
+    let mut v2 = support.join("Cherry");
     let mut dry = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {

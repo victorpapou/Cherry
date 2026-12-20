@@ -136,10 +136,10 @@ enum TaskImages {
         return ceil(Layout.imageGap + bottom + Layout.imageStackPad)
     }
 
-    /// ±1° at 3 Hz, each image out of phase with the next (a calm iOS jiggle).
+    /// ±1° at 4.5 Hz (owner 2026-12-20: quicker), each image out of phase with the next (a calm iOS jiggle).
     private static func shake(_ clock: Double?, _ index: Int) -> CGFloat {
         guard let clock else { return 0 }
-        return CGFloat(sin(clock * 2 * .pi * 3 + Double(index) * 1.9)) * .pi / 180
+        return CGFloat(sin(clock * 2 * .pi * 4.5 + Double(index) * 1.9)) * .pi / 180
     }
 
     /// A rounded rectangle with Apple's continuous corners, drawn by Apple.

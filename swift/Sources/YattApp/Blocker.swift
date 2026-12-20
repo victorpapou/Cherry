@@ -187,10 +187,10 @@ final class BlockNotice {
         // Tests run without a bundle, where the centre cannot be asked.
         guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundlePath.hasSuffix(".app") else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Yatt"
+        content.title = "Cherry"
         content.body = text
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "yatt.blocked", content: content, trigger: nil)
+            UNNotificationRequest(identifier: "cherry.blocked", content: content, trigger: nil)
         )
     }
 

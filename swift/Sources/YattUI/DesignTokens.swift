@@ -376,7 +376,7 @@ public func designLineSpacing(size: CGFloat, lineHeight: CGFloat) -> CGFloat {
 public enum AccentChoice: String, CaseIterable, Sendable {
     case system, blue, purple, pink, red, orange, yellow, green, graphite
 
-    public static let key = "yatt.accent"
+    public static let key = "cherry.accent"
     public static var current: AccentChoice {
         UserDefaults.standard.string(forKey: key).flatMap(AccentChoice.init) ?? .system
     }

@@ -6,7 +6,7 @@ import YattUI
 /// one window a task.
 @MainActor
 final class NoteWindows: NSObject, NSWindowDelegate {
-    static let open = Notification.Name("yatt.openNote")
+    static let open = Notification.Name("cherry.openNote")
     private let store: BoardStore
     private var windows: [String: (window: NSWindow, pane: DetailPaneView)] = [:]
     private var headers: [String: NoteHeader] = [:]
@@ -64,7 +64,6 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.toolbarStyle = .unified
         window.backgroundColor = Palette.contentBG
         let pane = DetailPaneView()
-        pane.pinsCheck = false
         // As far under the lights as the page stands from the side.
         pane.topTrim = 13
         pane.fadeTop = 76
@@ -80,17 +79,22 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.delegate = self
         pane.onEscape = { [weak window] in window?.performClose(nil) }
         windows[taskId] = (window, pane)
-        let dock = addDockButton(to: window, taskId: taskId)
+        pane.onOpenTask = { [weak self, weak pane] id in
+            if let pane { self?.turn(pane, to: id) }
+        }
+        let dock = addDockButton(to: window)
         let header = addHeader(to: window, before: dock)
         header?.title.stringValue = row.title
         headers[taskId] = header
         pane.onScrolled = { [weak pane, weak header] in
             guard let pane, let header else { return }
-            header.check.editor = pane.pageEditor
-            header.check.needsDisplay = true
+            header.leading?.constant = pane.barEnd + 8
             header.show(pane.titleGone(under: Self.headerHeight))
         }
         window.layoutIfNeeded()
+        if let zoom = window.standardWindowButton(.zoomButton) {
+            pane.barLead = zoom.convert(zoom.bounds, to: nil).maxX + 12
+        }
         if let red = window.standardWindowButton(.closeButton) {
             pane.sideInset = red.convert(red.bounds, to: nil).minX
         }
@@ -98,14 +102,29 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// A note window turns to a parent or a subtask in place.
+    private func turn(_ pane: DetailPaneView, to taskId: String) {
+        if let open = windows[taskId] { return open.window.makeKeyAndOrderFront(nil) }
+        guard let old = windows.first(where: { $0.value.pane === pane }), let (column, row) = found(taskId)
+        else { return NSSound.beep() }
+        flush()
+        windows[old.key] = nil
+        windows[taskId] = old.value
+        headers[taskId] = headers.removeValue(forKey: old.key)
+        old.value.window.title = row.title
+        headers[taskId]?.title.stringValue = row.title
+        pane.show(taskId: taskId, column: column, store: store)
+    }
+
     /// «Back to the sidebar», at the end of the lights' row.
-    private func addDockButton(to window: NSWindow, taskId: String) -> NSView? {
+    private func addDockButton(to window: NSWindow) -> NSView? {
         guard let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview else { return nil }
         let button = BareButton(symbol: "sidebar.right")
         button.setAccessibilityLabel(L10n.Chrome.openInSidebar)
         button.toolTip = L10n.Chrome.openInSidebar
         button.press = { [weak self, weak window] in
-            guard let self, let window else { return }
+            guard let self, let window,
+                  let taskId = windows.first(where: { $0.value.window === window })?.key else { return }
             flush()
             window.close()
             onDock?(taskId)
@@ -130,17 +149,17 @@ final class NoteWindows: NSObject, NSWindowDelegate {
 
     private static let headerHeight: CGFloat = 52
 
-    /// The small checkbox and the title, centred in the bar as a native title,
-    /// no wider than the page under them.
+    /// The title, in the bar beside the box once it has scrolled away.
     private func addHeader(to window: NSWindow, before dock: NSView?) -> NoteHeader? {
         guard let dock, let zoom = window.standardWindowButton(.zoomButton), let titlebar = zoom.superview
         else { return nil }
         let header = NoteHeader()
         titlebar.addSubview(header, positioned: .above, relativeTo: nil)
+        // The title follows the box, wherever the arrows have pushed it.
+        let leading = header.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor)
+        header.leading = leading
         NSLayoutConstraint.activate([
-            header.centerXAnchor.constraint(equalTo: titlebar.centerXAnchor),
-            header.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
-            header.leadingAnchor.constraint(greaterThanOrEqualTo: zoom.trailingAnchor, constant: Layout.toolbarSpacing),
+            leading,
             header.trailingAnchor.constraint(lessThanOrEqualTo: dock.leadingAnchor, constant: -Layout.toolbarSpacing),
             header.centerYAnchor.constraint(equalTo: zoom.centerYAnchor),
             header.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
@@ -233,7 +252,7 @@ private final class FadingLabel: NSTextField {
 /// A note window's header once its title has scrolled away, as a native large
 /// title folds into the bar.
 private final class NoteHeader: NSView {
-    let check = PinnedCheck()
+    var leading: NSLayoutConstraint?
     let title = FadingLabel(labelWithString: "")
     private var shown = false
 
@@ -248,17 +267,10 @@ private final class NoteHeader: NSView {
         title.maximumNumberOfLines = 1
         title.wantsLayer = true
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        check.translatesAutoresizingMaskIntoConstraints = false
         title.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(check)
         addSubview(title)
-        let side = Layout.checkboxSize + 2 * PinnedCheck.margin
         NSLayoutConstraint.activate([
-            check.leadingAnchor.constraint(equalTo: leadingAnchor),
-            check.centerYAnchor.constraint(equalTo: centerYAnchor),
-            check.widthAnchor.constraint(equalToConstant: side),
-            check.heightAnchor.constraint(equalToConstant: side),
-            title.leadingAnchor.constraint(equalTo: check.trailingAnchor),
+            title.leadingAnchor.constraint(equalTo: leadingAnchor),
             title.trailingAnchor.constraint(equalTo: trailingAnchor),
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])

@@ -135,9 +135,11 @@ final class TaskDrag {
         guard let window = editors.first?.1.window else { return }
         // The card rides over the space tabs, which live in the titlebar
         // (owner 2026-12-17): the drag's root is the titlebar container, and
-        // the card lands above the tabs there. Every conversion goes through
+        // the card lands above them. Every conversion goes through
         // `root`, so the math does not care which view it is.
-        let root = window.standardWindowButton(.closeButton)?.superview ?? window.contentView
+        // The window's own frame view: the tabs stand on it, and in full
+        // screen the titlebar is another window.
+        let root = window.contentView?.superview ?? window.contentView
         guard let root else { return }
         if let editor = editors.first(where: { $0.0 == column })?.1 {
             let roots = editor.allRoots
@@ -158,29 +160,73 @@ final class TaskDrag {
         NSEvent.startPeriodicEvents(afterDelay: 0.05, withPeriod: 1.0 / 60)
         var mouse = event.locationInWindow
         var cancelled = false
+        // Past the window's edge the card rides in a window of its own.
+        var out: DragOut?
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic, .keyDown]) {
+            if next.type == .keyDown {
+                guard next.keyCode == 53 else { continue }
+                cancelled = true
+                break
+            }
+            if next.type != .periodic {
+                let screen = window.convertPoint(toScreen: next.locationInWindow)
+                if !window.frame.contains(screen) {
+                    mouse = next.locationInWindow
+                    if out == nil, let view = window.contentView {
+                        carry(out: true)
+                        out = DragOut(face: face, card: view.convert(card.bounds, from: card), at: screen, in: view)
+                    }
+                    out?.move(to: screen)
+                    if next.type == .leftMouseUp {
+                        // Let go out there: home.
+                        cancelled = true
+                        break
+                    }
+                    continue
+                }
+                if out != nil {
+                    out?.close()
+                    out = nil
+                    carry(out: false)
+                }
+            }
             if copying, next.type == .leftMouseDragged { NSCursor.dragCopy.set() }
             if next.type == .leftMouseUp {
                 // Where it was let go counts, even with no move in between.
                 follow(next.locationInWindow, root: root)
                 break
             }
-            if next.type == .keyDown {
-                guard next.keyCode == 53 else { continue }
-                cancelled = true
-                break
-            }
             if next.type == .leftMouseDragged { mouse = next.locationInWindow }
-            autoscroll(mouse)
-            follow(mouse, root: root)
+            if out == nil {
+                autoscroll(mouse)
+                follow(mouse, root: root)
+            }
         }
         NSEvent.stopPeriodicEvents()
         NSCursor.pop()
+        if out != nil {
+            out?.close()
+            place(mouse, root: root)
+            carry(out: false)
+        }
         if cancelled {
             target = nil
             tab = nil
         }
         drop(root: root)
+    }
+
+    // MARK: - Out of the window
+
+    /// The board's card steps aside while the other one is out.
+    private func carry(out: Bool) {
+        if out {
+            target = nil
+            tab = nil
+            tabs?.highlight(nil)
+            lanes.indices.forEach { arrange($0, animated: true) }
+        }
+        ([card] + sheets.map(\.view)).forEach { $0.isHidden = out }
     }
 
     // MARK: - Lift
@@ -726,15 +772,18 @@ final class TaskDrag {
 
     private func drawTrees() {
         for (number, lane) in lanes.enumerated() {
-            var rows: [(top: CGFloat, depth: Int)] = lane.blocks.map { ($0.view.frame.minY, $0.block.lastDepth) }
+            var rows: [(top: CGFloat, depth: Int, height: CGFloat, open: Bool)] = lane.blocks.map {
+                ($0.view.frame.minY, $0.block.lastDepth, $0.block.frame.height,
+                 $0.block.taskId == ColumnTextView.openTaskId)
+            }
             // The drop place takes its own branch.
             if let target, target.lane == number {
-                rows.insert((lane.preview.frame.minY - Self.inset.height, depth), at: target.index)
+                rows.insert((lane.preview.frame.minY - Self.inset.height, depth, height, false), at: target.index)
             }
             let path = CGMutablePath()
             // No branch to the drop place: it is not at rest.
             let gap = target?.lane == number ? target?.index : nil
-            for (index, row) in rows.enumerated() where row.depth > 0 && index != gap {
+            for (index, row) in rows.enumerated() where row.depth > 0 && index != gap && !row.open {
                 guard let parent = rows[..<index].last(where: { $0.depth == row.depth - 1 }) else { continue }
                 let textTop = Layout.rowSpacing / 2
                 // The drop place has no branch, so it does not carry the
@@ -743,7 +792,10 @@ final class TaskDrag {
                     .map { rows[$0] }
                 if let branch = lane.editor.treePath(
                     depth: CGFloat(row.depth),
-                    startY: parent.top + textTop + Typography.taskLineHeight + 2.5,
+                    // From under the open task's outline, as at rest.
+                    startY: parent.open
+                        ? parent.top + parent.height - Self.inset.height + 6
+                        : parent.top + textTop + Typography.taskLineHeight + 2.5,
                     centerY: row.top + textTop + Typography.taskLineHeight / 2,
                     originX: lane.textX - 1,
                     last: next.map { $0.depth < row.depth } ?? true
@@ -811,12 +863,16 @@ final class TaskDrag {
         }
     }
 
-    private func follow(_ mouse: NSPoint, root: NSView) {
+    private func place(_ mouse: NSPoint, root: NSView) {
         let point = root.convert(mouse, from: nil)
         card.setFrameOrigin(NSPoint(
             x: point.x - grab.x + shift,
             y: (root.isFlipped ? point.y - grab.y : point.y + grab.y - card.frame.height - 2 * Self.inset.height) + Self.inset.height
         ))
+    }
+
+    private func follow(_ mouse: NSPoint, root: NSView) {
+        place(mouse, root: root)
 
         Self.onCarry?(card.convert(card.bounds, to: nil))
 

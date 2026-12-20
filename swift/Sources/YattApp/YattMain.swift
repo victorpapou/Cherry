@@ -13,6 +13,9 @@ struct YattAppMain {
         AgentSocket.bridge()
         return
     }
+    if OldBundle.relaunchUnderNewName() { return }
+    // Before anything reads a preference.
+    OldPreferences.adopt()
     // No font smoothing anywhere in the app (owner 2026-12-12: «для всего
     // отключи»): it thickens stems and regular text reads as medium. Must be
     // registered before AppKit draws its first text.

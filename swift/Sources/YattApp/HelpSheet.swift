@@ -146,7 +146,7 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
         .action(L10n.HelpSheet.extendSelection, "⇧↑ / ⇧↓"),
     ]
 
-    private static let ownPrefix = "yatt."
+    private static let ownPrefix = "cherry."
 
     /// Marks the items this app put into its menu. macOS adds its own
     /// (dictation, emoji, autofill…) later, without the mark.

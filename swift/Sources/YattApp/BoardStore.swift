@@ -45,7 +45,7 @@ enum TaskFilter {
 @MainActor
 final class BoardStore {
     let core: Core
-    static let filterChanged = Notification.Name("yatt.filterChanged")
+    static let filterChanged = Notification.Name("cherry.filterChanged")
 
     private var snapshots: [ColumnId: [TaskRow]] = [:]
     /// Called with the columns whose cached snapshot changed.
@@ -80,7 +80,7 @@ final class BoardStore {
     var onSpaceChange: (() -> Void)?
     /// Posted on every space change: mirrors of the space state (the
     /// settings window) catch up (owner 2026-12-16).
-    static let spaceChanged = Notification.Name("yatt.spaceChanged")
+    static let spaceChanged = Notification.Name("cherry.spaceChanged")
 
     private func spaceDidChange() {
         onSpaceChange?()

@@ -6,3 +6,4 @@ dist/
 # Built by scripts/build_ffi.sh; too big for GitHub.
 *.a
 tools/sparkle/
+.build/

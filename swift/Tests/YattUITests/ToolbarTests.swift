@@ -32,42 +32,40 @@ final class ToolbarTests: XCTestCase {
         XCTAssertEqual(toolbar.displayMode, .iconOnly)
     }
 
-    func test_the_bar_leads_with_search_and_keeps_the_header_out() throws {
+    func test_the_bar_keeps_search_and_the_header_out() throws {
         let scene = makeScene(collapsed: false)
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let ids = toolbar.items.map(\.itemIdentifier.rawValue)
-        // The header is not in the bar: it is the board's row under it.
-        XCTAssertFalse(ids.contains("yatt.header"))
-        // The base strip: flexible space, then the search at the trailing
-        // edge of the main area.
+        // The header is the board's row, and the search stands at its foot.
+        XCTAssertFalse(ids.contains("cherry.header"))
+        XCTAssertFalse(ids.contains("cherry.search"))
         let flex = try XCTUnwrap(
             ids.firstIndex(of: NSToolbarItem.Identifier.flexibleSpace.rawValue)
         )
-        let search = try XCTUnwrap(ids.firstIndex(of: "yatt.search"))
-        XCTAssertLessThan(flex, search)
+        XCTAssertLessThan(flex, try XCTUnwrap(ids.firstIndex(of: "cherry.help")))
     }
 
     func test_the_pane_section_follows_the_system_separator() throws {
         let scene = makeScene(collapsed: false)
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let ids = toolbar.items.map(\.itemIdentifier.rawValue)
-        let search = try XCTUnwrap(ids.firstIndex(of: "yatt.search"))
+        let help = try XCTUnwrap(ids.firstIndex(of: "cherry.help"))
         let separator = try XCTUnwrap(
             ids.firstIndex(of: "NSToolbarInspectorTrackingSeparatorItemIdentifier"),
             "the system's inspector tracking separator must be in the bar"
         )
-        let toggle = try XCTUnwrap(ids.firstIndex(of: "yatt.paneToggle"))
-        let close = try XCTUnwrap(ids.firstIndex(of: "yatt.paneClose"))
-        // Search (main area) → separator → toggle → close, the two together
+        let toggle = try XCTUnwrap(ids.firstIndex(of: "cherry.paneToggle"))
+        let close = try XCTUnwrap(ids.firstIndex(of: "cherry.paneClose"))
+        // «?» (main area) → separator → toggle → close, the two together
         // at the window's corner (owner 2026-12-14).
-        XCTAssertLessThan(search, separator)
+        XCTAssertLessThan(help, separator)
         XCTAssertLessThan(separator, toggle)
         XCTAssertLessThan(toggle, close)
         // The pane's buttons are 36 × 36 glass capsules inside their padded
         // hosts (spaces repeat in the bar — base and section each have one —
         // so no unique-keyed map).
         let item = { (id: String) in toolbar.items.first { $0.itemIdentifier.rawValue == id } }
-        for id in ["yatt.paneToggle", "yatt.paneClose"] {
+        for id in ["cherry.paneToggle", "cherry.paneClose"] {
             let host = try XCTUnwrap(item(id)?.view)
             let button = try XCTUnwrap(host.subviews.first)
             XCTAssertEqual(button.bounds.width, Layout.titlebarItemSize, accuracy: 2)
@@ -94,10 +92,9 @@ final class ToolbarTests: XCTestCase {
             view.convert(view.bounds, to: content)
         }
 
-        let search = try capsule("yatt.search")
-        let help = try capsule("yatt.help")
-        let toggle = try capsule("yatt.paneToggle")
-        let close = try capsule("yatt.paneClose")
+        let help = try capsule("cherry.help")
+        let toggle = try capsule("cherry.paneToggle")
+        let close = try capsule("cherry.paneClose")
         // The tracking separator stands at the divider — with the floating
         // inspector the pane is the second subview's leading edge.
         let divider = scene.split.splitView.arrangedSubviews[1].frame.minX
@@ -105,14 +102,13 @@ final class ToolbarTests: XCTestCase {
         let eight = Layout.toolbarSpacing
 
         // button ↔ button, button ↔ separator, end button ↔ window edge.
-        XCTAssertEqual(abs(frame(search).maxX - frame(help).minX), eight, accuracy: 0.5)
         XCTAssertEqual(abs(frame(help).maxX - divider), eight, accuracy: 1)
         // «В отдельном окне» stands right beside the close (owner 2026-12-14).
         XCTAssertEqual(frame(close).minX - frame(toggle).maxX, eight, accuracy: 0.5)
         XCTAssertEqual(abs(width - frame(close).maxX), eight, accuracy: 0.5)
         // One size for every capsule: 36 pt in the 52 pt strip — 8 pt above
         // and below on the bar's own centring.
-        for view in [search, help, toggle, close] {
+        for view in [help, toggle, close] {
             XCTAssertEqual(view.bounds.height, Layout.titlebarItemSize, accuracy: 0.5)
         }
     }
@@ -123,14 +119,14 @@ final class ToolbarTests: XCTestCase {
         let scene = makeScene(collapsed: true)
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         var ids = toolbar.items.map(\.itemIdentifier.rawValue)
-        XCTAssertFalse(ids.contains("yatt.paneToggle"))
-        XCTAssertFalse(ids.contains("yatt.paneClose"))
+        XCTAssertFalse(ids.contains("cherry.paneToggle"))
+        XCTAssertFalse(ids.contains("cherry.paneClose"))
         XCTAssertFalse(ids.contains("NSToolbarInspectorTrackingSeparatorItemIdentifier"))
 
         scene.split.toggleInspector(nil)
         _ = RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
         ids = toolbar.items.map(\.itemIdentifier.rawValue)
-        XCTAssertTrue(ids.contains("yatt.paneToggle"))
+        XCTAssertTrue(ids.contains("cherry.paneToggle"))
         XCTAssertTrue(ids.contains("NSToolbarInspectorTrackingSeparatorItemIdentifier"))
     }
 }

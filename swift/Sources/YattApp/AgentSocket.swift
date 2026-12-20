@@ -3,11 +3,10 @@ import Foundation
 /// The way in for the agent: a socket file in the data folder that only this
 /// user can open. `Yatt --mcp` is the other end.
 final class AgentSocket: @unchecked Sendable {
-    static let key = "yatt.mcp"
-    static let changed = Notification.Name("yatt.mcp.changed")
+    static let key = "cherry.mcp"
+    static let changed = Notification.Name("cherry.mcp.changed")
     static var path: String {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Yatt/mcp.sock").path
+        DataFolder.url.appendingPathComponent("mcp.sock").path
     }
 
     private let file: Int32

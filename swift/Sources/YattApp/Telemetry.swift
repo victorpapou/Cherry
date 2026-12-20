@@ -7,8 +7,8 @@ import YattFFIBindings
 /// ever leave — never a title or a note's text.
 @MainActor
 enum Telemetry {
-    static let key = "yatt.telemetry"
-    private static let userKey = "yatt.telemetry.user"
+    static let key = "cherry.telemetry"
+    private static let userKey = "cherry.telemetry.user"
     private static let appID = "2B9852F3-F481-4A34-8F02-ECF8A3530AEA"
     private static let endpoint = URL(string: "https://nom.telemetrydeck.com/v2/")!
 

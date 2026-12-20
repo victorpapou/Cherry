@@ -4,7 +4,7 @@ import YattUI
 /// The keys held right now, by the sign a plate shows.
 @MainActor
 enum Keyboard {
-    static let changed = Notification.Name("yatt.keys")
+    static let changed = Notification.Name("cherry.keys")
     private(set) static var down: Set<String> = []
     private static var monitor: Any?
 
