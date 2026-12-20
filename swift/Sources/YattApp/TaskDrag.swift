@@ -137,7 +137,11 @@ final class TaskDrag {
         // (owner 2026-12-17): the drag's root is the titlebar container, and
         // the card lands above the tabs there. Every conversion goes through
         // `root`, so the math does not care which view it is.
-        let root = window.standardWindowButton(.closeButton)?.superview ?? window.contentView
+        // In full screen the titlebar is a window of its own: a card put
+        // there is off by that window's origin and goes under the columns.
+        let fullScreen = window.styleMask.contains(.fullScreen)
+        let root = fullScreen ? window.contentView
+            : window.standardWindowButton(.closeButton)?.superview ?? window.contentView
         guard let root else { return }
         if let editor = editors.first(where: { $0.0 == column })?.1 {
             let roots = editor.allRoots
