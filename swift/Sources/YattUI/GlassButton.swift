@@ -92,7 +92,7 @@ public final class GlassButton: NSView {
     }
 
     /// The rendered view of one glyph — for callers that animate it in place
-    /// (symbol effects on the Slavik button's sync arrow).
+    /// (symbol effects on a button's sync arrow).
     public func glyphView(at index: Int = 0) -> NSView? {
         rendered.indices.contains(index) ? rendered[index].view : nil
     }
