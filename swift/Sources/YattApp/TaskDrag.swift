@@ -131,24 +131,6 @@ final class TaskDrag {
         self.editors = editors
     }
 
-    /// The card is a subview of the titlebar container. On some systems
-    /// (reported on macOS 27.3) that container clips its children to the
-    /// titlebar strip or sits under the content view, so the card was
-    /// invisible while the placeholder still worked. Turn clipping off up the
-    /// chain and put the container's branch above the content.
-    private static func letRootShowCard(_ root: NSView) {
-        var view: NSView? = root
-        var branch = root
-        while let current = view, current.superview != nil {
-            current.clipsToBounds = false
-            branch = current
-            view = current.superview
-        }
-        if let frame = branch.superview, frame.subviews.last !== branch {
-            frame.addSubview(branch, positioned: .above, relativeTo: nil)
-        }
-    }
-
     func run(taskId: String, from column: ColumnId, event: NSEvent) {
         guard let window = editors.first?.1.window else { return }
         // The card rides over the space tabs, which live in the titlebar
@@ -157,7 +139,6 @@ final class TaskDrag {
         // `root`, so the math does not care which view it is.
         let root = window.standardWindowButton(.closeButton)?.superview ?? window.contentView
         guard let root else { return }
-        Self.letRootShowCard(root)
         if let editor = editors.first(where: { $0.0 == column })?.1 {
             let roots = editor.allRoots
             if roots.count > 1, roots.contains(where: { $0.taskId == taskId }) {
