@@ -154,11 +154,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         dataURL = URL(fileURLWithPath: dataDir)
         noteWindows = NoteWindows(store: store)
+#if PATCHES_ENABLED
         // Славик работает теми же тулами, что и MCP-агент.
         SlavikBridge.shared.tools = AgentTools(store: store) { [weak self] in
             self?.noteWindows?.flush()
             self?.scene?.board.flushPendingEdits()
         }
+#endif
         // The windows that stood open at the last quit come back (owner
         // 2026-12-15); the notes wait for the tasks to be in.
         let openAtQuit = UserDefaults.standard.stringArray(forKey: "openWindowsAtQuit") ?? []

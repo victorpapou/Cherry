@@ -1,3 +1,4 @@
+#if PATCHES_ENABLED
 import AppKit
 import XCTest
 import YattUI
@@ -181,3 +182,4 @@ final class SlavikGatingTests: XCTestCase {
         XCTAssertEqual(tail(112), "112 задач")
     }
 }
+#endif

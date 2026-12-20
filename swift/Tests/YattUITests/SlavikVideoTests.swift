@@ -1,3 +1,4 @@
+#if PATCHES_ENABLED
 import XCTest
 
 @testable import YattApp
@@ -13,3 +14,4 @@ final class SlavikVideoTests: XCTestCase {
         )
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if PATCHES_ENABLED
 import AppKit
 import YattUI
 
@@ -337,3 +338,4 @@ final class SlavikToolbarButton: NSObject {
         return "Синк в \(formatter.string(from: last.date)) · \(tasks)"
     }
 }
+#endif

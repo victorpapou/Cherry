@@ -1,3 +1,4 @@
+#if PATCHES_ENABLED
 import Foundation
 
 /// Славик: синк по кнопке (только dev build). Клик — один цикл синка:
@@ -356,3 +357,4 @@ extension SlavikBridge: URLSessionWebSocketDelegate {
         }
     }
 }
+#endif
