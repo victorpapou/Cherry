@@ -248,7 +248,7 @@ final class SidebarTests: XCTestCase {
         var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: "T", snippet: "", place: "A · B")
         XCTAssertEqual(CardView.foot(entry).string, "A · B")
         entry.done = true
-        XCTAssertEqual(CardView.foot(entry).string, "\u{FFFC}  A · B")
+        XCTAssertEqual(CardView.foot(entry).string, "✓ A · B")
     }
 
     /// The sidebar's spaces are carried as the header's tabs are.

@@ -17,8 +17,17 @@ private enum Card {
     static let chip = Layout.titleCheckboxSize
     /// The cut the sign makes in the cover, round itself.
     static let ring: CGFloat = 3
+    /// One size for the whole card, the properties' (owner 2026-12-22).
+    static var font: NSFont { .systemFont(ofSize: Typography.propSize) }
+    /// Between the card's parts, and between the note's lines.
+    static let gap: CGFloat = 4
+    static let leading: CGFloat = 2
+    static let box: CGFloat = 12
+    /// A label draws its words this far inside its frame: taken back, so they
+    /// stand under the plate's edge.
+    static let textInset: CGFloat = 2
     /// Where a preview's words stand after their box or bullet.
-    static let mark: CGFloat = 20
+    static let mark: CGFloat = 17
 }
 
 /// The archive: every task of every space as a card, as Notion's gallery
@@ -241,20 +250,19 @@ final class CardView: NSView {
         shade.radius = Card.radius
         // The cover is cut round the sign, so the card itself shows there.
         hole.fillRule = .evenOdd
-        words.font = .systemFont(ofSize: Typography.propSize)
         for label in [title, words] {
             label.isSelectable = false
-            if label === title { label.font = .systemFont(ofSize: 15) }
+            label.font = Card.font
             label.cell?.truncatesLastVisibleLine = true
         }
         words.textColor = Palette.textSecondary
         place.textColor = .tertiaryLabelColor
-        place.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        place.font = Card.font
         place.lineBreakMode = .byTruncatingTail
         // The words melt away at their foot, as in the owner's picture.
         words.wantsLayer = true
-        fade.colors = [NSColor.black.cgColor, NSColor.black.withAlphaComponent(0.25).cgColor]
-        fade.startPoint = CGPoint(x: 0.5, y: 0.5)
+        fade.colors = [NSColor.black.cgColor, NSColor.clear.cgColor]
+        fade.startPoint = CGPoint(x: 0.5, y: 0.25)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
         words.layer?.mask = fade
         addSubview(plate)
@@ -323,6 +331,7 @@ final class CardView: NSView {
             }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byWordWrapping
+            paragraph.lineSpacing = Card.leading
             let row = NSMutableAttributedString()
             if let mark {
                 row.append(mark)
@@ -343,18 +352,14 @@ final class CardView: NSView {
         return result
     }
 
-    /// Where the task lives, and before it the ticked box of one that is done
-    /// (owner 2026-12-22: the title is the name alone).
+    /// Where the task lives, and before it the tick of one that is done
+    /// (owner 2026-12-22: the title is the name alone, the tick a bare mark).
     static func foot(_ entry: NoteEntry) -> NSAttributedString {
-        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let font = Card.font
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let row = NSMutableAttributedString()
-        if entry.done {
-            row.append(box(checked: true, font: font))
-            row.append(NSAttributedString(string: "  "))
-        }
-        row.append(NSAttributedString(string: entry.place))
+        row.append(NSAttributedString(string: (entry.done ? "✓ " : "") + entry.place))
         row.addAttributes(
             [.font: font, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: paragraph],
             range: NSRange(location: 0, length: row.length)
@@ -364,7 +369,7 @@ final class CardView: NSView {
 
     /// The board's own box, shrunk with the words.
     private static func box(checked: Bool, font: NSFont) -> NSAttributedString {
-        let side = (Layout.checkboxSize * font.pointSize / Typography.taskSize).rounded()
+        let side = Card.box
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
             MainActor.assumeIsolated {
                 guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -404,18 +409,20 @@ final class CardView: NSView {
     /// Lays the parts from the top and says how tall the card came out.
     private func arrange(width: CGFloat) -> CGFloat {
         let inner = width - 2 * Card.padding
+        let left = Card.padding - Card.textInset
+        let wide = inner + 2 * Card.textInset
         func height(_ label: NSTextField) -> CGFloat {
-            label.sizeThatFits(NSSize(width: inner, height: 400)).height
+            label.sizeThatFits(NSSize(width: wide, height: 400)).height
         }
         cover.frame = NSRect(x: 0, y: 0, width: width, height: Card.cover)
         // Half on the cover, half under it.
         let chipTop = covered ? Card.cover - Card.chip / 2 : Card.padding
         chip.frame = NSRect(x: Card.padding, y: chipTop, width: Card.chip, height: Card.chip)
         cut()
-        title.frame = NSRect(x: Card.padding, y: chip.frame.maxY + 10, width: inner, height: height(title))
+        title.frame = NSRect(x: left, y: chip.frame.maxY + Card.gap, width: wide, height: height(title))
         var end = title.frame.maxY
         if !words.isHidden {
-            words.frame = NSRect(x: Card.padding, y: end + 6, width: inner, height: height(words))
+            words.frame = NSRect(x: left, y: end + Card.gap, width: wide, height: height(words))
             end = words.frame.maxY
             let whole = words.attributedStringValue.boundingRect(
                 with: NSSize(width: inner - 4, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin
@@ -423,7 +430,7 @@ final class CardView: NSView {
             words.layer?.mask = whole > words.frame.height + 1 ? fade : nil
             fade.frame = words.bounds
         }
-        place.frame = NSRect(x: Card.padding, y: end + 12, width: inner, height: 14)
+        place.frame = NSRect(x: left, y: end + Card.gap, width: wide, height: height(place))
         return (place.frame.maxY + Card.padding).rounded(.up)
     }
 
