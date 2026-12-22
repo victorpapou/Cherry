@@ -324,7 +324,9 @@ final class BoardView: NSView {
     /// A space's sign changed; the store has no word of it.
     var onSpaceSign: (() -> Void)?
 
-    func showLibrary(_ on: Bool, open: ((NoteEntry) -> Void)? = nil) {
+    func showLibrary(
+        _ on: Bool, open: ((NoteEntry) -> Void)? = nil, openWindow: ((NoteEntry) -> Void)? = nil
+    ) {
         guard on != (library != nil) else { return }
         library?.removeFromSuperview()
         library = nil
@@ -332,6 +334,7 @@ final class BoardView: NSView {
             flushPendingEdits()
             let view = LibraryView(store: store)
             view.onOpen = open
+            view.onOpenWindow = openWindow
             view.onClose = { [weak self] in self?.showLibrary(false) }
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)

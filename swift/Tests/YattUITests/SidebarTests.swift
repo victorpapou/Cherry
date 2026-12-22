@@ -479,6 +479,62 @@ final class SidebarTests: XCTestCase {
         XCTAssertNil(scene.archivePopup)
     }
 
+    /// A double click opens the note's own window, and the first click of the
+    /// two does nothing on its own; a lone click still opens the note.
+    func test_a_double_click_on_a_card_opens_its_window_and_not_its_pane() throws {
+        let store = SharedBoardFixture.store
+        let before = Set(store.snapshot(.backlog).map(\.id))
+        try store.dispatch([.create(column: .backlog, after: nil, parent: nil, title: "Двойной")])
+        defer { try? store.dispatch([.delete(ids: store.snapshot(.backlog).map(\.id).filter { !before.contains($0) })]) }
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        let notes = NoteWindows(store: store)
+        var panes: [String] = [], windows: [String] = []
+        scene.onOpenNote = { panes.append($0.taskId) }
+        scene.onOpenNoteWindow = {
+            windows.append($0.taskId)
+            notes.show($0.taskId)
+        }
+        func click(_ library: LibraryView, _ counts: [Int]) throws -> String {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let list = try XCTUnwrap(library.list as? NSCollectionView)
+            let index = try XCTUnwrap(library.entries.firstIndex { $0.title == "Двойной" })
+            list.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .top)
+            list.layoutSubtreeIfNeeded()
+            let card = try XCTUnwrap(list.item(at: index)?.view as? CardView)
+            for count in counts {
+                card.mouseUp(with: try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .leftMouseUp, location: card.convert(NSPoint(x: 40, y: 40), to: nil), modifierFlags: [],
+                    timestamp: 0, windowNumber: card.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                    clickCount: count, pressure: 0
+                )))
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(LibraryView.clickWait + 0.1))
+            return library.entries[index].taskId
+        }
+        scene.showArchivePage()
+        let page = try XCTUnwrap(scene.board.library)
+        let id = try click(page, [1, 2])
+        XCTAssertEqual(windows, [id])
+        XCTAssertEqual(panes, [], "the first click opened the pane too")
+        let window = try XCTUnwrap(notes.pane(of: id)?.window)
+        defer { window.close() }
+        _ = try click(page, [1, 2])
+        XCTAssertEqual(windows, [id, id])
+        XCTAssertEqual(notes.openTaskIds, [id])
+        XCTAssertTrue(notes.pane(of: id)?.window === window, "a second window for one note")
+        _ = try click(page, [1])
+        XCTAssertEqual(panes, [id])
+        scene.board.showLibrary(false)
+
+        scene.showArchiveWindow()
+        _ = try click(try XCTUnwrap(scene.archivePopup?.library), [1, 2])
+        XCTAssertEqual(windows, [id, id, id])
+        XCTAssertEqual(panes, [id])
+        XCTAssertNil(scene.archivePopup, "the archive stays over the note's window")
+    }
+
     func test_with_the_sidebar_the_row_opens_a_page_and_the_keys_a_window() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.

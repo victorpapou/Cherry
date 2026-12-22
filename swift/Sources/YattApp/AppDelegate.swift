@@ -208,6 +208,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.refreshPane()
             scene?.showInspector()
         }
+        // A note's window lives while its space is the open one.
+        scene.onOpenNoteWindow = { [weak self, weak scene] note in
+            scene?.board.selectSpace(note.spaceId)
+            self?.noteWindows?.show(note.taskId)
+        }
         scene.board.onSpaceSwitch = { [weak self] in
             self?.paneTaskId = nil
             self?.refreshPane()

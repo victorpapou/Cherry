@@ -58,6 +58,7 @@ final class MainWindowFactory {
         /// update check).
         var onCheckUpdates: (() -> Void)?
         var onOpenNote: ((NoteEntry) -> Void)?
+        var onOpenNoteWindow: ((NoteEntry) -> Void)?
 
         init(
             window: NSWindow,

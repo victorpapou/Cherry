@@ -87,7 +87,14 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     private let empty = NSTextField(labelWithString: "")
     private(set) var entries: [NoteEntry] = []
     var onOpen: ((NoteEntry) -> Void)?
+    /// A double click: the note in a window of its own (owner 2026-12-23).
+    var onOpenWindow: ((NoteEntry) -> Void)?
     var onClose: (() -> Void)?
+    /// A click waits this long for a second one: its pane, or the archive's
+    /// window shutting, would come before the note's window. The system's own
+    /// half a second made every click late.
+    static var clickWait: TimeInterval { min(NSEvent.doubleClickInterval, 0.25) }
+    private var click: DispatchWorkItem?
 
     init(store: BoardStore) {
         self.store = store
@@ -165,6 +172,20 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         onOpen?(entries[path.item])
     }
 
+    private func tap(_ entry: NoteEntry, clicks: Int) {
+        click?.cancel()
+        click = nil
+        if clicks == 2 { onOpenWindow?(entry) }
+        guard clicks == 1 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            // Shut meanwhile, by Esc or its key: nothing to open.
+            guard let self, window?.isVisible == true else { return }
+            onOpen?(entry)
+        }
+        click = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.clickWait, execute: work)
+    }
+
     func collectionView(_ view: NSCollectionView, numberOfItemsInSection section: Int) -> Int { entries.count }
 
     func collectionView(_ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
@@ -173,7 +194,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
             let entry = entries[path.item]
             let space = store.spaces.first { $0.id == entry.spaceId }
             item.card.show(entry, symbol: SpaceIcons.of(entry.spaceId), tint: SpacePalette.color(space?.color ?? 0))
-            item.card.press = { [weak self] in self?.onOpen?(entry) }
+            item.card.press = { [weak self] in self?.tap(entry, clicks: $0) }
         }
         return item
     }
@@ -277,7 +298,7 @@ private final class Surface: NSView {
 
 /// Cover, the space's sign, the title, the words under it, where it lives.
 final class CardView: NSView {
-    var press: (() -> Void)?
+    var press: ((_ clicks: Int) -> Void)?
     var chosen = false { didSet { plate.line = chosen ? .controlAccentColor : .separatorColor } }
 
     private let plate = Surface()
@@ -534,7 +555,7 @@ final class CardView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { press?() }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { press?(event.clickCount) }
     }
 }
 

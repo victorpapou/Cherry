@@ -729,7 +729,10 @@ extension MainWindowFactory.Scene {
     /// The sidebar's row opens the archive as a page of its own.
     func showArchivePage() {
         closeArchivePopup()
-        board.showLibrary(true) { [weak self] in self?.onOpenNote?($0) }
+        board.showLibrary(
+            true, open: { [weak self] in self?.onOpenNote?($0) },
+            openWindow: { [weak self] in self?.onOpenNoteWindow?($0) }
+        )
     }
 
     /// Everywhere else it comes in the palette's window (owner 2026-12-22).
@@ -740,6 +743,10 @@ extension MainWindowFactory.Scene {
         popup.library.onOpen = { [weak self] note in
             self?.closeArchivePopup()
             self?.onOpenNote?(note)
+        }
+        popup.library.onOpenWindow = { [weak self] note in
+            self?.closeArchivePopup()
+            self?.onOpenNoteWindow?(note)
         }
         popup.onClose = { [weak self] in
             self?.archivePopup = nil
