@@ -342,12 +342,12 @@ final class IconTile: ChoiceTile {
                 .insetBy(dx: 0.5, dy: 0.5), plate * 0.225
         )
         let tone = switch icon {
-        case .light: NSColor(srgbRed: 0.05, green: 0.16, blue: 0.55, alpha: 1)
-        case .dark: NSColor(srgbRed: 0.25, green: 0.08, blue: 0.52, alpha: 1)
-        case .yellow: NSColor(srgbRed: 0.55, green: 0.22, blue: 0.02, alpha: 1)
-        case .basket: NSColor(srgbRed: 0.55, green: 0.10, blue: 0.14, alpha: 1)
+        case .light: NSColor(srgbRed: 0.03, green: 0.10, blue: 0.36, alpha: 1)
+        case .dark: NSColor(srgbRed: 0.16, green: 0.05, blue: 0.34, alpha: 1)
+        case .yellow: NSColor(srgbRed: 0.38, green: 0.15, blue: 0.02, alpha: 1)
+        case .basket: NSColor(srgbRed: 0.38, green: 0.07, blue: 0.10, alpha: 1)
         }
-        for (opacity, blur, drop) in [(0.34, 9, 4), (0.32, 1.5, 0.75)] as [(CGFloat, CGFloat, CGFloat)] {
+        for (opacity, blur, drop) in [(0.55, 8, 4), (0.50, 2.5, 1.25)] as [(CGFloat, CGFloat, CGFloat)] {
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
             shadow.shadowColor = tone.withAlphaComponent(opacity)
