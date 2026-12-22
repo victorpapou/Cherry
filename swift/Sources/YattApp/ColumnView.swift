@@ -3714,7 +3714,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
 
-    private func drawCheckbox(_ rect: CGRect, frame: CheckboxMotion.Frame, in context: CGContext) {
+    private func drawCheckbox(
+        _ rect: CGRect, frame: CheckboxMotion.Frame, in context: CGContext,
+        radius: CGFloat = Layout.checkboxRadius
+    ) {
         context.saveGState()
         context.translateBy(x: rect.midX, y: rect.midY)
         context.scaleBy(x: frame.scale, y: frame.scale)
@@ -3725,17 +3728,17 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let bare = from == .placeholder || frame.state == .placeholder
             let leaving = frame.state != .checked && from == .checked
             if leaving {
-                drawCheckbox(rect, state: frame.state, in: context)
+                drawCheckbox(rect, state: frame.state, in: context, radius: radius)
                 context.setAlpha(1 - frame.progress)
-                drawCheckbox(rect, state: from, in: context)
+                drawCheckbox(rect, state: from, in: context, radius: radius)
             } else {
                 context.setAlpha(bare ? 1 - frame.progress : 1)
-                drawCheckbox(rect, state: from, in: context)
+                drawCheckbox(rect, state: from, in: context, radius: radius)
                 context.setAlpha(frame.progress)
-                drawCheckbox(rect, state: frame.state, tick: frame.tick, in: context)
+                drawCheckbox(rect, state: frame.state, tick: frame.tick, in: context, radius: radius)
             }
         } else {
-            drawCheckbox(rect, state: frame.state, tick: frame.tick, in: context)
+            drawCheckbox(rect, state: frame.state, tick: frame.tick, in: context, radius: radius)
         }
         context.restoreGState()
     }
@@ -3744,12 +3747,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         _ rect: CGRect,
         state: CheckboxState,
         tick: CGFloat = 1,
-        in context: CGContext
+        in context: CGContext,
+        radius: CGFloat = Layout.checkboxRadius
     ) {
         // The one square drawing, shared with the pane and the bar.
         CheckboxView.drawSquare(
             in: rect, state: state, tick: tick,
-            flipped: true, appearance: effectiveAppearance, in: context
+            flipped: true, appearance: effectiveAppearance, in: context, radius: radius
         )
     }
 
@@ -4210,7 +4214,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         context.scaleBy(x: scale, y: scale)
         drawCheckbox(
             CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
-            frame: frame, in: context
+            frame: frame, in: context,
+            radius: Layout.titleCheckboxRadius * Layout.checkboxSize / Layout.titleCheckboxSize
         )
         context.restoreGState()
     }

@@ -110,7 +110,8 @@ final class CheckboxView: NSView {
         context.scaleBy(x: scale, y: scale)
         drawSquare(
             in: CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
-            state: state, tick: tick, flipped: flipped, appearance: appearance, in: context
+            state: state, tick: tick, flipped: flipped, appearance: appearance, in: context,
+            radius: Layout.titleCheckboxRadius * Layout.checkboxSize / Layout.titleCheckboxSize
         )
         context.restoreGState()
     }
@@ -121,9 +122,9 @@ final class CheckboxView: NSView {
     /// the plain square again, the glass circle is out).
     static func drawSquare(
         in rect: CGRect, state: CheckboxState, tick: CGFloat = 1,
-        flipped: Bool, appearance: NSAppearance, in context: CGContext
+        flipped: Bool, appearance: NSAppearance, in context: CGContext,
+        radius: CGFloat = Layout.checkboxRadius
     ) {
-        let radius = Layout.checkboxRadius
         // Sketch: рамка 1.5 Inside (BB52AB61, DC7F33F1) — путь на 0.75 от
         // края, штрих 1.5 закрывает полосу 0…1.5 от края.
         // The empty line's bare frame is a whole point, a filled box's half.

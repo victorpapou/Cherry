@@ -1528,7 +1528,9 @@ private struct BadgeSignView: View {
         // down the figure stands in its place, straight and centred.
         let size = 8.5 * sign.scale
         let box = SpaceIcons.box(of: sign.symbol, size: size, weight: .semibold)
-        let shift = SpaceIcons.opticalOffset(sign.symbol, size: size, weight: .semibold)
+        let shift = SpaceIcons.opticalOffset(
+            sign.symbol, size: size, weight: .semibold, byMass: sign.scale <= 1
+        )
         Group {
             if let number = sign.number {
                 Text("\(number)")
@@ -1565,7 +1567,9 @@ final class BadgeView: NSView {
     /// The tabs' and the sidebar's plate is this high; a bigger one (the
     /// archive's card) is the same plate grown, corners and sign with it.
     private static let height: CGFloat = 17
-    static func radius(height: CGFloat) -> CGFloat { 6 * height / Self.height }
+    static func radius(height: CGFloat) -> CGFloat {
+        height >= Layout.titleCheckboxSize ? Layout.titleCheckboxRadius : 6 * height / Self.height
+    }
     private var radius: CGFloat { bounds.height > 0 ? Self.radius(height: bounds.height) : 6 }
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
@@ -2506,9 +2510,10 @@ enum SpaceIcons {
     /// says), so the glyph is weighed as its own renderer lays it.
     @MainActor
     static func opticalOffset(
-        _ name: String, size: CGFloat, weight: NSFont.Weight = .regular, appKit: Bool = false
+        _ name: String, size: CGFloat, weight: NSFont.Weight = .regular, appKit: Bool = false,
+        byMass: Bool = true
     ) -> CGSize {
-        let id = "\(name)|\(size)|\(weight.rawValue)|\(appKit)"
+        let id = "\(name)|\(size)|\(weight.rawValue)|\(appKit)|\(byMass)"
         if let hit = opticalOffsets[id] { return hit }
         // Eight times over: the shift lands on an eighth of a point. Room
         // round the glyph's box, so nothing is cut.
@@ -2569,7 +2574,9 @@ enum SpaceIcons {
         // Sideways the outline alone: by mass the signs sat left to the eye
         // (owner 2026-12-19). +0.5: a pixel's middle, not its corner.
         let inkX = CGFloat(left + right) / 2 / scale
-        let inkTopY = (massY / mass + 0.5 + CGFloat(top + bottom) / 2) / 2 / scale
+        // On a big plate the eye measures the margins, so the outline alone.
+        let middleY = CGFloat(top + bottom) / 2
+        let inkTopY = (byMass ? (massY / mass + 0.5 + middleY) / 2 : middleY) / scale
         let shift = CGSize(width: box.width / 2 - inkX, height: box.height / 2 - inkTopY)
         opticalOffsets[id] = shift
         return shift

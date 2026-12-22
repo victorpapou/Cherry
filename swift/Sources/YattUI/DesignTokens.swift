@@ -184,6 +184,9 @@ public enum Layout {
     /// grown to the title's 22 (owner 2026-12-22).
     public static let titleCheckboxSize: CGFloat = 24
     public static let checkboxRadius: CGFloat = 5
+    /// The page's big box, and the space's plate as big: a touch squarer than
+    /// the small one grown would be (owner 2026-12-22).
+    public static let titleCheckboxRadius: CGFloat = 6
     /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
     public static let checkboxBorderWidth: CGFloat = 0.5
     public static let checkboxBareBorderWidth: CGFloat = 1
