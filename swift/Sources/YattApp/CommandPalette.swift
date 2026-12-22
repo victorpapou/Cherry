@@ -293,12 +293,19 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         size(animated: panel.isVisible)
     }
 
-    /// The card ends one inset under its last row; its top stays put.
+    /// The card ends one inset under its last whole row (a long list scrolls;
+    /// a row cut in half at the foot looked broken); its top stays put.
     private func size(animated: Bool) {
-        var list = rows.indices.reduce(CGFloat(0)) { $0 + tableView(table, heightOfRow: $1) + Self.rowGap }
-        list = rows.isEmpty ? Self.rowHeight + Self.rowGap : list
         let edge = Self.inset - Self.rowGap / 2
-        let height = min(Self.maxHeight, Self.fieldHeight + list + edge * 2).rounded()
+        let room = Self.maxHeight - Self.fieldHeight - edge * 2
+        var list: CGFloat = 0
+        for row in rows.indices {
+            let next = list + tableView(table, heightOfRow: row) + Self.rowGap
+            if next > room { break }
+            list = next
+        }
+        if rows.isEmpty { list = Self.rowHeight + Self.rowGap }
+        let height = (Self.fieldHeight + list + edge * 2).rounded()
         let frame = NSRect(
             x: Self.margin, y: Self.margin + Self.maxHeight - height, width: Self.width, height: height
         )

@@ -47,6 +47,28 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(window.restores, 0)
     }
 
+    /// A long list was cut through a row at the foot of the card.
+    @MainActor
+    func testLongListEndsOnAWholeRow() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let palette = CommandPalette()
+        palette.show((1 ... 30).map { PaletteItem(kind: .command, title: "\($0)") }, over: window)
+        defer { palette.close() }
+        func find(_ view: NSView) -> NSScrollView? {
+            view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first
+        }
+        let scroll = try XCTUnwrap(palette.field.window?.contentView.flatMap(find))
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        scroll.superview?.layoutSubtreeIfNeeded()
+        let foot = scroll.contentView.bounds.maxY
+        let ends = (0 ..< table.numberOfRows).map { table.rect(ofRow: $0).maxY }
+        XCTAssertTrue(ends.contains { abs($0 - foot) <= 1.5 }, "foot \(foot), rows end at \(ends.prefix(12))")
+    }
+
     func testEmptyQueryShowsCommandsOnly() {
         XCTAssertEqual(titles("  "), ["Настройки…"])
     }
