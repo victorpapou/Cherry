@@ -450,7 +450,7 @@ palette-go-space = Открыть спейс «{ $name }»
 palette-untitled = Без названия
 palette-card-stopwatch = Секундомер
 palette-card-pomodoro = Помодоро
-palette-card-stop = Стоп
+palette-card-archive = Архив
 palette-card-log = Лог времени
 
 # Notion

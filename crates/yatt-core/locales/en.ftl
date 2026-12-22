@@ -452,7 +452,7 @@ palette-go-space = Open Space “{ $name }”
 palette-untitled = Untitled
 palette-card-stopwatch = Stopwatch
 palette-card-pomodoro = Pomodoro
-palette-card-stop = Stop
+palette-card-archive = Archive
 palette-card-log = Time Log
 
 # Notion
