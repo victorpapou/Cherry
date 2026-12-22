@@ -130,17 +130,24 @@ final class PaletteCapsuleTests: XCTestCase {
         /// The field's room from the top of the plate.
         let gap = { (palette.field.superview?.bounds.maxY ?? 0) - palette.field.frame.maxY }
         let field = gap()
+        // Left scrolled down, it must come back at the top, the header shown.
+        for _ in 1 ..< 30 { palette.step(1) }
         palette.hold()
         palette.leave()
         let end = Date().addingTimeInterval(3)
         while palette.isOpen, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertFalse(palette.isOpen)
-        let plate = palette.plateRect(items, query: "1", over: window)
-        palette.show(items, over: window, query: "1")
+        let plate = palette.plateRect(items, query: "", over: window)
+        palette.show(items, over: window, query: "")
         XCTAssertEqual(palette.plateRect, plate)
-        XCTAssertEqual(palette.field.stringValue, "1")
+        XCTAssertEqual(palette.field.stringValue, "")
         XCTAssertEqual(gap(), field)
         let root = try XCTUnwrap(palette.field.superview)
+        func find(_ view: NSView) -> NSScrollView? {
+            view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first
+        }
+        let scroll = try XCTUnwrap(find(root))
+        XCTAssertEqual(scroll.contentView.bounds.minY, -scroll.contentInsets.top, accuracy: 0.5)
         XCTAssertEqual(root.frame.size, plate.size)
         XCTAssertEqual(palette.field.superview?.subviews.map(\.alphaValue).min(), 1)
     }
