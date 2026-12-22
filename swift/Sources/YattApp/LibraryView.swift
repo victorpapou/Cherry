@@ -302,9 +302,12 @@ final class CardView: NSView {
         place.lineBreakMode = .byTruncatingTail
         // The words melt away at their foot, as in the owner's picture.
         words.wantsLayer = true
-        fade.colors = [NSColor.black.cgColor, NSColor.clear.cgColor]
-        // The first line stays whole.
-        fade.startPoint = CGPoint(x: 0.5, y: 1 / CGFloat(Card.lines))
+        // Smeared over the whole note, slow at first: no line shows where the
+        // melt begins (owner 2026-12-22).
+        fade.colors = (0...8).map { step in
+            NSColor.black.withAlphaComponent(1 - pow(CGFloat(step) / 8, 1.5)).cgColor
+        }
+        fade.startPoint = CGPoint(x: 0.5, y: 0)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
         words.layer?.mask = fade
         addSubview(plate)
