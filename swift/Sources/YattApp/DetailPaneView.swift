@@ -49,13 +49,12 @@ final class DetailPaneView: NSView {
     private let topFade = CAGradientLayer()
 
     private let pinned = PinnedCheck()
-    private static let checkSide = Layout.titlebarItemSize
+    private static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
     /// Where the box's row starts; a note window's starts after its lights.
     var barLead: CGFloat?
-    /// The main window's bar has a button of its own for the tick: told the
-    /// task's state, `nil` with no task (owner 2026-12-20: the very button
-    /// «?» is, which the bar lets hover and press).
-    var barCheck: ((Bool?) -> Void)?
+    /// The main window's bar has a folded header of its own: told the task's
+    /// state and title once the page's own head has scrolled away, `nil` at rest.
+    var barCheck: ((Bool?, String?) -> Void)?
 
     func tickTitle() {
         page?.editor.tickTitle()
@@ -98,21 +97,24 @@ final class DetailPaneView: NSView {
         return convert(light.bounds, from: light).midY
     }
 
-    /// The checkbox always stands in the bar (owner 2026-12-20).
+    /// The page's big box scrolls away; once the title has gone under the
+    /// bar, the small box appears there with the folded title (owner
+    /// 2026-12-21).
     private func placeCheck() {
         guard let editor = page?.editor, editor.titleCheckRect() != nil else {
             pinned.isHidden = true
-            barCheck?(nil)
+            barCheck?(nil, nil)
             return
         }
+        let stuck = titleGone(under: Layout.titlebarHeight)
         if let barCheck {
             pinned.isHidden = true
-            barCheck(editor.titleDone)
+            barCheck(stuck ? editor.titleDone : nil, stuck ? editor.pageTitle : nil)
             return
         }
         let side = Self.checkSide
         pinned.editor = editor
-        pinned.isHidden = false
+        pinned.isHidden = !stuck
         pinned.frame = NSRect(x: boxX, y: stickMid - side / 2, width: side, height: side)
         pinned.dress()
     }
@@ -387,7 +389,10 @@ final class DetailPaneView: NSView {
             if !before.isEmpty, after.starts(with: before) { push(1) }
             else if !after.isEmpty, before.starts(with: after) { push(-1) }
         }
-        if !sameTask { body?.text.flush() }
+        if !sameTask {
+            body?.text.closeVideos()
+            body?.text.flush()
+        }
         contentStack.arrangedSubviews.filter { !sameTask || ($0 !== page && $0 !== body) }.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -498,53 +503,154 @@ final class DetailPaneView: NSView {
     var bodyEditor: PageBodyTextView? { body?.text }
 }
 
-/// The page's big checkbox, held at the head of the note.
-// CUSTOM-VIEW: the same hand-drawn checkbox as in the text lines, which
-// cannot stay put inside the scrolling text view.
-final class PinnedCheck: NSButton, PointerZones {
-    weak var editor: ColumnTextView?
+/// A title too long for its room melts away at the end instead of «…».
+final class FadingLabel: NSTextField {
+    private static let fade: CGFloat = 32
+
+    override var stringValue: String {
+        didSet { needsLayout = true }
+    }
+
+    override func layout() {
+        super.layout()
+        guard intrinsicContentSize.width > bounds.width + 0.5, bounds.width > Self.fade else {
+            layer?.mask = nil
+            return
+        }
+        let mask = CAGradientLayer()
+        mask.frame = bounds
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        mask.locations = [0, NSNumber(value: Double(1 - Self.fade / bounds.width)), 1]
+        layer?.mask = mask
+    }
+}
+
+/// The folded task header once the page title has scrolled away: the small
+/// board-sized box with the title directly beside it, as the note windows
+/// had before the bar took the box over (owner 2026-12-21).
+final class FoldedTaskHeader: NSView {
+    /// As wide as the narrowest pane allows before the pane's two buttons:
+    /// 350 − the 8 pt edges and gaps − two 36 pt buttons. The last 10 pt are
+    /// the system toolbar's own slack: without them the inspector tracking
+    /// bar stops trailing the buttons at narrow pane widths and pushes them
+    /// left (measured at 350…355 pt, owner screenshot 2026-12-22).
+    static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
+    static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
+
+    let check = PinnedCheck()
+    let title = FadingLabel(labelWithString: "")
+    private var shown = false
 
     init() {
         super.init(frame: .zero)
-        bezelStyle = .glass
-        borderShape = .circle
-        controlSize = .extraLarge
-        title = ""
-        imagePosition = .imageOnly
-        contentTintColor = .white
-        target = self
-        action = #selector(pressed)
-        // The same grey under the pointer as «?» and its neighbours.
-        let shade = HoverShade()
-        shade.frame = bounds
-        shade.autoresizingMask = [.width, .height]
-        addSubview(shade)
+        translatesAutoresizingMaskIntoConstraints = false
+        alphaValue = 0
+        wantsLayer = true
+        title.font = .systemFont(ofSize: Typography.taskSize, weight: .semibold)
+        title.textColor = Palette.textPrimary
+        title.lineBreakMode = .byClipping
+        title.maximumNumberOfLines = 1
+        title.wantsLayer = true
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        check.translatesAutoresizingMaskIntoConstraints = false
+        title.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(check)
+        addSubview(title)
+        NSLayoutConstraint.activate([
+            check.leadingAnchor.constraint(equalTo: leadingAnchor),
+            check.centerYAnchor.constraint(equalTo: centerYAnchor),
+            check.widthAnchor.constraint(equalToConstant: Self.checkSide),
+            check.heightAnchor.constraint(equalToConstant: Self.checkSide),
+            title.leadingAnchor.constraint(equalTo: check.trailingAnchor),
+            title.trailingAnchor.constraint(equalTo: trailingAnchor),
+            title.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Unseen, it takes no clicks: the bar drags the window.
+    override func hitTest(_ point: NSPoint) -> NSView? { shown ? super.hitTest(point) : nil }
+
+    func update(done: Bool?, title: String?) {
+        if let title { self.title.stringValue = title }
+        if let done { check.dress(done: done) }
+        check.isEnabled = done != nil
+        show(done != nil)
+    }
+
+    func show(_ on: Bool) {
+        guard on != shown else { return }
+        shown = on
+        Glide.alpha(self, to: on ? 1 : 0, law: Motion.fast.eased)
+    }
+}
+
+/// The page's big checkbox, held at the head of the note.
+// CUSTOM-VIEW: the same hand-drawn checkbox as in the text lines, which
+// cannot stay put inside the scrolling text view.
+/// The task's tick as the plain square box again (owner 2026-12-21: the
+/// glass circle is out, the old checkbox of the board rows is back —
+/// selectively, checkboxes only, the rest of the chrome untouched).
+final class PinnedCheck: NSView, PointerZones {
+    /// Room around the board-sized 16 pt box inside the bar's 28 pt place.
+    static let margin: CGFloat = 6
+
+    weak var editor: ColumnTextView?
     /// In the main window's bar, where no editor is at hand.
     var press: (() -> Void)?
+    private var done = false
 
-    /// The task's tick as the glass wears it: the accent and a mark, or bare.
+    init() {
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// NSView carries no isEnabled of its own; the bar dims the box with it.
+    var isEnabled = true
+
+    /// The task's tick as the square wears it: filled with the mark, or bare.
     func dress() { dress(done: editor?.titleDone ?? false) }
 
     func dress(done: Bool) {
-        bezelColor = done ? Palette.checkboxOn : nil
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .bold)
-            // In the mark itself: the glass paints a template black.
-            .applying(.init(paletteColors: [Palette.checkmark]))
-        image = done
-            ? NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(config)
-            : NSImage(size: NSSize(width: 1, height: 1))
+        self.done = done
+        needsDisplay = true
         setAccessibilityValue(done ? 1 : 0)
     }
 
-    @objc private func pressed() {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let rect = bounds.insetBy(dx: Self.margin, dy: Self.margin)
+        if let editor {
+            editor.drawTitleCheck(in: rect, view: self, context: context)
+        } else {
+            // The bar's own box: the state comes from `dress(done:)`.
+            CheckboxView.drawEnlarged(
+                in: rect, state: done ? .checked : .unchecked,
+                flipped: true, appearance: effectiveAppearance, in: context
+            )
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
         if let press { return press() }
         editor?.tickTitle()
-        dress()
+        needsDisplay = true
+    }
+
+    /// A checkbox that has not stuck yet is invisible, not a hidden button.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard alphaValue > 0, isEnabled else { return nil }
+        return super.hitTest(point)
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -623,6 +729,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         view.minSize = .zero
         view.overlay.owner = view
         view.addSubview(view.overlay)
+        view.registerForDraggedTypes(view.registeredDraggedTypes + [.fileURL])
         NotificationCenter.default.addObserver(
             view, selector: #selector(linkArrived), name: LinkMeta.arrived, object: nil
         )
@@ -648,7 +755,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
     }
 
-    private func redrawPictures() {
+    fileprivate func redrawPictures() {
         overlay.frame = bounds
         overlay.needsDisplay = true
         placePlayers()
@@ -1711,19 +1818,15 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
     }
 
-    fileprivate func play(_ picture: PictureAttachment) {
+    fileprivate func play(_ picture: PictureAttachment, from control: GlassButton? = nil) {
         guard players[picture.blockId] == nil else { return }
-        let view = NotePlayer()
-        view.controlsStyle = .inline
-        view.player = AVPlayer(url: URL(fileURLWithPath: picture.path))
-        view.wantsLayer = true
-        view.layer?.cornerRadius = Layout.imageRadius
-        view.layer?.cornerCurve = .continuous
-        view.layer?.masksToBounds = true
+        let view = NotePlayer(url: URL(fileURLWithPath: picture.path), control: control)
         players[picture.blockId] = view
+        view.onReturn = { [weak self] in self?.redrawPictures() }
         addSubview(view)
         redrawPictures()
-        view.player?.play()
+        view.take(control)
+        view.go()
     }
 
     private func placePlayers() {
@@ -1732,9 +1835,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         let frames = pictureFrames()
         for (block, view) in players {
             if let found = frames.first(where: { $0.1.blockId == block }) {
-                view.frame = found.2
+                if !view.inScreenWindow { view.frame = found.2 }
             } else {
-                view.player?.pause()
+                view.shut()
                 view.removeFromSuperview()
                 players[block] = nil
                 overlay.playing.remove(block)
@@ -1742,8 +1845,16 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
     }
 
-    private func pauseVideos() {
-        players.values.forEach { $0.player?.pause() }
+    /// Closes every playing video, back to its still: the note is shut
+    /// (owner 2026-12-21, at once).
+    func closeVideos() {
+        guard !players.isEmpty else { return }
+        for view in players.values {
+            view.shut()
+            view.removeFromSuperview()
+        }
+        players.removeAll()
+        redrawPictures()
     }
 
     override func viewDidMoveToWindow() {
@@ -1754,16 +1865,16 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                 self, selector: #selector(windowClosing), name: NSWindow.willCloseNotification, object: window
             )
         } else {
-            pauseVideos()
+            closeVideos()
         }
     }
 
     override func viewDidHide() {
         super.viewDidHide()
-        pauseVideos()
+        closeVideos()
     }
 
-    @objc private func windowClosing() { pauseVideos() }
+    @objc private func windowClosing() { closeVideos() }
 
     // MARK: - Quick Look
 
@@ -1890,6 +2001,34 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         }
         insertPictures(paths: files.paths)
         files.cleanup()
+    }
+
+    /// Files dragged from the Finder: pictures and videos land where they
+    /// were dropped.
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        TaskImages.fileImagePaths(sender.draggingPasteboard) != nil
+            ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        TaskImages.fileImagePaths(sender.draggingPasteboard) != nil
+            ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        TaskImages.fileImagePaths(sender.draggingPasteboard) != nil
+            || super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let paths = TaskImages.fileImagePaths(sender.draggingPasteboard) else {
+            return super.performDragOperation(sender)
+        }
+        window?.makeFirstResponder(self)
+        let point = convert(sender.draggingLocation, from: nil)
+        setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
+        insertPictures(paths: paths)
+        return true
     }
 
     func insertPictures(paths: [String]) {
@@ -2318,8 +2457,10 @@ private final class PictureOverlay: NSView {
         return hit === self ? nil : hit
     }
 
-    /// The system's glass button over each video that stands still.
-    private var buttons: [String: (button: NSButton, picture: PictureAttachment)] = [:]
+    /// The system's glass button over each video that stands still, as in
+    /// the toolbar (owner 2026-12-21); dark glass over any picture, as the
+    /// player's controls.
+    private var buttons: [String: (button: GlassButton, picture: PictureAttachment)] = [:]
 
     func placeButtons(_ videos: [(PictureAttachment, NSRect)]) {
         for (block, entry) in buttons where !videos.contains(where: { $0.0.blockId == block }) {
@@ -2328,33 +2469,46 @@ private final class PictureOverlay: NSView {
         }
         for (picture, rect) in videos {
             let button = buttons[picture.blockId]?.button ?? {
-                let button = NSButton(
-                    image: TaskImages.playGlyph(),
-                    target: self, action: #selector(playPressed)
+                let side = Layout.notePlayButtonSide
+                let button = GlassButton(
+                    frame: NSRect(x: 0, y: 0, width: side, height: side),
+                    glyphs: [
+                        .init(
+                            content: .symbol(SymbolName.playFill),
+                            size: Layout.notePlayGlyphSize,
+                            color: .white,
+                            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0),
+                            weight: .semibold
+                        ),
+                    ],
+                    action: { [weak self] in self?.pressPlay(picture) }
                 )
-                button.bezelStyle = .glass
-                button.borderShape = .circle
-                button.controlSize = .regular
-                // The system's own dark glass under a white sign, in either theme.
                 button.appearance = NSAppearance(named: .darkAqua)
-                button.contentTintColor = .white
-                button.wantsLayer = true
-                button.shadow = TaskImages.playShadow()
+                // The preview's button is the player's centre button, one
+                // and the same: no hover fill (owner 2026-12-21).
+                button.showsHoverShade = false
+                button.setAccessibilityElement(true)
+                button.setAccessibilityRole(.button)
+                button.setAccessibilityLabel("Play")
                 addSubview(button)
                 return button
             }()
             buttons[picture.blockId] = (button, picture)
-            let side = Layout.playButtonSide
-            // Whole points: a button between pixels shakes as the picture resizes.
-            button.frame = NSRect(
-                x: (rect.midX - side / 2).rounded(), y: (rect.midY - side / 2).rounded(), width: side, height: side
-            )
+            let side = Layout.notePlayButtonSide
+            button.frame = NSRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
         }
     }
 
-    @objc private func playPressed(_ sender: NSButton) {
-        guard let picture = buttons.values.first(where: { $0.button === sender })?.picture else { return }
-        owner?.play(picture)
+    /// Opens the player: it takes this button over, shrinks it to its own
+    /// centre control and swaps the sign to pause (owner 2026-12-21).
+    private func pressPlay(_ picture: PictureAttachment) {
+        let id = picture.blockId
+        guard let button = buttons[id]?.button else {
+            owner?.play(picture)
+            return
+        }
+        buttons[id] = nil
+        owner?.play(picture, from: button)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -2428,12 +2582,771 @@ extension PageBodyTextView: PictureHost {
 
 /// The player of a video in the note. The wheel scrolls the note, and the
 /// resize handle over its edge stays the text's.
-private final class NotePlayer: AVPlayerView {
+/// The player over a video in the note: the system's `AVPlayer` renders the
+/// frame, the controls are ours — glass buttons as in the toolbar (24 pt,
+/// owner 2026-12-21) floating over the video: mute and speed above, play,
+/// scrubbing and full screen below; a native slider with a white filled
+/// track. Closing the player is the note's own business.
+// CUSTOM-VIEW: no AppKit control plays a video under floating glass buttons;
+// the frame is an `AVPlayerLayer`, the controls are native.
+final class NotePlayer: NSView, NSWindowDelegate {
+    private let player: AVPlayer
+    private var timeObserver: Any?
+    /// The rate the play button drives the video at: 1 or 0.5 (owner).
+    private var speed: Float = 1
+
+    private let playButton: GlassButton
+    /// The preview held over the video until its first frame is ready to
+    /// display; without it the swap from the preview blinks black
+    /// (owner 2026-12-21).
+    private var poster: NSImageView?
+    private var readyObserver: NSKeyValueObservation?
+    private let muteButton: GlassButton
+    private let speedButton: GlassButton
+    private let fullscreenButton: GlassButton
+    /// Blur under the top and the bottom bar, strongest at the edge and fading
+    /// into the picture (owner 2026-12-22).
+    private let topBlur = NotePlayer.makeBlur(top: true)
+    private let bottomBlur = NotePlayer.makeBlur(top: false)
+    private let slider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let elapsed = NSTextField(labelWithString: "0:00")
+    private let total = NSTextField(labelWithString: "0:00")
+    /// The video reached its end; play starts it over.
+    private var atEnd = false
+    /// In the full-screen Space the controls are the app's usual 36 pt
+    /// buttons all along the bottom (owner 2026-12-21).
+    private var fullscreenMode = false
+    /// Top and bottom rows ride out of the video while the pointer is away.
+    private var controlsTop: [NSLayoutConstraint] = []
+    private var controlsBottom: NSLayoutConstraint!
+    private var controlsTopHidden: CGFloat = 0
+    private var controlsTopVisible: CGFloat = 0
+    private var controlsBottomHidden: CGFloat = 0
+    private var controlsBottomVisible: CGFloat = 0
+    private var layoutConstraints: [NSLayoutConstraint] = []
+    private var revealed: CGFloat = 1
+    private var revealTarget: CGFloat = 1
+    private var settledInWindow = false
+
+    /// Called once the video is back in the note, to lay it where its
+    /// picture is now.
+    var onReturn: (() -> Void)?
+
+    private var screenWindow: FullscreenPlayerWindow?
+    private var home: (host: NSView, index: Int, frame: NSRect)?
+    private var leavingFullscreen = false
+    private var enteredNativeFullscreen = false
+    private var pendingExit = false
+
+    /// In its own native full-screen Space: the note keeps laying out
+    /// underneath, but the frame here belongs to the screen.
+    var isFullscreen: Bool { screenWindow != nil && !leavingFullscreen }
+    /// Still owns the screen window while it animates out.
+    var inScreenWindow: Bool { screenWindow != nil }
+
+    /// The action buttons keep the mini player's size in every mode; play
+    /// is always the preview's own 36 pt.
+    private var buttonSide: CGFloat { Layout.notePlayerButtonSide }
+    private var symbolGlyph: CGFloat { Layout.notePlayerButtonGlyph }
+    private var speedGlyph: CGFloat { Layout.notePlayerSpeedGlyph }
+
+    private static func makeButton(
+        _ content: GlassButton.GlyphContent, glyphSize: CGFloat, side: CGFloat, ghost: Bool = false
+    ) -> GlassButton {
+        let button = GlassButton(
+            frame: NSRect(x: 0, y: 0, width: side, height: side),
+            glyphs: [glyph(content, size: glyphSize, side: side)],
+            style: ghost ? .flat(.clear) : .glass
+        )
+        if ghost {
+            // Only the sign, no glass (owner 2026-12-22): the bar's blur
+            // keeps it legible, a hair of shadow keeps it crisp.
+            button.wantsLayer = true
+            button.layer?.shadowColor = NSColor.black.cgColor
+            button.layer?.shadowOpacity = 0.35
+            button.layer?.shadowRadius = 2
+            button.layer?.shadowOffset = .zero
+        }
+        // No hover fill at all in the player (owner 2026-12-21).
+        button.showsHoverShade = false
+        // Dark glass whatever the theme or the video behind: the white
+        // sign reads on it and no white tint comes through.
+        button.appearance = NSAppearance(named: .darkAqua)
+        return button
+    }
+
+    private static func makeBlur(top: Bool) -> NSVisualEffectView {
+        let blur = NSVisualEffectView()
+        blur.material = .hudWindow
+        blur.blendingMode = .withinWindow
+        blur.state = .active
+        blur.appearance = NSAppearance(named: .darkAqua)
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        return blur
+    }
+
+    /// The blur's reach: its bar plus the fade.
+    private func blurHeights() -> (top: CGFloat, bottom: CGFloat) {
+        let side = buttonSide
+        let fade = Layout.notePlayerBlurFade
+        let top = Layout.notePlayerBarInset + side + fade
+        let bottom = fullscreenMode
+            ? Layout.notePlayerBottomInset + side / 2 + 2 * side + 2 * Layout.notePlayerBarGap + fade
+            : Layout.notePlayerBottomInset + side + fade
+        return (top, bottom)
+    }
+
+    private var blurHeightConstraints: [NSLayoutConstraint] = []
+    private var maskedHeights: (CGFloat, CGFloat) = (0, 0)
+
+    /// A mask that is solid at the bar's edge and clear at the far end.
+    private func fadeMask(height: CGFloat, solidAtTop: Bool) -> NSImage {
+        NSImage(size: NSSize(width: 4, height: height), flipped: false) { rect in
+            let gradient = NSGradient(colors: [.black, .clear])
+            gradient?.draw(in: rect, angle: solidAtTop ? -90 : 90)
+            return true
+        }
+    }
+
+    private static func glyph(
+        _ content: GlassButton.GlyphContent, size: CGFloat, side: CGFloat
+    ) -> GlassButton.Glyph {
+        .init(
+            content: content, size: size, color: .white,
+            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: .semibold
+        )
+    }
+
+    /// `control` — the preview's own glass button (36 pt), which the player
+    /// keeps as its centre play/pause.
+    init(url: URL, control: GlassButton? = nil) {
+        player = AVPlayer(url: url)
+        let side = Layout.notePlayerButtonSide
+        playButton = control ?? Self.makeButton(
+            .symbol(SymbolName.pauseFill), glyphSize: Layout.notePlayGlyphSize,
+            side: Layout.notePlayButtonSide
+        )
+        muteButton = Self.makeButton(
+            .symbol(SymbolName.speakerOn), glyphSize: Layout.notePlayerButtonGlyph, side: side, ghost: true
+        )
+        speedButton = Self.makeButton(
+            .text("0.5×"), glyphSize: Layout.notePlayerSpeedGlyph, side: side, ghost: true
+        )
+        fullscreenButton = Self.makeButton(
+            .symbol(SymbolName.fullscreenOn), glyphSize: Layout.notePlayerButtonGlyph, side: side, ghost: true
+        )
+        slider.isContinuous = true
+        slider.trackFillColor = .white
+        slider.controlSize = .small
+        // The scrub stretches to the row's width; its own hug must not win
+        // over the pull.
+        slider.setContentHuggingPriority(NSLayoutConstraint.Priority(250), for: .horizontal)
+        let stampFont = NSFont.monospacedDigitSystemFont(
+            ofSize: Layout.notePlayerTimeGlyph, weight: .regular
+        )
+        for label in [elapsed, total] {
+            label.font = stampFont
+            label.textColor = .white
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        super.init(frame: .zero)
+        wantsLayer = true
+        let videoLayer = AVPlayerLayer()
+        videoLayer.player = player
+        videoLayer.videoGravity = .resizeAspect
+        layer = videoLayer
+        layer?.cornerRadius = Layout.imageRadius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        clipsToBounds = true
+        // The first frame is not ready when the player appears: hold the
+        // preview up until the layer can display, or the swap from the
+        // preview blinks black (owner 2026-12-21).
+        if let first = TaskImages.thumbnail(url.path) {
+            let poster = NSImageView(image: first)
+            poster.imageScaling = .scaleProportionallyUpOrDown
+            poster.frame = bounds
+            poster.autoresizingMask = [.width, .height]
+            addSubview(poster, positioned: .below, relativeTo: nil)
+            self.poster = poster
+            readyObserver = videoLayer.observe(\.isReadyForDisplay, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    if let layer = self?.layer as? AVPlayerLayer, layer.isReadyForDisplay {
+                        self?.dropPoster()
+                    }
+                }
+            }
+        }
+
+        // The centre control is the preview's own button: its frame is
+        // managed by `layout` in the note, by constraints in full screen.
+        // Under every control, above the picture and its held preview.
+        addSubview(topBlur)
+        addSubview(bottomBlur)
+        if playButton.superview == nil { addSubview(playButton) }
+        playButton.appearance = NSAppearance(named: .darkAqua)
+        for item in [muteButton, speedButton, fullscreenButton, slider, elapsed, total] {
+            addSubview(item)
+            item.translatesAutoresizingMaskIntoConstraints = false
+        }
+        installLayout()
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+            owner: self, userInfo: nil
+        )
+        addTrackingArea(area)
+        playButton.setAccessibilityLabel("Play")
+        muteButton.setAccessibilityLabel("Mute")
+        speedButton.setAccessibilityLabel("Speed")
+        fullscreenButton.setAccessibilityLabel("Full Screen")
+        playButton.setAction { [weak self] in self?.togglePlay() }
+        muteButton.setAction { [weak self] in self?.toggleMute() }
+        speedButton.setAction { [weak self] in self?.toggleSpeed() }
+        fullscreenButton.setAction { [weak self] in self?.toggleFullscreen() }
+        slider.target = self
+        slider.action = #selector(scrub)
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(ended), name: .AVPlayerItemDidPlayToEndTime, object: player.currentItem
+        )
+        if let item = player.currentItem {
+            Task { @MainActor in
+                if let duration = try? await item.asset.load(.duration),
+                   duration.isNumeric, duration.seconds.isFinite, duration.seconds > 0 {
+                    slider.maxValue = duration.seconds
+                    self.tick()
+                }
+            }
+        }
+        applyReveal()
+    }
+
+    /// Lays the controls out for the note player (buttons over the top and
+    /// bottom edges) or for the full-screen Space: play stays centred on the
+    /// video, the mini-player buttons stand over the scrub, and the scrub —
+    /// time, track, time — is centred below them, as wide as the editor in
+    /// the sidebar (owner 2026-12-21).
+    private func installLayout() {
+        NSLayoutConstraint.deactivate(layoutConstraints)
+        layoutConstraints = []
+        let side = buttonSide
+        let inset = Layout.notePlayerBarInset
+        let timeInset = Layout.notePlayerTimeInset
+        let bottomInset = Layout.notePlayerBottomInset
+        let gap = Layout.notePlayerBarGap
+        let trackGap = Layout.notePlayerTrackGap
+        let heights = blurHeights()
+        blurHeightConstraints = [
+            topBlur.heightAnchor.constraint(equalToConstant: heights.top),
+            bottomBlur.heightAnchor.constraint(equalToConstant: heights.bottom),
+        ]
+        var constraints: [NSLayoutConstraint] = blurHeightConstraints + [
+            topBlur.topAnchor.constraint(equalTo: topAnchor),
+            topBlur.leadingAnchor.constraint(equalTo: leadingAnchor),
+            topBlur.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottomBlur.bottomAnchor.constraint(equalTo: bottomAnchor),
+            bottomBlur.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bottomBlur.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ]
+        topBlur.maskImage = fadeMask(height: heights.top, solidAtTop: true)
+        bottomBlur.maskImage = fadeMask(height: heights.bottom, solidAtTop: false)
+        if fullscreenMode {
+            playButton.translatesAutoresizingMaskIntoConstraints = false
+            controlsTop = []
+            // The scrub row rides out under the bottom edge; the buttons
+            // over it go with it.
+            let visible = -(bottomInset + side / 2)
+            let hidden = 2 * side + gap + bottomInset
+            let scrub = slider.centerYAnchor.constraint(equalTo: bottomAnchor, constant: visible)
+            controlsBottom = scrub
+            controlsBottomHidden = hidden
+            controlsBottomVisible = visible
+            controlsTopHidden = 0
+            controlsTopVisible = 0
+            constraints += [
+                // Play stays centred, the preview's own 36 pt button.
+                playButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+                playButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+                playButton.widthAnchor.constraint(equalToConstant: Layout.notePlayButtonSide),
+                playButton.heightAnchor.constraint(equalToConstant: Layout.notePlayButtonSide),
+                // Time, track, time: centred, as wide as the editor in the
+                // sidebar (`paneContentMaxWidth`).
+                slider.centerXAnchor.constraint(equalTo: centerXAnchor),
+                scrub,
+                slider.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
+                slider.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * inset),                elapsed.trailingAnchor.constraint(equalTo: slider.leadingAnchor, constant: -trackGap),
+                elapsed.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+                total.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: trackGap),
+                total.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
+                // Sound, speed and full screen together over the scrub, the
+                // mini player's 24 pt buttons.
+                muteButton.trailingAnchor.constraint(equalTo: speedButton.leadingAnchor, constant: -gap),
+                muteButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
+                muteButton.widthAnchor.constraint(equalToConstant: side),
+                muteButton.heightAnchor.constraint(equalToConstant: side),
+                speedButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+                speedButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
+                speedButton.widthAnchor.constraint(equalToConstant: side),
+                speedButton.heightAnchor.constraint(equalToConstant: side),
+                fullscreenButton.leadingAnchor.constraint(equalTo: speedButton.trailingAnchor, constant: gap),
+                fullscreenButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
+                fullscreenButton.widthAnchor.constraint(equalToConstant: side),
+                fullscreenButton.heightAnchor.constraint(equalToConstant: side),
+            ]
+            // The scrub is as wide as the editor in the sidebar: it fills
+            // the width with the side insets and stops at the maximum. The
+            // pull stays under the window's own stay-put priority: a stronger
+            // one makes the flying window grow to fit the scrub.
+            let wide = slider.widthAnchor.constraint(equalToConstant: Layout.paneContentMaxWidth)
+            wide.priority = NSLayoutConstraint.Priority(rawValue: 499)
+            constraints.append(wide)
+        } else {
+            playButton.translatesAutoresizingMaskIntoConstraints = true
+            let topVisible = inset
+            let topHidden = -(side + inset)
+            let bottomVisible = -(bottomInset + side / 2)
+            let bottomHidden = bottomInset + side / 2
+            controlsTopHidden = topHidden
+            controlsTopVisible = topVisible
+            controlsBottomHidden = bottomHidden
+            controlsBottomVisible = bottomVisible
+            // Above: the sound and the speed at the left, full screen at
+            // the right; they ride out over the top edge when the pointer
+            // leaves.
+            let muteTop = muteButton.topAnchor.constraint(equalTo: topAnchor, constant: topVisible)
+            let speedTop = speedButton.topAnchor.constraint(equalTo: topAnchor, constant: topVisible)
+            let fullTop = fullscreenButton.topAnchor.constraint(equalTo: topAnchor, constant: topVisible)
+            controlsTop = [muteTop, speedTop, fullTop]
+            // Below: the played time, the track, the whole time; they ride
+            // out under the bottom edge when the pointer leaves.
+            let elapsedCenter = elapsed.centerYAnchor.constraint(equalTo: bottomAnchor, constant: bottomVisible)
+            controlsBottom = elapsedCenter
+            constraints += [
+                muteButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
+                muteTop,
+                muteButton.widthAnchor.constraint(equalToConstant: side),
+                muteButton.heightAnchor.constraint(equalToConstant: side),
+                speedButton.leadingAnchor.constraint(equalTo: muteButton.trailingAnchor, constant: gap),
+                speedTop,
+                speedButton.widthAnchor.constraint(equalToConstant: side),
+                speedButton.heightAnchor.constraint(equalToConstant: side),
+                fullscreenButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
+                fullTop,
+                fullscreenButton.widthAnchor.constraint(equalToConstant: side),
+                fullscreenButton.heightAnchor.constraint(equalToConstant: side),
+                elapsed.leadingAnchor.constraint(equalTo: leadingAnchor, constant: timeInset),
+                elapsedCenter,
+                slider.leadingAnchor.constraint(equalTo: elapsed.trailingAnchor, constant: trackGap),
+                slider.centerYAnchor.constraint(equalTo: elapsed.centerYAnchor),
+                total.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: trackGap),
+                total.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -timeInset),
+                total.centerYAnchor.constraint(equalTo: elapsed.centerYAnchor),
+            ]
+        }
+        NSLayoutConstraint.activate(constraints)
+        layoutConstraints = constraints
+    }
+
+    private func setFullscreenMode(_ on: Bool) {
+        guard fullscreenMode != on else { return }
+        fullscreenMode = on
+        // In the screen window the window's own corners clip the picture;
+        // keeping the note's 8 pt rounding there showed two radii at once
+        // (owner 2026-12-22).
+        layer?.cornerRadius = on ? 0 : Layout.imageRadius
+        // AppKit has no medium: the step above small is the regular size.
+        slider.controlSize = on ? .regular : .small
+        installLayout()
+        applyGlyphSizes()
+        applyReveal()
+        needsLayout = true
+    }
+
+    /// The signs follow the button size: the mini player's everywhere now,
+    /// play keeps the preview's own 17.
+    private func applyGlyphSizes() {
+        setGlyph(
+            muteButton,
+            .symbol(player.isMuted ? SymbolName.speakerOff : SymbolName.speakerOn),
+            symbolGlyph
+        )
+        setGlyph(speedButton, .text(speed == 1 ? "1×" : "0.5×"), speedGlyph)
+        setGlyph(
+            fullscreenButton,
+            .symbol(fullscreenMode ? SymbolName.fullscreenOff : SymbolName.fullscreenOn),
+            symbolGlyph
+        )
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window, !settledInWindow else { return }
+        settledInWindow = true
+        let inside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        revealTarget = inside ? 1 : 0
+        revealed = revealTarget
+        applyReveal()
+    }
+
+    override func mouseEntered(with event: NSEvent) { revealControls(true) }
+
+    override func mouseExited(with event: NSEvent) { revealControls(false) }
+
+    /// Rides the top and bottom rows in over the video or out past its
+    /// edges (owner 2026-12-21: away unless the pointer is on the player).
+    private func revealControls(_ shown: Bool) {
+        // The window is still flying into its Space: no controls until it
+        // has landed (owner 2026-12-21).
+        guard !fullscreenMode || enteredNativeFullscreen else { return }
+        let target: CGFloat = shown ? 1 : 0
+        guard target != revealTarget else { return }
+        revealTarget = target
+        Glide.value(self, "controlsReveal", from: revealed, to: target, law: Motion.fast.eased) {
+            [weak self] value in
+            guard let self else { return }
+            revealed = min(max(value, 0), 1)
+            applyReveal()
+        }
+    }
+
+    private func applyReveal() {
+        for constraint in controlsTop {
+            constraint.constant = controlsTopHidden + (controlsTopVisible - controlsTopHidden) * revealed
+        }
+        controlsBottom.constant = controlsBottomHidden + (controlsBottomVisible - controlsBottomHidden) * revealed
+        // The blur under the bars goes with them (owner 2026-12-22).
+        topBlur.alphaValue = revealed
+        bottomBlur.alphaValue = revealed
+        // The centre control goes with them (owner 2026-12-21).
+        playButton.alphaValue = revealed
+        playButton.isHidden = revealed < 0.01
+        layoutSubtreeIfNeeded()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, isFullscreen {
+            leaveFullscreen()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
     override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         ResizeHandle.zone(frame).contains(point) ? nil : super.hitTest(point)
     }
+
+    override func layout() {
+        super.layout()
+        if !fullscreenMode, playButton.superview === self {
+            let side = Layout.notePlayButtonSide
+            playButton.frame = NSRect(
+                x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side
+            )
+        }
+    }
+
+    /// Takes the preview's button as the centre control exactly as it is —
+    /// the same object, 36 pt glass, hover inset and sign size; only the sign
+    /// swaps to pause (owner 2026-12-21: do not shrink, change or redraw the
+    /// button).
+    func take(_ control: GlassButton?) {
+        guard let control, control === playButton, control.superview !== self else { return }
+        control.removeFromSuperview()
+        addSubview(control)
+        // In the player even the centre button has no hover fill
+        // (owner 2026-12-21).
+        control.showsHoverShade = false
+        let side = Layout.notePlayButtonSide
+        control.frame = NSRect(
+            x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side
+        )
+        control.setAccessibilityLabel("Pause")
+        swapPlayGlyph(to: SymbolName.pauseFill)
+        needsLayout = true
+    }
+
+    /// Starts playing (the owner asked for the video to open playing).
+    func go() { player.rate = speed }
+
+    /// The video's own frame is on screen: the held preview gives way to it.
+    private func dropPoster() {
+        guard let poster else { return }
+        self.poster = nil
+        readyObserver = nil
+        Glide.alpha(poster, to: 0, law: Motion.fast.eased) { poster.removeFromSuperview() }
+    }
+
+    /// Stops the playback and detaches from the timeline; the view itself
+    /// goes away with its owner.
+    func shut() {
+        if screenWindow != nil { closeScreenWindow() }
+        player.pause()
+        readyObserver = nil
+        poster?.removeFromSuperview()
+        poster = nil
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+    }
+
+    private func togglePlay() {
+        if player.rate == 0 {
+            if atEnd {
+                atEnd = false
+                player.seek(to: .zero)
+            }
+            player.rate = speed
+            swapPlayGlyph(to: SymbolName.pauseFill)
+            playButton.setAccessibilityLabel("Pause")
+        } else {
+            player.pause()
+            swapPlayGlyph(to: SymbolName.playFill)
+            playButton.setAccessibilityLabel("Play")
+        }
+    }
+
+    /// Swaps the centre sign the app's own way (`IconSwap`): the old one
+    /// shrinks away into a blur while the new one grows.
+    private func swapPlayGlyph(to name: String) {
+        let configuration = NSImage.SymbolConfiguration(
+            pointSize: Layout.notePlayGlyphSize, weight: .semibold
+        ).applying(NSImage.SymbolConfiguration(paletteColors: [NSColor.white]))
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration),
+              let glyph = playButton.glyphView() as? NSImageView
+        else { return }
+        IconSwap.swap(glyph, to: image)
+        playButton.relayoutGlyphs()
+    }
+
+    private func setGlyph(_ button: GlassButton, _ content: GlassButton.GlyphContent, _ size: CGFloat) {
+        let side = buttonSide
+        button.setGlyphs([.init(
+            content: content, size: size, color: .white,
+            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: .semibold
+        )])
+    }
+
+    private func toggleMute() {
+        player.isMuted.toggle()
+        setGlyph(
+            muteButton,
+            .symbol(player.isMuted ? SymbolName.speakerOff : SymbolName.speakerOn),
+            symbolGlyph
+        )
+    }
+
+    private func toggleSpeed() {
+        speed = speed == 1 ? 0.5 : 1
+        if player.rate != 0 { player.rate = speed }
+        setGlyph(speedButton, .text(speed == 1 ? "1×" : "0.5×"), speedGlyph)
+    }
+
+    /// The video goes full screen in a window of its own, into its own
+    /// native Space; the same button (or Esc) puts it back into the note.
+    private func toggleFullscreen() {
+        guard !leavingFullscreen else { return }
+        if isFullscreen {
+            leaveFullscreen()
+        } else {
+            enterFullscreen()
+        }
+    }
+
+    private func enterFullscreen() {
+        guard let window, let host = superview,
+              let index = host.subviews.firstIndex(of: self), screenWindow == nil else { return }
+        home = (host, index, frame)
+        // The screen window takes the picture's own place first, so the
+        // native full-screen flight starts from the picture, not from an
+        // edge (owner 2026-12-21: born where the video is; toggling before
+        // the window server has shown it grows from the screen's
+        // bottom-left). The picture's own rect, not the whole view: the
+        // video may letterbox inside the block (owner 2026-12-21).
+        let video = layer as? AVPlayerLayer
+        let shown = video?.videoRect ?? .zero
+        let picture = shown.width > 0 && shown.height > 0
+            ? NSRect(
+                x: bounds.midX - shown.width / 2, y: bounds.midY - shown.height / 2,
+                width: shown.width, height: shown.height
+            )
+            : bounds
+        let origin = window.convertToScreen(convert(picture, to: nil))
+        let win = FullscreenPlayerWindow(
+            contentRect: origin,
+            styleMask: [.titled, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        win.isReleasedWhenClosed = false
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = true
+        win.backgroundColor = .black
+        win.collectionBehavior.insert(.fullScreenPrimary)
+        win.delegate = self
+        let stage = NSView(frame: NSRect(origin: .zero, size: origin.size))
+        stage.wantsLayer = true
+        stage.layer?.backgroundColor = NSColor.black.cgColor
+        stage.autoresizingMask = [.width, .height]
+        win.contentView = stage
+        removeFromSuperview()
+        autoresizingMask = [.width, .height]
+        stage.addSubview(self)
+        frame = stage.bounds
+        screenWindow = win
+        leavingFullscreen = false
+        enteredNativeFullscreen = false
+        pendingExit = false
+        setFullscreenMode(true)
+        // Nothing but the picture flies: the controls ride in after the
+        // window has landed in its Space (owner 2026-12-21).
+        revealed = 0
+        revealTarget = 0
+        applyReveal()
+        win.makeKeyAndOrderFront(nil)
+        win.makeFirstResponder(self)
+        enterNativeFullscreen(win, since: Date())
+    }
+
+    private func enterNativeFullscreen(_ win: FullscreenPlayerWindow, since start: Date) {
+        guard win === screenWindow else { return }
+        if leavingFullscreen {
+            bringBackHome(closeWindow: true)
+            return
+        }
+        if win.occlusionState.contains(.visible) || Date().timeIntervalSince(start) > 0.5 {
+            win.toggleFullScreen(nil)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self, weak win] in
+            guard let self, let win else { return }
+            self.enterNativeFullscreen(win, since: start)
+        }
+    }
+
+    private func leaveFullscreen() {
+        guard let win = screenWindow, !leavingFullscreen else { return }
+        leavingFullscreen = true
+        if enteredNativeFullscreen {
+            win.toggleFullScreen(nil)
+        } else {
+            pendingExit = true
+        }
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === screenWindow else { return }
+        enteredNativeFullscreen = true
+        // Landed: the controls ride in if the pointer is over the picture.
+        let inside = bounds.contains(convert(win.mouseLocationOutsideOfEventStream, from: nil))
+        revealControls(inside)
+        win.makeFirstResponder(self)
+        if pendingExit {
+            pendingExit = false
+            win.toggleFullScreen(nil)
+        }
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === screenWindow else { return }
+        bringBackHome(closeWindow: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === screenWindow else { return }
+        bringBackHome(closeWindow: false)
+    }
+
+    private func bringBackHome(closeWindow: Bool) {
+        guard let win = screenWindow, let home else { return }
+        screenWindow = nil
+        self.home = nil
+        leavingFullscreen = false
+        enteredNativeFullscreen = false
+        pendingExit = false
+        removeFromSuperview()
+        autoresizingMask = []
+        if home.index < home.host.subviews.count {
+            home.host.addSubview(self, positioned: .below, relativeTo: home.host.subviews[home.index])
+        } else {
+            home.host.addSubview(self)
+        }
+        frame = home.frame
+        setFullscreenMode(false)
+        needsLayout = true
+        win.delegate = nil
+        if closeWindow { win.close() }
+        // The note may have moved or resized while the video was away.
+        onReturn?()
+    }
+
+    /// The note is going away (or the player is) while on screen: close the
+    /// screen window at once.
+    private func closeScreenWindow() {
+        guard let win = screenWindow else { return }
+        screenWindow = nil
+        home = nil
+        leavingFullscreen = false
+        enteredNativeFullscreen = false
+        pendingExit = false
+        win.delegate = nil
+        removeFromSuperview()
+        autoresizingMask = []
+        win.close()
+    }
+
+    @objc private func scrub() {
+        let value = slider.doubleValue
+        guard value.isFinite else { return }
+        player.seek(to: CMTime(seconds: value, preferredTimescale: 600))
+        stamp()
+    }
+
+    @objc private func ended() {
+        atEnd = true
+        swapPlayGlyph(to: SymbolName.playFill)
+        playButton.setAccessibilityLabel("Play")
+    }
+
+    /// Pulls the slider and the stamp along the playback.
+    private func tick() {
+        let current = player.currentTime().seconds
+        guard current.isFinite else { return }
+        slider.doubleValue = min(max(current, 0), slider.maxValue)
+        stamp()
+    }
+
+    private func stamp() {
+        elapsed.stringValue = clock(slider.doubleValue)
+        total.stringValue = clock(slider.maxValue)
+    }
+
+    private func clock(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0:00" }
+        return String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
+}
+
+/// A borderless window can take the keyboard, so Esc returns the video to
+/// the note.
+private final class FullscreenPlayerWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }
 
 /// Sizes the body text inside the pane's stack: width from the layout, height

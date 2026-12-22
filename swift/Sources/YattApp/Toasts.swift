@@ -246,7 +246,7 @@ final class ToastButton: NSView {
         click.isTransparent = true
         click.frame = bounds
         click.setAccessibilityLabel(title)
-        click.pressChanged = { [weak self] in self?.pressed = $0 }
+        click.onPressHoldChanged = { [weak self] in self?.pressed = $0 }
         addSubview(click)
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -281,13 +281,7 @@ final class ToastButton: NSView {
 }
 
 /// Прозрачная кнопка, которая сообщает о нажатии.
-private final class PressButton: NSButton {
-    var pressChanged: ((Bool) -> Void)?
-    override func highlight(_ flag: Bool) {
-        super.highlight(flag)
-        pressChanged?(flag)
-    }
-}
+private final class PressButton: PressHoldButton {}
 
 /// Универсальный тост-вью (Nuxt UI `Toast`): рендерит payload — пилюлю или
 /// карточку. Вся анимация — на нашем Glide: подъём из-за островка с фейдом,
@@ -814,13 +808,12 @@ private final class ToastLabel: NSTextField {
 
 /// Крестик, как точки вкладок (owner 2026-12-18): символ в image view,
 /// заливка ховера, краска secondary → primary.
-private final class Xmark: NSButton {
+private final class Xmark: HoverHoldButton {
     static let size: CGFloat = 22
 
     var dismiss: (() -> Void)?
     private let round = HoverFill(alpha: 0.06)
     private let symbol = NSImageView()
-    private var hovered = false { didSet { tint() } }
 
     init() {
         super.init(frame: .zero)
@@ -835,10 +828,6 @@ private final class Xmark: NSButton {
         setAccessibilityLabel(L10n.CrashToast.closeTip)
         addSubview(round, positioned: .below, relativeTo: nil)
         addSubview(symbol)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-            owner: self
-        ))
         target = self
         action = #selector(tapped)
     }
@@ -860,13 +849,9 @@ private final class Xmark: NSButton {
         symbol.frame = bounds
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        round.show(true)
-    }
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        round.show(false)
+    override func hoverChanged() {
+        tint()
+        round.show(hovered)
     }
 
     private func tint() {

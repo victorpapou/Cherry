@@ -40,11 +40,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updateDriver = UpdateDriver()
     private var updater: SPUUpdater?
 
+    /// The standard panel, in the icon chosen in the settings.
+    @objc private func showAbout() {
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationIcon: AppIcon.current.image])
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSCursor.guardPointer()
+        // Hover ink fades through Motion: transparency and hovers are always
+        // eased (owner 2026-12-13). HoverShade itself carries no numbers.
+        HoverShade.fade = { view, alpha in
+            Glide.alpha(view, to: alpha, law: Motion.faster.eased)
+        }
         // Light and dark themes follow the system (owner decision 2026-12-11,
         // part 3); every color is a semantic system color, no forced look.
         AppTheme.current.apply()
+        AppIcon.current.apply()
         // Start Sparkle before the menu exists, so the app menu can point its
         // "Проверить обновления…" item at the delegate. The updater speaks
         // through the app's own plate (UpdatePanel), not Sparkle's alert.
@@ -374,6 +385,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         notifications.onSkip = { [weak self] in self?.dispatchTimer(.timerSkip) }
         notifications.onOpenWindow = { [weak self] in self?.showMainWindow() }
+        notifications.onBlocked = { [weak scene] in
+            scene?.board.toasts.add(
+                Toast(
+                    id: "notifications-off",
+                    title: L10n.Notif.off,
+                    description: L10n.Notif.offHint,
+                    actions: [.init(label: L10n.Notif.turnOn) { _ in PomodoroNotifications.openSystemSettings() }],
+                    orientation: .vertical
+                ))
+        }
 
         // The header buttons (owner phase 4c): ▶ starts the stopwatch or
         // pauses/resumes; 🍅 starts or pauses the pomodoro; the chevron
@@ -720,9 +741,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(
             withTitle: L10n.Menu.about,
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            action: #selector(showAbout),
             keyEquivalent: ""
-        )
+        ).target = self
         // Sparkle's check, routed through the delegate: the app menu is built
         // in code and has no responder-chain route to the updater.
         let updatesItem = NSMenuItem(

@@ -87,23 +87,8 @@ Family: **SF Pro** (system font, `/Library/Fonts/SF-Pro.ttf`).
 
 Letter spacing: **0** (Sketch `kerning = null`).
 
-SF Symbol glyphs are part of the same system font. They are rendered as text at
-the exact sizes below, not as bundled SVG outlines (SF Symbols must not be
-redistributed). See `design/icons/README.md`.
-
-| Glyph | Code point | Size | Color / opacity | Used for |
-|---|---|---|---|---|
-| tray | `U+100223` | 15 | `text_secondary` | «Бэклог» |
-| hammer | `U+100644` | 15 | `text_secondary` | «В работе» |
-| eyes | `U+1009A7` | 15 | `text_secondary` | «На ревью» |
-| checkmark | `U+100185` | 15 | `text_secondary` | «Готово» (DESIGN-TODO: the fourth icon is not in the sketch) |
-| magnifyingglass | `U+1002AB` | 13 | `text_primary` @ 0.6 | search button |
-| play.fill | `U+100284` | 13 | `text_primary` @ 0.6 | play button |
-| chevron.down | `U+100188` | 8 | `text_primary` @ 0.3 | pomodoro menu |
-| checkmark (checkbox) | `U+100185` | 12 | `text_primary` | checked checkbox |
-| xmark | `U+100184` | 13 | `text_primary` @ 0.6 | close detail pane |
-| sidebar toggle | `U+102817` | 13 | `text_primary` @ 0.6 | collapse detail pane |
-| tomato | `🍅` (Apple Color Emoji) | 15 | — | pomodoro button |
+Icons are custom images, stored in the app bundle asset catalog; see
+`design/icons/README.md`.
 
 ---
 

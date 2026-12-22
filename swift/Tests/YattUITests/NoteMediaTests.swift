@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 import XCTest
 import YattFFIBindings
+import YattUI
 
 @testable import YattApp
 
@@ -135,18 +136,126 @@ final class NoteMediaTests: XCTestCase {
             let values = stride(from: axis, to: drift.count, by: 2).map { drift[$0] }
             XCTAssertLessThan(values.max()! - values.min()!, 0.4, "the play sign hops while the picture grows")
         }
-        func buttons(_ view: NSView) -> [NSButton] {
-            view.subviews.flatMap { [$0 as? NSButton].compactMap { $0 } + buttons($0) }
+        func buttons(_ view: NSView) -> [GlassButton] {
+            view.subviews.flatMap { [$0 as? GlassButton].compactMap { $0 } + buttons($0) }
+        }
+        func sliders(_ view: NSView) -> [NSSlider] {
+            view.subviews.flatMap { ($0 as? NSSlider).map { [$0] } ?? sliders($0) }
+        }
+        func innerButton(_ view: NSView) -> NSButton? {
+            (view as? NSButton) ?? view.subviews.lazy.compactMap { innerButton($0) }.first
+        }
+        // The click lands inside the glass: its own button fires the action.
+        func press(_ glass: GlassButton) throws {
+            let hit = note.hitTest(note.superview!.convert(middle, from: note))
+            XCTAssertTrue(hit.map { $0 === glass || $0.isDescendant(of: glass) } == true)
+            try XCTUnwrap(innerButton(glass)).performClick(nil)
         }
         let button = try XCTUnwrap(buttons(note).first)
-        XCTAssertEqual(button.frame.width, 20)
-        XCTAssertTrue(note.hitTest(note.superview!.convert(middle, from: note)) === button)
-        button.performClick(nil)
-        XCTAssertEqual(note.subviews.filter { $0 is AVPlayerView }.map(\.frame), [full])
+        XCTAssertEqual(button.frame.width, 36)
+        XCTAssertEqual(Layout.playButtonSide, 20)
+        XCTAssertEqual(TaskImages.playGlass().frame.width, 20)
+        try press(button)
+        XCTAssertEqual(note.subviews.compactMap { $0 as? NotePlayer }.map(\.frame), [full])
+        // The own player floats its controls over the video: play, mute,
+        // speed, full screen, and a white-tracked slider.
+        let player = try XCTUnwrap(note.subviews.compactMap { $0 as? NotePlayer }.first)
+        // The pressed glass stays as the centre control exactly as it was:
+        // the same 36 pt preview button, no shrink.
+        let center = button
+        XCTAssertTrue(center.superview === player)
+        XCTAssertEqual(center.frame.midX, player.bounds.midX)
+        XCTAssertEqual(center.frame.midY, player.bounds.midY)
+        XCTAssertEqual(center.frame.width, Layout.notePlayButtonSide)
+        // Still the preview's own button, but in the player no hover fill.
+        XCTAssertEqual(center.hoverInset, 4)
+        XCTAssertFalse(center.showsHoverShade)
+        // The sign sits in the middle of the glass.
+        let sign = try XCTUnwrap(center.glyphView())
+        XCTAssertEqual(sign.frame.midX, center.bounds.midX, accuracy: 0.5)
+        XCTAssertEqual(sign.frame.midY, center.bounds.midY, accuracy: 0.5)
+        let controls = buttons(player)
+        XCTAssertEqual(controls.count, 4)
+        let corners = controls.filter { $0 !== center }
+        XCTAssertEqual(corners.count, 3)
+        XCTAssertTrue(corners.allSatisfy { $0.frame.width == Layout.notePlayerButtonSide })
+        // No hover fill on any player button (owner 2026-12-21).
+        XCTAssertTrue(controls.allSatisfy { !$0.showsHoverShade })
+        let slider = try XCTUnwrap(sliders(player).first)
+        XCTAssertEqual(slider.trackFillColor, .white)
+        XCTAssertTrue(controls.allSatisfy { $0.superview === player })
+        // The full-screen Space keeps the mini player's 24 pt buttons over
+        // the scrub — sound, speed and full screen together in the middle —
+        // play centred on the video, and the centred time-and-track row
+        // below (owner 2026-12-21).
+        let fullscreen = try XCTUnwrap(controls.first { $0.accessibilityLabel() == "Full Screen" })
+        try XCTUnwrap(innerButton(fullscreen)).performClick(nil)
+        XCTAssertTrue(player.isFullscreen)
+        // Hover the player so the controls ride in from the bottom.
+        player.mouseEntered(with: NSEvent())
+        let scrubCenter = Layout.notePlayerBottomInset + Layout.notePlayerButtonSide / 2
+        let deadline = Date().addingTimeInterval(10)
+        while player.isFullscreen,
+              abs((sliders(player).first?.frame.midY ?? -40) - scrubCenter) > 0.5,
+              Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        player.layoutSubtreeIfNeeded()
+        let fullControls = buttons(player)
+        XCTAssertEqual(fullControls.count, 4)
+        // Play stays centred, the preview's own 36 pt.
+        XCTAssertTrue(fullControls.contains(center))
+        XCTAssertEqual(center.frame.midX, player.bounds.midX, accuracy: 0.5)
+        XCTAssertEqual(center.frame.midY, player.bounds.midY, accuracy: 0.5)
+        XCTAssertEqual(center.frame.width, Layout.notePlayButtonSide)
+        let fullSlider = slider
+        XCTAssertEqual(fullSlider.controlSize, .regular)
+        XCTAssertEqual(fullSlider.frame.midX, player.bounds.midX, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(fullSlider.frame.width, Layout.paneContentMaxWidth)
+        XCTAssertEqual(fullSlider.frame.width, Layout.paneContentMaxWidth, accuracy: 0.5)
+        XCTAssertEqual(
+            fullSlider.frame.midY, Layout.notePlayerBottomInset + Layout.notePlayerButtonSide / 2,
+            accuracy: 0.5
+        )
+        let stamps = player.subviews.compactMap { $0 as? NSTextField }.sorted { $0.frame.minX < $1.frame.minX }
+        XCTAssertEqual(stamps.count, 2)
+        // The stamps flank the scrub by their alignment rects: the label
+        // frames carry a two-point inset of their own.
+        let sliderRect = fullSlider.alignmentRect(forFrame: fullSlider.frame)
+        XCTAssertEqual(
+            stamps[0].alignmentRect(forFrame: stamps[0].frame).maxX,
+            sliderRect.minX - Layout.notePlayerTrackGap, accuracy: 0.5
+        )
+        XCTAssertEqual(
+            stamps[1].alignmentRect(forFrame: stamps[1].frame).minX,
+            sliderRect.maxX + Layout.notePlayerTrackGap, accuracy: 0.5
+        )
+        // The action buttons: mini player's size, together over the scrub.
+        let actions = try XCTUnwrap(fullControls.filter { $0 !== center })
+        let ordered = actions.sorted { $0.frame.minX < $1.frame.minX }
+        XCTAssertEqual(ordered.map { $0.accessibilityLabel() }, ["Mute", "Speed", "Full Screen"])
+        XCTAssertTrue(actions.allSatisfy { $0.frame.width == Layout.notePlayerButtonSide })
+        let speed = try XCTUnwrap(ordered.first { $0.accessibilityLabel() == "Speed" })
+        XCTAssertEqual(speed.frame.midX, player.bounds.midX, accuracy: 0.5)
+        for pair in zip(ordered, ordered.dropFirst()) {
+            XCTAssertEqual(pair.1.frame.minX - pair.0.frame.maxX, Layout.notePlayerBarGap, accuracy: 0.5)
+        }
+        for action in actions {
+            // Wholely above the scrub, the row's gap over its top edge.
+            XCTAssertEqual(action.frame.minY, fullSlider.frame.maxY + Layout.notePlayerBarGap, accuracy: 0.5)
+        }
+        try XCTUnwrap(innerButton(fullscreen)).performClick(nil)
+        XCTAssertFalse(player.isFullscreen)
+        // Closing the note closes the player and puts the still back.
+        note.closeVideos()
+        XCTAssertTrue(note.subviews.compactMap { $0 as? NotePlayer }.isEmpty)
+        let again = try XCTUnwrap(buttons(note).first)
+        try press(again)
+        XCTAssertEqual(note.subviews.compactMap { $0 as? NotePlayer }.map(\.frame), [full])
         // Deleting the block takes the player with it.
         note.setSelectedRange(NSRange(location: (note.string as NSString).length - 2, length: 1))
         note.deleteBackward(nil)
-        XCTAssertTrue(note.subviews.filter { $0 is AVPlayerView }.isEmpty)
+        XCTAssertTrue(note.subviews.compactMap { $0 as? NotePlayer }.isEmpty)
         note.flush()
         XCTAssertEqual(store.core.page(id: row.id).map(\.kind).filter { $0 == "video" }, [])
         try store.dispatch([.undo])
@@ -180,4 +289,85 @@ final class NoteMediaTests: XCTestCase {
             }
         }
     }
+
+    /// A video dragged from the Finder lands in the note at the pointer.
+    func test_droppedVideoLandsInTheNote() throws {
+        let store = SharedBoardFixture.store
+        SharedBoardFixture.clearBoard()
+        try store.dispatch([.create(column: .backlog, after: nil, parent: nil, title: "note")])
+        let row = store.snapshot(.backlog)[0]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 800),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let note = PageBodyTextView.make(store: store, taskId: row.taskId)
+        window.contentView!.addSubview(note)
+        note.frame = window.contentView!.bounds
+        note.reload()
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180,
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180,
+        ])
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, try XCTUnwrap(adaptor.pixelBufferPool), &buffer)
+        let frame = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(frame, [])
+        memset(CVPixelBufferGetBaseAddress(frame), 0x80, CVPixelBufferGetDataSize(frame))
+        CVPixelBufferUnlockBaseAddress(frame, [])
+        XCTAssertTrue(adaptor.append(frame, withPresentationTime: .zero))
+        input.markAsFinished()
+        let done = expectation(description: "written")
+        writer.finishWriting { done.fulfill() }
+        wait(for: [done], timeout: 10)
+
+        let pasteboard = NSPasteboard(name: .init("drop-\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.writeObjects([url as NSURL]))
+        let drag = FakeFileDrag(pasteboard: pasteboard, location: window.convertPoint(fromScreen: .zero))
+        XCTAssertEqual(note.draggingEntered(drag), .copy)
+        XCTAssertTrue(note.prepareForDragOperation(drag))
+        XCTAssertTrue(note.performDragOperation(drag))
+        XCTAssertEqual(store.core.page(id: row.id).map(\.kind), ["video"])
+        note.flush()
+    }
+}
+
+@MainActor
+private final class FakeFileDrag: NSObject, @preconcurrency NSDraggingInfo {
+    let draggingPasteboard: NSPasteboard
+    let draggingLocation: NSPoint
+
+    init(pasteboard: NSPasteboard, location: NSPoint) {
+        draggingPasteboard = pasteboard
+        draggingLocation = location
+    }
+
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggedImageLocation: NSPoint { .zero }
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 0 }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+    var draggingFormation: NSDraggingFormation { get { .default } set {} }
+    var animatesToDestination: Bool { get { false } set {} }
+    var numberOfValidItemsForDrop: Int { get { 0 } set {} }
+    func enumerateDraggingItems(
+        options enumOpts: NSDraggingItemEnumerationOptions,
+        for view: NSView?,
+        classes classArray: [AnyClass],
+        searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+        using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {}
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
 }

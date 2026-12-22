@@ -98,9 +98,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>CFBundleExecutable</key>
 	<string>${APP_NAME}</string>
 	<key>CFBundleIconFile</key>
-	<string>Yatt</string>
+	<string>Cherry</string>
 	<key>CFBundleIconName</key>
-	<string>Yatt</string>
+	<string>Cherry</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -128,7 +128,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-cp assets/Yatt.icns assets/Assets.car "$APP/Contents/Resources/"
+cp assets/Cherry.icns assets/Assets.car "$APP/Contents/Resources/"
 
 # Preserve the framework's symlinks: a followed symlink breaks its signature.
 ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"

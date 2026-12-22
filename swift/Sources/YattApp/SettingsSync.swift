@@ -16,6 +16,7 @@ struct SyncedSettings: Codable, Equatable {
     var spaceIcons: [String: String]? = nil
     var phaseSoundName: String? = nil
     var spaceAccentOn: Bool? = nil
+    var appIcon: String? = nil
 }
 
 /// Which way to carry a change: the file's, if it moved since the last look,
@@ -158,7 +159,8 @@ final class SettingsSync {
             autoStartBreaks: timer.autoStartBreaks, autoStartWork: timer.autoStartWork,
             spaceIcons: SpaceIcons.chosen.isEmpty ? nil : SpaceIcons.chosen,
             phaseSoundName: PomodoroNotifications.soundName,
-            spaceAccentOn: SpaceAccent.isOn
+            spaceAccentOn: SpaceAccent.isOn,
+            appIcon: AppIcon.current.rawValue
         )
     }
 
@@ -192,7 +194,9 @@ final class SettingsSync {
         SpaceAccent.apply(store.spaces, current: store.currentSpace)
         if let name = new.phaseSoundName { defaults.set(name, forKey: PomodoroNotifications.soundNameKey) }
         if let icons = new.spaceIcons { defaults.set(icons, forKey: SpaceIcons.key) }
+        if let icon = new.appIcon { defaults.set(icon, forKey: AppIcon.key) }
         AppTheme.current.apply()
+        AppIcon.current.apply()
         NotificationCenter.default.post(name: NSColor.systemColorsDidChangeNotification, object: nil)
         func redraw(_ view: NSView) {
             view.needsDisplay = true

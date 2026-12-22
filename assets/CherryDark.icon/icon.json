@@ -1,0 +1,137 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.16863,0.16863,0.18039,1.00000",
+      "srgb:0.05882,0.05882,0.06667,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "stem-joint.svg",
+          "name": "stem-joint"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "lighting": "individual",
+      "name": "joint",
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "hidden": false,
+          "image-name": "stem.svg",
+          "name": "stem"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "lighting": "individual",
+      "name": "stem"
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "hidden": false,
+          "image-name": "stem-base.svg",
+          "name": "stem-base"
+        },
+        {
+          "glass": true,
+          "hidden": false,
+          "image-name": "leaves.svg",
+          "name": "leaves"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "lighting": "combined",
+      "name": "leaves"
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "shade-stem.svg",
+          "name": "shade-stem"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "shade-leaves.svg",
+          "name": "shade-leaves"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "light-sharp.svg",
+          "name": "light-sharp",
+          "blend-mode": "screen"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "light-soft.svg",
+          "name": "light-soft",
+          "blend-mode": "screen"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "inner-glow.svg",
+          "name": "inner-glow",
+          "blend-mode": "screen"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "inner-rim.svg",
+          "name": "inner-rim",
+          "blend-mode": "plus-lighter"
+        },
+        {
+          "glass": true,
+          "image-name": "body.svg",
+          "name": "body"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

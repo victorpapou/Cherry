@@ -21,7 +21,7 @@ final class TimerBar: NSView, PointerZones {
     private let island = GlassIsland()
     /// The stopwatch apart from the pomodoro, at rest: an island of its own.
     private let side = GlassIsland()
-    private static let gap: CGFloat = 8
+    private static let gap = Layout.buttonGap
     /// A change of mode under way (owner 2026-12-20): the island that stays
     /// grows out of the button clicked, the other one only fades.
     private var morph: (grower: GlassIsland, from: NSRect)?
@@ -241,13 +241,16 @@ final class CapsuleButton: HoverView {
     /// Where the pointer is now: a button that moved, left or came back gets
     /// no exit event of its own.
     func refreshHover() {
+        // During a press the pointer may deliberately leave the tile while
+        // the glass is pulled sideways; the hold itself decides when the
+        // hover ends, not the button's changing geometry.
+        guard !pressed else { return }
         var over = false
         if !leaving, NSApp.isActive, let window, superview != nil {
             let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
             over = window.isVisible && bounds.contains(point)
         }
         if over != hovered { hovered = over }
-        if !over { pressed = false }
     }
 
     override init(frame: NSRect) {
@@ -326,10 +329,6 @@ final class CapsuleButton: HoverView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         refreshHover()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        pressed = bounds.contains(convert(event.locationInWindow, from: nil))
     }
 
     override func accessibilityPerformPress() -> Bool {

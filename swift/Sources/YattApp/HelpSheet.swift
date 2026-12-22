@@ -30,12 +30,8 @@ private final class PanelWindow: NSWindow {
 }
 
 /// Metrics's «Done»: a light solid capsule with a hairline, not glass.
-final class SheetButton: NSButton {
+final class SheetButton: HoverHoldButton {
     override var isHighlighted: Bool {
-        didSet { needsDisplay = true }
-    }
-
-    private var hovered = false {
         didSet { needsDisplay = true }
     }
 
@@ -45,16 +41,7 @@ final class SheetButton: NSButton {
         return pressed ? 0.45 : hovered ? 0.65 : 0.85
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
-        ))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func hoverChanged() { needsDisplay = true }
 
     override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

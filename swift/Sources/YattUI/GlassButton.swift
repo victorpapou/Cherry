@@ -1,5 +1,48 @@
 import AppKit
 
+/// A button whose press is streamed as ordinary mouse events instead of
+/// NSButton's nested tracking loop. Interactive glass needs the sideways
+/// drags in the normal event stream: inside the loop the capsule swells on
+/// the down, but never flexes (owner 2026-12-21). The press stays held when
+/// carried outside, so the button's hover ink behaves like the glass's own.
+open class PressHoldButton: NSButton {
+    /// The release, inside or out, after the click action had its chance.
+    public var onEndPress: ((NSEvent) -> Void)?
+    /// The hold itself, for transparent covers whose owner draws the press.
+    public var onPressHoldChanged: ((Bool) -> Void)?
+    private var held = false
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+    }
+
+    override public func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        held = true
+        isHighlighted = true
+        onPressHoldChanged?(true)
+    }
+
+    override public func mouseDragged(with event: NSEvent) {
+        // Highlight is the press hold, not the hover under the pointer:
+        // carried past the edge it still holds the ink until the release.
+    }
+
+    override public func mouseUp(with event: NSEvent) {
+        guard held else { return }
+        held = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isHighlighted = false
+        onPressHoldChanged?(false)
+        if isEnabled, inside { sendAction(action, to: target) }
+        onEndPress?(event)
+    }
+}
+
 /// AppKit-native Liquid Glass capsule with drawn glyphs.
 ///
 /// Phase-1 counterpart of the SwiftUI `GlassCapsule`: same material rules —
@@ -59,21 +102,44 @@ public final class GlassButton: NSView {
     private var glyphs: [Glyph] = []
     /// Under the pointer: a fill that stands 4 pt inside the glass, as in the
     /// timer (owner 2026-12-20: the same on every round button).
-    private let shade = HoverShade()
-    private let cover = NSButton(title: "", target: nil, action: nil)
+    private let shade: HoverShade
+    /// A real button inside the glass, over the glyphs: the glass presses
+    /// under it and it fires on release, so the press is seen before
+    /// anything opens. The release — inside or out — ends the ink's press
+    /// hold.
+    private final class PressCover: PressHoldButton {}
+    private let cover = PressCover(title: "", target: nil, action: nil)
     private var action: (() -> Void)?
     private var style: Style = .glass
     private var surface: NSView?
     private var content: NSView?
     private var rendered: [(glyph: Glyph, view: NSView)] = []
+    /// How far the hover fill stands inside the glass; 0 fills the button.
+    public var hoverInset: CGFloat {
+        didSet {
+            shade.hoverPadding = hoverInset
+            shade.needsDisplay = true
+        }
+    }
 
-    public init(frame: CGRect, glyphs: [Glyph], style: Style = .glass, action: (() -> Void)? = nil) {
+    public init(
+        frame: CGRect, glyphs: [Glyph], style: Style = .glass,
+        hoverInset: CGFloat = 4, action: (() -> Void)? = nil
+    ) {
         self.glyphs = glyphs
         self.style = style
         self.action = action
+        self.hoverInset = hoverInset
+        self.shade = HoverShade(hoverPadding: hoverInset)
         super.init(frame: frame)
         wantsLayer = true
         buildSurface()
+    }
+
+    /// Whether the glass shows its fill under the pointer; the note player
+    /// buttons have none (owner 2026-12-21).
+    public var showsHoverShade = true {
+        didSet { shade.paint() }
     }
 
     @available(*, unavailable)
@@ -102,6 +168,7 @@ public final class GlassButton: NSView {
     public func relayoutGlyphs() {
         positionGlyphs()
     }
+
 
     public func setAction(_ action: (() -> Void)?) {
         self.action = action
@@ -161,6 +228,8 @@ public final class GlassButton: NSView {
         shade.frame = content.bounds
         shade.autoresizingMask = [.width, .height]
         content.addSubview(shade, positioned: .below, relativeTo: nil)
+        // The hover ink is drawn on the glass plane.
+        shade.hoverPlane = self.surface
         rendered = glyphs.map { glyph in
             let view = makeView(for: glyph)
             content.addSubview(view)
@@ -171,10 +240,17 @@ public final class GlassButton: NSView {
         // under it and it fires on release, so the press is seen before
         // anything opens.
         shade.pressing = { [weak self] in self?.cover.isHighlighted == true }
+        shade.shows = { [weak self] in self?.showsHoverShade ?? true }
         cover.target = self
         cover.action = #selector(clicked)
+        cover.onEndPress = { [weak self] _ in self?.shade.paint() }
         cover.isBordered = false
-        cover.isTransparent = true
+        // The search glass's own button — the one that stretches — is a
+        // bordered-less button that is *not* transparent; a transparent one
+        // keeps the press from the glass's interactive effect (owner
+        // 2026-12-21: «?» stopped stretching). With no border, no title and
+        // no image it still draws nothing.
+        cover.isTransparent = false
         cover.frame = content.bounds
         cover.autoresizingMask = [.width, .height]
         cover.setAccessibilityElement(false)
@@ -315,33 +391,72 @@ public final class GlassButton: NSView {
     }
 }
 
-/// The inset hover fill of a round glass button. Takes no clicks.
+/// The hover ink of a round glass button, one-to-one with Radian:
+/// `hoverCapsule` (the rounded rect the ink fills), `hoverPadding`
+/// (the inset), `hoverRadius`, `hoverPoint`, `hoverPlane`, the opacity
+/// parameters (`unpressedOpacity`, `hoverOpacity`, `hoverFillOpacity`,
+/// `hoverAlpha`) and `hoverFadeOut` (0 = instant).
 // CUSTOM-VIEW: no system button style draws an inset hover on glass.
-/// The grey under the pointer is burnt into the glass, not laid over it
-/// (owner 2026-12-20; Radian uses linear burn, and its recording takes the
-/// same 21 levels off every channel). Dark lays thin white over: an adding
-/// filter is not applied over glass and painted the button near black.
 @MainActor
 public enum HoverBurn {
+    /// The unpressed hover fill opacity (Radian: `CGColorCreateGenericGray`
+    /// with alpha 0.07 for the toolbar ink).
+    public static let unpressedOpacity: CGFloat = 0.07
+    /// The pressed hover fill opacity. Radian raises the pressed intensity
+    /// through the layer's animated opacity; we raise the fill alpha (the
+    /// press value agreed earlier).
+    public static let hoverOpacity: CGFloat = 0.11
+    /// The hovered fill opacity (alias of `hoverOpacity`).
+    public static var hoverFillOpacity: CGFloat { hoverOpacity }
+    /// The unpressed fill opacity (alias of `unpressedOpacity`).
+    public static var hoverAlpha: CGFloat { unpressedOpacity }
+
+    /// Whether the hover ink softens the glass: no — the ink is a plain
+    /// plus-blend (`plusL`/`plusD`); the name stays for parity with Radian.
+    public static func softensHover(for view: NSView) -> Bool {
+        false
+    }
+
+    /// How the ink blends with the glass, one-to-one with Radian's toolbar
+    /// ink (disassembly of `ShellToolbarButton`, 0x1006569d0): the layer's
+    /// `compositingFilter` is the CA filter *name* — dark: `"plusL"`
+    /// (plus lighter, the ink adds light), light: `"plusD"`; the fill is
+    /// `CGColorCreateGenericGray(dark ? 1.0 : 0.0, 0.07)` — white ink in the
+    /// dark theme, black in the light one.
     public static func blend(_ view: NSView) {
         view.wantsLayer = true
         view.layerUsesCoreImageFilters = true
         let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        view.layer?.compositingFilter = dark ? nil : CIFilter(name: "CILinearBurnBlendMode")
+        view.layer?.compositingFilter = dark ? "plusL" : "plusD"
     }
 
     public static func color(for view: NSView, pressed: Bool) -> NSColor {
         let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let step: CGFloat = pressed ? 0.11 : 0.082
-        return dark ? NSColor(white: 1, alpha: step) : NSColor(white: 1 - step, alpha: 1)
+        let alpha: CGFloat = pressed ? hoverOpacity : unpressedOpacity
+        return NSColor(white: dark ? 1 : 0, alpha: alpha)
     }
 }
 
 public final class HoverShade: NSView {
-    var pressing: () -> Bool = { false }
-    private let shows: () -> Bool
+    public var pressing: () -> Bool = { false }
+    public var shows: () -> Bool = { true }
 
-    public init(shows: @escaping () -> Bool = { true }) {
+    /// The view the hover ink burns into (Radian `hoverPlane`).
+    public var hoverPlane: NSView?
+    var hoverPadding: CGFloat = 4 {
+        didSet { needsDisplay = true }
+    }
+    var unpressedOpacity: CGFloat = HoverBurn.unpressedOpacity
+    var hoverOpacity: CGFloat = HoverBurn.hoverOpacity
+    var hoverFillOpacity: CGFloat { hoverOpacity }
+    var hoverAlpha: CGFloat { unpressedOpacity }
+    var softensHover: Bool { HoverBurn.softensHover(for: self) }
+    var hoverFadeOut: TimeInterval = 0
+    var isPressed: Bool { pressing() }
+    var pressed: Bool { pressing() }
+
+    public init(hoverPadding: CGFloat = 4, shows: @escaping () -> Bool = { true }) {
+        self.hoverPadding = hoverPadding
         self.shows = shows
         super.init(frame: .zero)
         alphaValue = 0
@@ -353,22 +468,146 @@ public final class HoverShade: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The capsule: the rounded rect the hover ink fills, inset by hoverPadding.
+    var hoverCapsule: NSBezierPath {
+        let inner = bounds.insetBy(dx: hoverPadding, dy: hoverPadding)
+        return NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2)
+    }
+
+    /// The corner radius of the hover capsule.
+    var hoverRadius: CGFloat {
+        (bounds.insetBy(dx: hoverPadding, dy: hoverPadding).height) / 2
+    }
+
+    /// The center of the hover capsule.
+    var hoverPoint: CGPoint {
+        let inner = bounds.insetBy(dx: hoverPadding, dy: hoverPadding)
+        return CGPoint(x: inner.midX, y: inner.midY)
+    }
+
+    /// The tracking area that watches the pointer.
+    var hoverArea: NSTrackingArea? { trackingAreas.first }
+
     override public func draw(_ dirtyRect: NSRect) {
-        let inner = bounds.insetBy(dx: 4, dy: 4)
         HoverBurn.color(for: self, pressed: pressing()).setFill()
-        NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).fill()
+        hoverCapsule.fill()
     }
 
     override public func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    /// How the ink fades in and out. Set once by the app (YattApp) to its
+    /// Motion fade — hovers are always eased (owner 2026-12-13); the default
+    /// lands instantly, for tests and bare targets.
+    public static var fade: (NSView, CGFloat) -> Void = { view, alpha in
+        view.alphaValue = alpha
+    }
+
     private var hovered = false
-    func paint() {
-        alphaValue = hovered && shows() ? 1 : 0
+    public func paint() {
+        // The ink shows only when the pointer is really on the button:
+        // hidden ancestors, overlays and closed sidebars never glow. But a
+        // press in progress holds the ink even past the button's edge and
+        // past the window's — the glass keeps its stretch (owner 2026-12-21).
+        let target: CGFloat = hovered && (pressing() || isReallyUnderPointer()) ? 1 : 0
+        Self.fade(self, target)
         needsDisplay = true
     }
 
-    override public func viewDidMoveToWindow() { HoverBurn.blend(self) }
-    override public func viewDidChangeEffectiveAppearance() { HoverBurn.blend(self) }
+    // Window events: the hover answers the window, not only the pointer —
+    // an inactive window never shows ink, a key window re-checks the
+    // pointer when it comes back (owner 2026-12-21).
+    private var windowObservers: [NSObjectProtocol] = []
+
+    private func observeWindow() {
+        for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
+        windowObservers = []
+        guard let window else { return }
+        let center = NotificationCenter.default
+        let events: [(Notification.Name, Selector)] = [
+            (NSWindow.didBecomeKeyNotification, #selector(windowBecameKey)),
+            (NSWindow.didResignKeyNotification, #selector(windowResignedKey)),
+            (NSWindow.didChangeBackingPropertiesNotification, #selector(windowAppearanceChanged)),
+            (NSWindow.didMoveNotification, #selector(windowLayoutChanged)),
+            (NSWindow.didResizeNotification, #selector(windowLayoutChanged)),
+            (NSWindow.didEndLiveResizeNotification, #selector(windowLayoutChanged)),
+            (NSWindow.didDeminiaturizeNotification, #selector(windowLayoutChanged)),
+            (NSWindow.willEnterFullScreenNotification, #selector(windowLayoutChanged)),
+            (NSWindow.didExitFullScreenNotification, #selector(windowLayoutChanged)),
+        ]
+        for (name, action) in events {
+            windowObservers.append(center.addObserver(
+                forName: name, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.performSelectorIfPossible(action) }
+            })
+        }
+    }
+
+    @objc private func windowBecameKey() { syncHover() }
+    @objc private func windowResignedKey() { rest() }
+    @objc private func windowAppearanceChanged() {
+        HoverBurn.blend(self)
+        needsDisplay = true
+    }
+    @objc private func windowLayoutChanged() { syncHover() }
+
+    private func performSelectorIfPossible(_ action: Selector) {
+        if responds(to: action) { perform(action) }
+    }
+
+    /// Whether the pointer is *really* on this button: the window is key
+    /// and visible, no ancestor is hidden, the point lands in the visible
+    /// rect, and the hierarchy under the pointer actually reaches this
+    /// button — a button behind a closed sidebar, under an overlay or
+    /// simply covered by other content never shows ink (Radian's
+    /// `allowsHover`/`hoverTracking` state; owner 2026-12-21).
+    func isReallyUnderPointer() -> Bool {
+        guard let window, window.isKeyWindow, window.isVisible, shows() else { return false }
+        var ancestor: NSView? = self
+        while let view = ancestor {
+            if view.isHidden { return false }
+            ancestor = view.superview
+        }
+        let point = window.convertFromScreen(
+            NSRect(origin: NSEvent.mouseLocation, size: .zero)
+        ).origin
+        let local = convert(point, from: nil)
+        guard visibleRect.contains(local) else { return false }
+        // The ink is hit-test transparent, so the view under the pointer is
+        // one of the button's own views (the press cover on top, a glyph)
+        // or the glass plane: the hover shows only when that view belongs
+        // to the ink's own container — a button behind a closed sidebar,
+        // under an overlay or just covered by other content never glows.
+        // hitTest takes the point in window coordinates, from the window's
+        // own root: the toolbar's buttons live in the titlebar, outside
+        // `contentView`.
+        guard let host = superview,
+              let root = window.contentView?.superview ?? window.contentView,
+              let under = root.hitTest(point)
+        else { return false }
+        return under === host || under === hoverPlane || under.isDescendant(of: host)
+    }
+
+    /// Checks where the pointer really is: after key, miniaturize, move or
+    /// resize the tracking areas may have missed the transition. A press in
+    /// progress is left alone — its ink goes when the press ends.
+    private func syncHover() {
+        guard !pressing() else { return }
+        let inside = isReallyUnderPointer()
+        if inside != hovered {
+            hovered = inside
+            paint()
+        }
+    }
+
+    override public func viewDidMoveToWindow() {
+        HoverBurn.blend(self)
+        observeWindow()
+    }
+    override public func viewDidChangeEffectiveAppearance() {
+        HoverBurn.blend(self)
+        needsDisplay = true
+    }
 
     /// Back to rest, for a button that turns into something else.
     public func rest() {
@@ -377,9 +616,15 @@ public final class HoverShade: NSView {
     }
 
     override public func mouseEntered(with event: NSEvent) {
-        hovered = true
+        hovered = isReallyUnderPointer()
         paint()
     }
 
-    override public func mouseExited(with event: NSEvent) { rest() }
+    override public func mouseExited(with event: NSEvent) {
+        // Pressed and carried out of the button or past the window's edge:
+        // the ink stays while the press holds; when the press ends, the
+        // release paints the fade (owner 2026-12-21).
+        if pressing() { return }
+        rest()
+    }
 }

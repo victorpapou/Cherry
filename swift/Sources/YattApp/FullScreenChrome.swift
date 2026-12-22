@@ -92,12 +92,16 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
                 placed.append(control.view.centerYAnchor.constraint(
                     equalTo: head.topAnchor, constant: Layout.titlebarHeight / 2))
             }
-            for control in [help, toggle, close, check] {
+            for control in [help, toggle, close] {
                 placed += [
                     control.view.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
                     control.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
                 ]
             }
+            placed += [
+                check.view.widthAnchor.constraint(equalToConstant: FoldedTaskHeader.width),
+                check.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+            ]
             let gap = Layout.toolbarSpacing
             let right = help.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap)
             trailing = (right, head)
@@ -106,21 +110,30 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
             placed.append(lead)
             placed += [
                 close.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap),
-                toggle.view.trailingAnchor.constraint(equalTo: close.view.leadingAnchor, constant: -gap),
+                toggle.view.trailingAnchor.constraint(
+                    equalTo: close.view.leadingAnchor,
+                    constant: -Layout.buttonGap
+                ),
                 right,
             ]
             keepHead()
         } else {
                 split.view.additionalSafeAreaInsets.top = 0
             let pad = Layout.toolbarSpacing / 2
+            let panePad = Layout.buttonGap / 2
             for control in [help, toggle, close, check] {
                 control.view.removeFromSuperview()
                 control.holder.addSubview(control.view)
+                // The toolbar hosts narrow only the pads that face inside
+                // the pane's toggle/close pair; returning from full screen
+                // must put exactly those pads back.
+                let leading = control.view === close.view ? panePad : pad
+                let trailing = control.view === toggle.view ? panePad : pad
                 placed += [
                     control.view.topAnchor.constraint(equalTo: control.holder.topAnchor),
                     control.view.bottomAnchor.constraint(equalTo: control.holder.bottomAnchor),
-                    control.view.leadingAnchor.constraint(equalTo: control.holder.leadingAnchor, constant: pad),
-                    control.holder.trailingAnchor.constraint(equalTo: control.view.trailingAnchor, constant: pad),
+                    control.view.leadingAnchor.constraint(equalTo: control.holder.leadingAnchor, constant: leading),
+                    control.holder.trailingAnchor.constraint(equalTo: control.view.trailingAnchor, constant: trailing),
                 ]
             }
         }

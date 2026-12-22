@@ -51,11 +51,10 @@ enum AppTheme: String, CaseIterable {
     }
 }
 
-/// One choice: the list as it really looks, at half size — the board's own
-/// metrics, colours and line shapes — with the name under it and the accent
-/// ring around the one in use.
-final class TreeTile: NSButton {
-    let style: TreeStyle
+/// One choice in a row of pictures: a plate, the name under it and the
+/// accent ring around the one in use. What is on the plate, and what the
+/// pick changes, is the subclass's.
+class ChoiceTile: NSButton {
     /// The pick's whole motion, as the board's checkbox's (owner 2026-12-18):
     /// the ring grows, the subtasks' boxes take the fill, the tick is
     /// written.
@@ -116,22 +115,28 @@ final class TreeTile: NSButton {
     }
 
     static let size = NSSize(width: 90, height: 82)
-    /// How much the board's own sizes, taken 12 pt to the box, shrink here.
-    /// The lines are 1.5 pt whatever this is (owner 2026-12-13).
-    private static let shrink: CGFloat = 0.8
     /// The plate's corner (owner 2026-12-13).
     static let radius: CGFloat = 10
 
-    init(_ style: TreeStyle) {
-        self.style = style
+    private let name: String
+
+    init(name: String) {
+        self.name = name
         super.init(frame: NSRect(origin: .zero, size: Self.size))
         title = ""
         isBordered = false
         setAccessibilityRole(.radioButton)
-        setAccessibilityLabel(style.title)
+        setAccessibilityLabel(name)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Whether the settings hold this one now.
+    var isCurrent: Bool { false }
+    /// Puts this one into the settings.
+    func pick() {}
+    /// Paints the plate, already clipped to it.
+    func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {}
 
     override var isFlipped: Bool { true }
 
@@ -160,15 +165,34 @@ final class TreeTile: NSButton {
         }
         NSGraphicsContext.saveGraphicsState()
         TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), Self.radius - 1).addClip()
-        drawList(fill: pick.fill, tick: pick.tick)
+        drawPicture(in: picture, fill: pick.fill, tick: pick.tick)
         NSGraphicsContext.restoreGraphicsState()
 
-        let name = NSAttributedString(string: style.title, attributes: [
+        let name = NSAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
             .foregroundColor: chosen ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
         name.draw(at: NSPoint(x: bounds.midX - name.size().width / 2, y: picture.maxY + 7))
     }
+}
+
+/// The list as it really looks, at half size: the board's own metrics,
+/// colours and line shapes.
+final class TreeTile: ChoiceTile {
+    let style: TreeStyle
+    /// How much the board's own sizes, taken 12 pt to the box, shrink here.
+    /// The lines are 1.5 pt whatever this is (owner 2026-12-13).
+    private static let shrink: CGFloat = 0.8
+
+    init(_ style: TreeStyle) {
+        self.style = style
+        super.init(name: style.title)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isCurrent: Bool { style == .current }
+    override func pick() { UserDefaults.standard.set(style.rawValue, forKey: TreeStyle.key) }
 
     /// Opaque: the pieces of a line overlap.
     private static let lineInk = NSColor(name: nil) {
@@ -177,7 +201,7 @@ final class TreeTile: NSButton {
 
     /// A task with two under it and one more under the first, without words:
     /// the board's own box, step and line shapes, shrunk together.
-    private func drawList(fill: CGFloat, tick: CGFloat) {
+    override func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let depths = [0, 1, 1]
         let side: CGFloat = 12
@@ -265,19 +289,74 @@ final class TreeTile: NSButton {
     }
 }
 
+/// The app's icon as it stands on a desktop, after Rex's (owner
+/// 2026-12-22).
+final class IconTile: ChoiceTile {
+    let icon: AppIcon
+
+    init(_ icon: AppIcon) {
+        self.icon = icon
+        super.init(name: icon.title)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isCurrent: Bool { icon == .current }
+    override func pick() {
+        UserDefaults.standard.set(icon.rawValue, forKey: AppIcon.key)
+        icon.apply()
+    }
+
+    override func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {
+        // DESIGN-TODO: the wallpaper is drawn after the owner's picture of
+        // Rex; there is no Sketch frame for it.
+        NSGradient(
+            starting: NSColor(srgbRed: 0.06, green: 0.36, blue: 0.66, alpha: 1),
+            ending: NSColor(srgbRed: 0.02, green: 0.17, blue: 0.42, alpha: 1)
+        )?.draw(in: picture, angle: 60)
+        // Broad facets of light, as folded paper; in shares of the plate.
+        let facets: [(alpha: CGFloat, points: [(CGFloat, CGFloat)])] = [
+            (0.10, [(0, 0), (0.34, 0), (0.12, 1), (0, 1)]),
+            (0.07, [(0.34, 0), (0.62, 0), (1, 0.7), (1, 1), (0.8, 1)]),
+            (0.09, [(0.86, 0), (1, 0), (1, 0.45)]),
+            (0.06, [(0.12, 1), (0.5, 0.35), (0.62, 1)]),
+        ]
+        for facet in facets {
+            let path = NSBezierPath()
+            for (index, point) in facet.points.enumerated() {
+                let at = NSPoint(
+                    x: picture.minX + point.0 * picture.width, y: picture.minY + point.1 * picture.height
+                )
+                if index == 0 { path.move(to: at) } else { path.line(to: at) }
+            }
+            path.close()
+            NSColor.white.withAlphaComponent(facet.alpha).setFill()
+            path.fill()
+        }
+        // The icon's own plate is 40 pt: the image has its shadow's air round
+        // it. It swells once on the way to being picked, and rests the same.
+        let side: CGFloat = 50 * (chosen ? 1 + 0.24 * fill * (1 - fill) : 1)
+        icon.image.draw(
+            in: NSRect(x: picture.midX - side / 2, y: picture.midY - side / 2, width: side, height: side),
+            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+            hints: [.interpolation: NSImageInterpolation.high.rawValue]
+        )
+    }
+}
+
 /// The row of choices: it scrolls sideways in its card, as Rex's app icons
 /// do, fading where there is more.
 final class TileStrip: NSScrollView {
     private let fade = CAGradientLayer()
 
-    init(tiles: [TreeTile]) {
+    init(tiles: [ChoiceTile]) {
         super.init(frame: .zero)
         let row = NSView(frame: NSRect(
             x: 0, y: 0,
-            width: CGFloat(tiles.count) * TreeTile.size.width + 16, height: TreeTile.size.height
+            width: CGFloat(tiles.count) * ChoiceTile.size.width + 16, height: ChoiceTile.size.height
         ))
         for (index, tile) in tiles.enumerated() {
-            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * TreeTile.size.width, y: 0)
+            tile.frame.origin = NSPoint(x: 8 + CGFloat(index) * ChoiceTile.size.width, y: 0)
             row.addSubview(tile)
         }
         documentView = row
@@ -317,24 +396,26 @@ final class TileStrip: NSScrollView {
     }
 }
 
-private struct TreePictures: NSViewRepresentable {
+/// A strip of choices, one picked at a time.
+private struct TilePictures: NSViewRepresentable {
     /// Only here so the tiles repaint when it changes.
     let accent: AccentChoice
-    let choose: () -> Void
+    let tiles: () -> [ChoiceTile]
+    var choose: () -> Void = {}
 
     @MainActor
     final class Coordinator: NSObject {
-        var tiles: [TreeTile] = []
+        var tiles: [ChoiceTile] = []
         var choose: () -> Void = {}
 
-        @objc func pick(_ sender: TreeTile) {
-            UserDefaults.standard.set(sender.style.rawValue, forKey: TreeStyle.key)
+        @objc func pick(_ sender: ChoiceTile) {
+            sender.pick()
             mark()
             choose()
         }
 
         func mark() {
-            for tile in tiles { tile.chosen = tile.style == .current }
+            for tile in tiles { tile.chosen = tile.isCurrent }
         }
     }
 
@@ -343,7 +424,7 @@ private struct TreePictures: NSViewRepresentable {
     func makeNSView(context: Context) -> TileStrip {
         let coordinator = context.coordinator
         coordinator.choose = choose
-        coordinator.tiles = TreeStyle.allCases.map { TreeTile($0) }
+        coordinator.tiles = tiles()
         for tile in coordinator.tiles {
             tile.target = coordinator
             tile.action = #selector(Coordinator.pick(_:))
@@ -1013,6 +1094,14 @@ private struct SettingsView: View {
                 }
             }
         }
+        Titled(L10n.Settings.icon) {
+            Card {
+                TilePictures(accent: model.accent, tiles: { AppIcon.allCases.map(IconTile.init) })
+                    .frame(height: ChoiceTile.size.height)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
+            }
+        }
         Titled(L10n.Settings.sectionStyling) {
             Card {
                 toggle(L10n.Settings.spaceAccent, Binding(get: { model.spaceAccent }, set: {
@@ -1027,7 +1116,7 @@ private struct SettingsView: View {
         }
         Titled(L10n.Settings.sectionNested) {
             Card {
-                TreePictures(accent: model.accent) {
+                TilePictures(accent: model.accent, tiles: { TreeStyle.allCases.map(TreeTile.init) }) {
                     // The boards on screen take it at once.
                     func redraw(_ view: NSView) {
                         view.needsDisplay = true
@@ -1035,7 +1124,7 @@ private struct SettingsView: View {
                     }
                     NSApp.windows.compactMap(\.contentView).forEach(redraw)
                 }
-                .frame(height: TreeTile.size.height)
+                .frame(height: ChoiceTile.size.height)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
             }

@@ -25,17 +25,57 @@ final class PomodoroNotifications: NSObject, UNUserNotificationCenterDelegate, @
     /// `next` of the finished one).
     private var pendingStartPhase: Phase?
 
-    private(set) var authorizationRequested = false
+    /// macOS shows nothing from Cherry: refused, or the alert style is
+    /// «None». Told once per launch, at a timer start.
+    var onBlocked: (@MainActor () -> Void)?
 
-    /// Called when the first timer run starts (owner phase 4c).
+    private var authorizationRequested = false
+    private var warned = false
+
+    /// Called while a timer runs. The first run asks for the permission; a
+    /// missed or refused prompt used to leave the app silent for good.
     @MainActor
     func requestAuthorizationIfNeeded() {
+        guard !warned else { return }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status = settings.authorizationStatus
+            let alerts = settings.alertSetting
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if status == .notDetermined {
+                    self.request()
+                } else if Self.blocked(status, alerts: alerts) {
+                    self.warn()
+                }
+            }
+        }
+    }
+
+    nonisolated static func blocked(_ status: UNAuthorizationStatus, alerts: UNNotificationSetting) -> Bool {
+        status == .denied || (status == .authorized && alerts == .disabled)
+    }
+
+    private func request() {
         guard !authorizationRequested else { return }
         authorizationRequested = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
             granted, error in
-            if !granted { NSLog("Cherry notifications refused: %@", String(describing: error)) }
+            guard !granted else { return }
+            NSLog("Cherry notifications refused: %@", String(describing: error))
+            Task { @MainActor [weak self] in self?.warn() }
         }
+    }
+
+    private func warn() {
+        guard !warned else { return }
+        warned = true
+        onBlocked?()
+    }
+
+    /// Cherry's page in the system's notification settings.
+    static func openSystemSettings() {
+        let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.viktor.cherry"
+        if let url = URL(string: page) { NSWorkspace.shared.open(url) }
     }
 
     /// Registers the two action sets: after work — «Начать перерыв» and

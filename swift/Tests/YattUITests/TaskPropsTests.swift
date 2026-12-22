@@ -4,6 +4,11 @@ import YattUI
 @testable import YattApp
 
 final class TaskPropsTests: XCTestCase {
+    /// Owner 2026-12-21: a little more air between the title and the first property.
+    func test_the_title_props_gap() {
+        XCTAssertEqual(TaskProps.lead, 22)
+    }
+
     /// «Создана» is read out of the ULID; time under a minute is not «0».
     @MainActor
     func test_created_and_short_time() {

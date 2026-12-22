@@ -28,10 +28,13 @@ final class BoardView: NSView {
     /// Another space is open; the host closes what belonged to the last one.
     var onSpaceSwitch: (() -> Void)?
 
+    /// The window-wide footer: the v1 search glass and the timer island.
+    /// It is hosted above the whole window by `MainWindowFactory`, so the
+    /// inspector never moves it (owner 2026-12-21).
+    let footer = WindowFooter()
     /// The v1 search glass: the folded button that stretches into the field
     /// (its `onText` narrows the board — the search is the filter, as in v1).
-    /// Hosted by the window's native toolbar (`yatt.search` item).
-    let searchGlass = SearchGlass()
+    var searchGlass: SearchGlass { footer.searchGlass }
 
     /// Tap on any task row — the host opens the inspector (phase-1 fixture).
     /// The pane's task goes into a window of its own.
@@ -40,7 +43,7 @@ final class BoardView: NSView {
         didSet { columnsContainer.onTaskTap = onTaskTap }
     }
     var onSearchText: ((String) -> Void)?
-    /// «?», in the toolbar beside the search: the host opens the help sheet.
+    /// «?» in the toolbar: the host opens the help sheet.
     var onHelp: (() -> Void)?
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
@@ -52,16 +55,15 @@ final class BoardView: NSView {
     /// The chevron the durations menu anchors to.
     private(set) weak var pomodoroAnchorView: NSView?
     private var timerState: TimerState?
-    private let timerBar = TimerBar()
+    private var timerBar: TimerBar { footer.timerBar }
 
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
     private let headerRule = HeaderRule()
-    private var timerWidth: CGFloat = 0
 
     // MARK: - Onboarding geometry
 
-    var timerFrame: NSRect { timerBar.playFrame }
+    var timerFrame: NSRect { footer.convert(timerBar.playFrame, to: self) }
 
     func onboardingColumn(_ id: ColumnId?) -> NSRect? {
         guard let id, let editor = columnsContainer.editor(id), let column = editor.enclosingColumn else { return nil }
@@ -110,11 +112,7 @@ final class BoardView: NSView {
     }
 
     /// Стопка тостов над островком (owner 2026-12-19).
-    lazy var toasts: ToastCenter = ToastCenter(host: self) { [weak self] view in
-        guard let self else { return }
-        // Под пилюлей: тост выезжает из-за островка, она рисуется поверх.
-        self.addSubview(view, positioned: .below, relativeTo: self.timerBar)
-    }
+    var toasts: ToastCenter { footer.toasts }
 
     /// The report of a crash since the last launch (owner 2026-12-18).
     /// `demo` (`YATT_CRASH_TOAST`) кладёт под пилюлю ещё и карточку, чтобы
@@ -134,44 +132,19 @@ final class BoardView: NSView {
             self?.pomodoroAnchorView = anchor
             self?.onPomodoroMenu?()
         }
-        addSubview(timerBar)
-        addSubview(searchGlass.host)
         refreshTimerBars()
     }
 
     /// Where the columns' headers end.
     var headerLine: CGFloat { columnsScroll.frame.minY + Layout.columnHeaderHeight }
 
-    private func layoutTimerBar() {
+    private func layoutHeaderRule() {
         let area = columnsScroll.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
         headerRule.frame = NSRect(
             x: area.minX, y: area.minY + Layout.columnHeaderHeight - Layout.divider / 2,
             width: area.width, height: Layout.divider
         )
-        let width = timerBar.fittingWidth
-        let frame = NSRect(
-            x: (min(area.maxX, safeAreaRect.maxX) - width - 8).rounded(),
-            y: area.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
-            width: width, height: TimerBar.height
-        )
-        // The search, at the foot's other end (owner 2026-12-20).
-        searchGlass.host.frame = NSRect(
-            x: max(area.minX, safeAreaRect.minX) + 8, y: frame.minY + (frame.height - SearchGlass.height) / 2,
-            width: SearchGlass.open, height: SearchGlass.height
-        )
-        // Стопка над островком (the view is flipped: above is a smaller
-        // y); раскладка — дело центра, подъём — анимации.
-        toasts.place(centerX: area.midX, anchorY: frame.minY - 6)
-        // Other buttons: the island flows to its new width about its middle.
-        // A resize of the window moves it at once.
-        let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
-        timerWidth = width
-        if changed, window != nil, !timerBar.isMorphing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            Glide.span(timerBar, x: frame.minX, width: width, spring: Motion.slow.eased)
-        } else if !Glide.isMoving(timerBar) {
-            timerBar.frame = frame
-        }
     }
 
     /// Layer fills and cgColor snapshots do not follow appearance changes.
@@ -537,7 +510,7 @@ final class BoardView: NSView {
 
     override func layout() {
         super.layout()
-        defer { layoutTimerBar() }
+        defer { layoutHeaderRule() }
         // Traffic lights, search and help keep their room.
         // The board runs under the pane: only what the pane leaves counts.
         // Traffic lights (96), help and the gaps (88), and the search as
@@ -565,6 +538,67 @@ final class BoardView: NSView {
         columnsContainer.layoutColumns(width: columnWidth, height: viewport.height)
     }
 
+}
+
+/// The window-wide footer overlay: the search at one end, the timer island
+/// at the other and the toast stack above it. It covers the window only to
+/// position its children; every empty point falls through to the board or
+/// the inspector underneath (owner 2026-12-21: one footer for the window).
+final class WindowFooter: NSView {
+    let timerBar = TimerBar()
+    let searchGlass = SearchGlass()
+    private var timerWidth: CGFloat = 0
+
+    /// Стопка тостов над островком (owner 2026-12-19).
+    lazy var toasts: ToastCenter = ToastCenter(host: self) { [weak self] view in
+        guard let self else { return }
+        // Под пилюлей: тост выезжает из-за островка, она рисуется поверх.
+        self.addSubview(view, positioned: .below, relativeTo: self.timerBar)
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        addSubview(timerBar)
+        addSubview(searchGlass.host)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let width = timerBar.fittingWidth
+        let frame = NSRect(
+            x: (bounds.maxX - width - 8).rounded(),
+            y: bounds.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
+            width: width, height: TimerBar.height
+        )
+        // The search, at the foot's other end (owner 2026-12-20).
+        searchGlass.host.frame = NSRect(
+            x: 8, y: frame.minY + (frame.height - SearchGlass.height) / 2,
+            width: SearchGlass.open, height: SearchGlass.height
+        )
+        // Стопка над островком (the view is flipped: above is a smaller
+        // y); раскладка — дело центра, подъём — анимации.
+        toasts.place(centerX: bounds.midX, anchorY: frame.minY - 6)
+        // Other buttons: the island flows to its new width about its middle.
+        // A resize of the window moves it at once.
+        let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
+        timerWidth = width
+        if changed, window != nil, !timerBar.isMorphing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            Glide.span(timerBar, x: frame.minX, width: width, spring: Motion.slow.eased)
+        } else if !Glide.isMoving(timerBar) {
+            timerBar.frame = frame
+        }
+    }
+
+    /// The overlay itself is never a target; only its controls and toasts are.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
 }
 
 /// Flipped container inside the horizontal scroll view: lays out the four

@@ -197,18 +197,25 @@ enum TaskImages {
         rim.stroke()
     }
 
-    /// Image files on the pasteboard, or the pasted image bytes written to a
-    /// temporary file (the core copies it into `attachments/`; `cleanup`
-    /// removes the temporary one). Text on the pasteboard wins: `nil`.
-    static func pasteboardImageFiles(_ pasteboard: NSPasteboard) -> (paths: [String], cleanup: () -> Void)? {
-        if let urls = pasteboard.readObjects(
+    /// Image and video files on the pasteboard (a Finder drag), whatever
+    /// else it carries.
+    static func fileImagePaths(_ pasteboard: NSPasteboard) -> [String]? {
+        guard let urls = pasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [
                 UTType.image.identifier, UTType.mpeg4Movie.identifier,
                 UTType.quickTimeMovie.identifier, "com.apple.m4v-video",
             ]]
-        ) as? [URL], !urls.isEmpty {
-            return (urls.map(\.path), {})
+        ) as? [URL], !urls.isEmpty else { return nil }
+        return urls.map(\.path)
+    }
+
+    /// Image files on the pasteboard, or the pasted image bytes written to a
+    /// temporary file (the core copies it into `attachments/`; `cleanup`
+    /// removes the temporary one). Text on the pasteboard wins: `nil`.
+    static func pasteboardImageFiles(_ pasteboard: NSPasteboard) -> (paths: [String], cleanup: () -> Void)? {
+        if let paths = fileImagePaths(pasteboard) {
+            return (paths, {})
         }
         // A picture copied in a browser carries its address as text too.
         if let text = pasteboard.string(forType: .string),
@@ -282,9 +289,12 @@ enum TaskImages {
     }
 
     /// The system's sign for a glass button, nudged to where it looks centred.
-    static func playGlyph() -> NSImage {
-        let sign = playSymbol()
-        let nudge = Layout.playGlyphNudge
+    static func playGlyph(pointSize: CGFloat = Layout.playGlyphSize) -> NSImage {
+        let sign = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Play")!
+            .withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            )!
+        let nudge = Layout.playGlyphNudge * pointSize / Layout.playGlyphSize
         // A square of even whole points sits on whole pixels in the button.
         let side = (max(sign.size.width + nudge * 2, sign.size.height) / 2).rounded(.up) * 2
         let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in

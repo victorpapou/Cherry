@@ -128,9 +128,10 @@ final class MainWindowFactory {
                 collapsedObservation = inspectorItem.observe(
                     \.isCollapsed,
                     options: [.new]
-                ) { [weak self] _, _ in
+                ) { [weak self] _, change in
                     MainActor.assumeIsolated {
                         self?.persistPaneState()
+                        if change.newValue == true { self?.pane.closeVideos() }
                     }
                 }
             }
@@ -294,8 +295,8 @@ final class MainWindowFactory {
         // checkbox (owner 2026-12-14).
 
         // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
-        // The system's unified bar carries the search glass at the trailing
-        // edge of the main area and the pane's toggle/close in its own
+        // The system's unified bar carries «?» at the trailing edge of the
+        // main area and the pane's toggle/close in its own
         // section after the system's inspector tracking separator. The bar,
         // its height and the traffic-light insets are the system's — the
         // lights sit in the bar, not pressed to the board's corner. The
@@ -303,20 +304,11 @@ final class MainWindowFactory {
         // the mock («он в макете идет ПОСЛЕ тулбара»).
         // No glass of its own: a bare sign, as the «+» beside the spaces
         // (owner 2026-12-14).
-        let paneToggle = BareButton(symbol: "interface.window.on.rectangle.dashed")
-        let paneClose = GlassButton(
-            frame: .zero,
-            glyphs: [
-                .init(
-                    content: .symbol(SymbolName.xmark),
-                    size: Typography.toolbarCloseIconSize,
-                    color: Palette.headerGlyph,
-                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
-                ),
-            ],
-            style: .glass
-        )
-        let help: GlassButton? = GlassButton(
+        let paneToggle = BareButton(symbol: "interface.window.on.rectangle.dashed", hoverPadding: 0)
+        let paneClose = BareButton(symbol: SymbolName.xmark, hoverPadding: 0)
+        // «?» stays in the bar; what it borrows from the footer buttons is
+        // the interactive glass itself, not their place (owner 2026-12-21).
+        let help = GlassButton(
             frame: .zero,
             glyphs: [
                 .init(
@@ -328,13 +320,11 @@ final class MainWindowFactory {
             ],
             style: .glass
         )
-        if let help {
-            help.setAccessibilityElement(true)
-            help.setAccessibilityRole(.button)
-            help.setAccessibilityLabel(L10n.Chrome.help)
-            help.toolTip = L10n.Chrome.help
-            help.setAction { [weak board] in board?.onHelp?() }
-        }
+        help.setAccessibilityElement(true)
+        help.setAccessibilityRole(.button)
+        help.setAccessibilityLabel(L10n.Chrome.help)
+        help.toolTip = L10n.Chrome.help
+        help.setAction { [weak board] in board?.onHelp?() }
         // Кнопка Славика (owner 2026-12-18): отдельная кнопка со своей
         // логикой и анимацией, только с личной настройкой.
         // The update badge: the traffic lights' own material — a painted
@@ -352,19 +342,16 @@ final class MainWindowFactory {
         paneToggle.press = { [weak board] in board?.onPopOut?() }
         // While the pane is open the close button closes it; when shut, the
         // whole section hides (the menu's ⌘⌥I brings the pane back).
-        paneClose.setAction { [weak split] in split?.toggleInspector(nil) }
+        paneClose.press = { [weak split] in split?.toggleInspector(nil) }
 
-        // The open task's tick, at the head of its pane: the note window's own
-        // button, so it hovers and presses just so (owner 2026-12-20).
-        let paneCheck = PinnedCheck()
-        paneCheck.press = { [weak pane] in pane?.tickTitle() }
-        pane.barCheck = { [weak paneCheck] done in
-            guard let paneCheck else { return }
-            paneCheck.alphaValue = done == nil ? 0 : 1
-            paneCheck.isEnabled = done != nil
-            paneCheck.dress(done: done ?? false)
+        // The open task's folded header, at the head of its pane: the small
+        // box and the title beside it once the page's own head scrolls away.
+        let paneCheck = FoldedTaskHeader()
+        paneCheck.check.press = { [weak pane] in pane?.tickTitle() }
+        pane.barCheck = { [weak paneCheck] done, title in
+            paneCheck?.update(done: done, title: title)
         }
-        pane.barCheck?(nil)
+        pane.barCheck?(nil, nil)
 
         let delegate = BoardToolbarDelegate(
             paneCheck: paneCheck,
@@ -471,6 +458,19 @@ final class MainWindowFactory {
         window.titlebarSeparatorStyle = .none
 
         window.contentViewController = split
+        // One footer for the whole window, above the split and the inspector:
+        // opening the pane no longer moves the search or the timer (owner
+        // 2026-12-21). Empty points of the overlay fall through.
+        if let content = window.contentView, let chrome = content.superview {
+            board.footer.translatesAutoresizingMaskIntoConstraints = false
+            chrome.addSubview(board.footer, positioned: .above, relativeTo: nil)
+            NSLayoutConstraint.activate([
+                board.footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                board.footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                board.footer.topAnchor.constraint(equalTo: content.topAnchor),
+                board.footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            ])
+        }
         // The frame remembers itself across launches (owner 2026-12-15);
         // the smaller size stands only for the first run. A snapshot build
         // keeps the design size.
@@ -555,42 +555,43 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     static let helpID = NSToolbarItem.Identifier("cherry.help")
 
-    init(paneCheck: NSView, help: GlassButton?, paneToggle: NSView, paneClose: GlassButton) {
+    init(paneCheck: FoldedTaskHeader, help: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
         super.init()
         items[Self.paneCheckID] = Self.plain(
             Self.paneCheckID,
             view: Self.hosted(
                 paneCheck,
-                capsuleWidth: Layout.titlebarItemSize,
+                capsuleWidth: FoldedTaskHeader.width,
                 capsuleHeight: Layout.titlebarItemSize
             )
         )
 
         // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
-        // between any two neighbouring elements of the bar and from an end
+        // between unlike neighbouring elements of the bar and from an end
         // button to the window's or pane's edge, on all sides — one token,
-        // no per-button corrections. The system's bar itself insets plain
+        // no per-button corrections. A group of buttons uses the tighter
+        // `Layout.buttonGap`. The system's bar itself insets plain
         // items ~4 pt (measured on the @2x screenshot) and adds nothing
         // between two plain items, so every host pads its capsule by half
         // the token on each side: 4 (host) + 4 (system) = 8 to an edge and
         // 4 + 4 = 8 across an item boundary. Vertically the 36 pt capsules
         // ride 8 pt from the strip's top and bottom on their own.
-        if let help {
-            items[Self.helpID] = Self.plain(
-                Self.helpID,
-                view: Self.hosted(
-                    help,
-                    capsuleWidth: Layout.titlebarItemSize,
-                    capsuleHeight: Layout.titlebarItemSize
-                )
+        items[Self.helpID] = Self.plain(
+            Self.helpID,
+            view: Self.hosted(
+                help,
+                capsuleWidth: Layout.titlebarItemSize,
+                capsuleHeight: Layout.titlebarItemSize
             )
-        }
+        )
+        let paneGapPad = Layout.buttonGap / 2
         items[Self.paneToggleID] = Self.plain(
             Self.paneToggleID,
             view: Self.hosted(
                 paneToggle,
                 capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize
+                capsuleHeight: Layout.titlebarItemSize,
+                trailingPad: paneGapPad
             )
         )
         items[Self.paneCloseID] = Self.plain(
@@ -598,7 +599,8 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
             view: Self.hosted(
                 paneClose,
                 capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize
+                capsuleHeight: Layout.titlebarItemSize,
+                leadingPad: paneGapPad
             )
         )
     }
@@ -620,7 +622,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the «?» at the trailing edge of the
-        // main area; the search stands at the board's foot (owner 2026-12-20).
+        // main area; the search stands at the window's foot (owner 2026-12-21).
         return [.flexibleSpace, Self.helpID]
     }
 
@@ -659,33 +661,36 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         return item
     }
 
-    /// Hosts one toolbar capsule: half `Layout.toolbarSpacing` on each side,
+    /// Hosts one toolbar capsule: half the bar's gap on each side,
     /// top and bottom pinned (the bar centres the 36 pt capsule in its
-    /// 52 pt strip — 8 pt above and below). One layout for every item; the
-    /// old per-item pads (search trailing 4, toggle leading 3, close
-    /// trailing 4) are gone — owner rule 2026-12-13.
+    /// 52 pt strip — 8 pt above and below). The pane's pair may narrow only
+    /// the pads that face each other; the outer edges keep the bar's token.
     private static func hosted(
         _ view: NSView,
         capsuleWidth: CGFloat,
-        capsuleHeight: CGFloat
+        capsuleHeight: CGFloat,
+        leadingPad: CGFloat? = nil,
+        trailingPad: CGFloat? = nil
     ) -> NSView {
         let pad = Layout.toolbarSpacing / 2
+        let leading = leadingPad ?? pad
+        let trailing = trailingPad ?? pad
         let host = NSView(frame: .zero)
         host.translatesAutoresizingMaskIntoConstraints = false
         view.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(view)
         NSLayoutConstraint.activate([
             host.widthAnchor.constraint(
-                equalToConstant: capsuleWidth + Layout.toolbarSpacing
+                equalToConstant: capsuleWidth + leading + trailing
             ),
             host.heightAnchor.constraint(equalToConstant: capsuleHeight),
             view.topAnchor.constraint(equalTo: host.topAnchor),
             view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
             view.leadingAnchor.constraint(
-                equalTo: host.leadingAnchor, constant: pad
+                equalTo: host.leadingAnchor, constant: leading
             ),
             host.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor, constant: pad
+                equalTo: view.trailingAnchor, constant: trailing
             ),
         ])
         return host
@@ -693,14 +698,19 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 }
 
 /// A sign to click with nothing around it, darker under the pointer.
-final class BareButton: NSButton {
+final class BareButton: PressHoldButton {
     var press: (() -> Void)?
+    /// Our hover ink on the bare signs too (owner 2026-12-21): the capsule
+    /// stands the shade's padding inside, as on the glass neighbours.
+    private let shade: HoverShade
 
-    init(symbol: String) {
-        super.init(frame: NSRect(x: 0, y: 0, width: Layout.titlebarItemSize, height: Layout.titlebarItemSize))
+    init(symbol: String, hoverPadding: CGFloat = 4) {
         let size = NSImage.SymbolConfiguration(pointSize: Typography.toolbarPaneIconSize, weight: .regular)
-        image = (NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(named: symbol))?
+        let image = (NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(named: symbol))?
             .withSymbolConfiguration(size)
+        shade = HoverShade(hoverPadding: hoverPadding)
+        super.init(frame: NSRect(x: 0, y: 0, width: Layout.titlebarItemSize, height: Layout.titlebarItemSize))
+        self.image = image
         imagePosition = .imageOnly
         isBordered = false
         contentTintColor = Palette.textPrimary
@@ -708,6 +718,16 @@ final class BareButton: NSButton {
         wantsLayer = true
         target = self
         action = #selector(pressed)
+        shade.frame = bounds
+        shade.autoresizingMask = [.width, .height]
+        addSubview(shade)
+        shade.pressing = { [weak self] in self?.isHighlighted == true }
+        onEndPress = { [weak self] event in
+            guard let self else { return }
+            shade.paint()
+            let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+            Glide.alpha(self, to: inside ? 1 : Self.rest, law: Motion.faster.eased)
+        }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
         ))
@@ -716,17 +736,18 @@ final class BareButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: Layout.titlebarItemSize, height: Layout.titlebarItemSize)
-    }
-
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 
     @objc private func pressed() { press?() }
     private static let rest: CGFloat = 0.55
     // Quick to come, softer to go, as the «+».
     override func mouseEntered(with event: NSEvent) { Glide.alpha(self, to: 1, law: Motion.faster.eased) }
-    override func mouseExited(with event: NSEvent) { Glide.alpha(self, to: Self.rest) }
+    override func mouseExited(with event: NSEvent) {
+        // A press carried outside keeps the hover look until the release,
+        // exactly as the glass buttons' ink does.
+        guard !isHighlighted else { return }
+        Glide.alpha(self, to: Self.rest)
+    }
 }
 
 /// The update badge (owner's sketch, 2026-12-14): a glowing disc with a white

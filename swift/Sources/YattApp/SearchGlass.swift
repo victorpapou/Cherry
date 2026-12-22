@@ -23,7 +23,7 @@ final class SearchGlass: NSObject {
     private let glass: NSGlassEffectView
     /// The open field (every keystroke's text goes to `onText`).
     let field: NSTextField
-    private let mag: NSButton
+    private let mag: PressHoldButton
     private var motion: Animated?
     private var openFlag = false
     // nonisolated: removed from deinit (the monitor must die with the view).
@@ -77,7 +77,7 @@ final class SearchGlass: NSObject {
         field.target = nil
         self.field = field
 
-        let mag = NSButton(frame: NSRect(x: 0, y: 0, width: Self.folded, height: Self.height))
+        let mag = PressHoldButton(frame: NSRect(x: 0, y: 0, width: Self.folded, height: Self.height))
         mag.isBordered = false
         mag.wantsLayer = true
         mag.image = Self.inkSymbol()
@@ -127,6 +127,9 @@ final class SearchGlass: NSObject {
         shade.frame = content.bounds
         shade.autoresizingMask = [.width, .height]
         content.addSubview(shade)
+        shade.hoverPlane = glass
+        shade.pressing = { [weak mag] in mag?.isHighlighted == true }
+        mag.onEndPress = { [weak shade] _ in shade?.paint() }
         content.addSubview(field)
         content.addSubview(mag)
 

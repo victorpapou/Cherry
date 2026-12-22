@@ -27,6 +27,16 @@ final class TaskPageTests: XCTestCase {
         XCTAssertEqual(view.column, .inProgress)
     }
 
+    /// Owner 2026-12-21: the page head breathes — 12 pt above the big box
+    /// and 16 pt between it and the title's line.
+    func test_the_page_head_spacing() throws {
+        defer { SharedBoardFixture.clearBoard() }
+        let view = try page()
+        let box = try XCTUnwrap(view.titleCheckRect())
+        XCTAssertEqual(box.minY, 12, accuracy: 0.5)
+        XCTAssertEqual(view.textContainerOrigin.y - box.maxY, 16, accuracy: 0.5)
+    }
+
     func test_ordinary_text_is_saved_on_the_page() throws {
         defer { SharedBoardFixture.clearBoard() }
         let editor = try page()

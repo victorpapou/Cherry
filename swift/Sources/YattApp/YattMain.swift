@@ -136,6 +136,10 @@ struct YattAppMain {
             exit(1)
         }
         content.cacheDisplay(in: content.bounds, to: rep)
+        // The footer's controls live in a transparent overlay above the
+        // split; the picture of the window is not whole without them.
+        scene.board.footer.layoutSubtreeIfNeeded()
+        scene.board.footer.cacheDisplay(in: scene.board.footer.bounds, to: rep)
         if let png = rep.representation(using: .png, properties: [:]) {
             try? png.write(to: URL(fileURLWithPath: path))
             print("wrote \(path)")

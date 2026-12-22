@@ -38,7 +38,7 @@ final class InspectorViewController: NSViewController {
 
     func refreshProps() { content.refreshProps() }
 
-    var barCheck: ((Bool?) -> Void)? {
+    var barCheck: ((Bool?, String?) -> Void)? {
         get { content.barCheck }
         set { content.barCheck = newValue }
     }
@@ -49,6 +49,11 @@ final class InspectorViewController: NSViewController {
     func flush() {
         content.bodyEditor?.flush()
         content.pageEditor?.flushPendingRename()
+    }
+
+    /// The pane is shut: playing videos close.
+    func closeVideos() {
+        content.bodyEditor?.closeVideos()
     }
 
     var onEscape: (() -> Void)? {

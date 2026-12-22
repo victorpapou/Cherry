@@ -294,6 +294,7 @@ public enum L10n {
         public static var sectionAppearance: String { L10n.text("settings-section-appearance") }
         public static var theme: String { L10n.text("settings-theme") }
         public static var accent: String { L10n.text("settings-accent") }
+        public static var icon: String { L10n.text("settings-icon") }
         public static var sectionStyling: String { L10n.text("settings-section-styling") }
         public static var spaceAccent: String { L10n.text("settings-space-accent") }
         public static var sectionNested: String { L10n.text("settings-section-nested") }
@@ -343,6 +344,9 @@ public enum L10n {
         public static var workTime: String { L10n.text("notif-work-time") }
         public static var phaseOver: String { L10n.text("notif-phase-over") }
         public static var phaseNext: String { L10n.text("notif-phase-next") }
+        public static var off: String { L10n.text("notif-off") }
+        public static var offHint: String { L10n.text("notif-off-hint") }
+        public static var turnOn: String { L10n.text("notif-turn-on") }
     }
 
     /// The status bar timer.

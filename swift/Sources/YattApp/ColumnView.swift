@@ -1520,10 +1520,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // listPadY 8 + rowPadY 8 (Sketch: Scroll View 0,52 → Stack 2 12,0 →
         // Basic 6C325A2F y=8 → Stack 3 y=8 → текст): первая строка на 16 pt
         // ниже шапки. По горизонтали listPadX 12 + listInnerPadX 4.
-        titleCheckPinned = isPage
         textContainerInset = isPage
             // Air between the bar's boxes and the title.
-            ? NSSize(width: 0, height: 12)
+            ? NSSize(width: 0, height: Self.iconArea / 2)
             : NSSize(width: Layout.listPadX + Layout.listInnerPadX,
                      height: Layout.listPadY + Layout.rowPadY)
         textContainer?.lineFragmentPadding = 0
@@ -3015,8 +3014,13 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // MARK: - Decoration
 
     private func checkboxRect(_ index: Int, lineTop: CGFloat, originX: CGFloat) -> CGRect {
-        // A page's title has its box in the bar above, not here.
-        if isTitleRow(index) { return .zero }
+        // The page's big box: above the title, in the scroll container.
+        if isTitleRow(index) {
+            return CGRect(
+                x: originX + iconShift, y: lineTop - Self.iconArea + Self.iconTop,
+                width: Self.iconSize, height: Self.iconSize
+            )
+        }
         let size = Layout.checkboxSize
         let depth = CGFloat(visualDepth(index))
         return CGRect(
@@ -3540,54 +3544,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         tick: CGFloat = 1,
         in context: CGContext
     ) {
-        let radius = Layout.checkboxRadius
-        // Sketch: рамка 1.5 Inside (BB52AB61, DC7F33F1) — путь на 0.75 от
-        // края, штрих 1.5 закрывает полосу 0…1.5 от края.
-        // The empty line's bare frame is a whole point, a filled box's half.
-        let borderWidth = state == .placeholder ? Layout.checkboxBareBorderWidth : Layout.checkboxBorderWidth
-        let borderInset = borderWidth / 2
-        // Continuous corners on both the fill and the border (owner
-        // 2026-12-12): the circular border over a continuous-looking box left
-        // a fringe on the selection.
-        let path = TaskImages.continuous(rect, radius).cgPath
-        let border = TaskImages.continuous(
-            rect.insetBy(dx: borderInset, dy: borderInset), radius - borderInset
-        ).cgPath
-
-        context.saveGState()
-        switch state {
-        case .unchecked:
-            // The custom dynamic fill (owner exception 2026-12-12) must
-            // resolve in this view's appearance, not a stale current one;
-            // the cgColor conversion happens inside the block too.
-            var offFill = CGColor(gray: 0, alpha: 0)
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                offFill = Palette.checkboxOffFill.cgColor
-            }
-            context.setFillColor(offFill)
-            context.addPath(path)
-            context.fillPath()
-            context.setStrokeColor(Palette.checkboxOffBorder.cgColor)
-        case .checked:
-            context.setFillColor(Palette.checkboxOn.cgColor)
-            context.addPath(path)
-            context.fillPath()
-            // Live Sketch (2026-12-11): one fill, no separate 5 % highlight.
-            context.setStrokeColor(Palette.checkboxOnRim.cgColor)
-        case .placeholder:
-            context.setStrokeColor(Palette.checkboxInactiveBorder.cgColor)
-        }
-        context.setLineWidth(borderWidth)
-        context.addPath(border)
-        context.strokePath()
-        context.restoreGState()
-
-        if state == .checked {
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-            CheckboxView.drawTick(in: rect, flipped: true, progress: tick)
-            NSGraphicsContext.restoreGraphicsState()
-        }
+        // The one square drawing, shared with the pane and the bar.
+        CheckboxView.drawSquare(
+            in: rect, state: state, tick: tick,
+            flipped: true, appearance: effectiveAppearance, in: context
+        )
     }
 
 
@@ -3991,13 +3952,55 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// the note while the page scrolls.
     var titleCheckPinned = false
 
+    /// A page's title checkbox is its icon, above the title as in Notion
+    /// (owner 2026-12-21: the box lives in the scroll container again, this
+    /// big, as it did before the bar took it).
+    static let iconSize: CGFloat = 32
+    /// The page head's rhythm: 12 pt above the box, 16 pt between it and the
+    /// title (owner 2026-12-21).
+    private static let iconTop: CGFloat = 12
+    private static let iconTitleGap: CGFloat = 16
+    private static let iconArea: CGFloat = iconTop + iconSize + iconTitleGap
+
+    /// The whole icon area sits above the text, none below it.
+    override var textContainerOrigin: NSPoint {
+        isPage ? NSPoint(x: 0, y: Self.iconArea) : super.textContainerOrigin
+    }
+
+    /// Moves the page's big checkbox sideways: a note window stands it under
+    /// its yellow light.
+    var iconShift: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
+
     /// Where the big checkbox stands on the page, in the editor's own space.
     func titleCheckRect() -> NSRect? {
         guard isPage, !rows.isEmpty else { return nil }
-        return NSRect(origin: textContainerOrigin, size: .zero)
+        return checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x)
     }
 
     var titleDone: Bool { rows.first?.done ?? false }
+
+    /// The title as it stands in the editor now, so the folded header
+    /// follows a rename before the next snapshot arrives.
+    var pageTitle: String {
+        guard isPage, let row = rows.first else { return "" }
+        return paragraphTitle(at: firstRowParagraph) ?? row.title
+    }
+
+    /// The page's checkbox drawn square, by the pane that hosts it (owner
+    /// 2026-12-21: the old board box is back, the glass circle is out).
+    func drawTitleCheck(in rect: CGRect, view: NSView, context: CGContext) {
+        guard isPage, let row = rows.first else { return }
+        let empty = (paragraphTitle(at: firstRowParagraph) ?? row.title).isEmpty
+        let frame = titleMotion.frame(
+            for: row.taskId, state: empty ? .placeholder : (row.done ? .checked : .unchecked),
+            born: false, redraw: view
+        )
+        drawEnlarged(rect, frame: frame, in: context)
+    }
+
+    /// The page's checkbox drawn square, by the pane that hosts it (owner
 
     /// The same checkbox, enlarged as a whole.
     private func drawEnlarged(_ rect: CGRect, frame: CheckboxMotion.Frame, in context: CGContext) {

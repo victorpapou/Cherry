@@ -10,6 +10,12 @@ final class SettingsSyncTests: XCTestCase {
         )
     }
 
+    /// A file from a version without the icon still reads, and says nothing of it.
+    func test_a_file_without_the_icon_still_reads() throws {
+        let data = try JSONEncoder().encode(settings("dark"))
+        XCTAssertNil(try JSONDecoder().decode(SyncedSettings.self, from: data).appIcon)
+    }
+
     func test_the_side_that_changed_wins() {
         let (a, b) = (settings("light"), settings("dark"))
         XCTAssertEqual(SettingsMerge.decide(file: nil, here: a, last: nil), .write(a))

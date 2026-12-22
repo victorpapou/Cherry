@@ -194,6 +194,7 @@ settings-pomodoro-running = A pomodoro runs: stop it to change these
 settings-section-appearance = Appearance
 settings-theme = Theme
 settings-accent = Accent
+settings-icon = App icon
 settings-section-styling = Styling
 settings-space-accent = Accent from the space's colour
 settings-section-nested = Nested
@@ -235,6 +236,9 @@ notif-break-over = The break is over
 notif-work-time = Time to work
 notif-phase-over = The phase is over
 notif-phase-next = The next phase is ready
+notif-off = Notifications are off
+notif-off-hint = macOS won't show that a pomodoro is finished
+notif-turn-on = Turn on
 
 # The status bar timer.
 statusbar-open = Open Cherry

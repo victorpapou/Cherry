@@ -149,15 +149,18 @@ public enum Layout {
     public static let headerButtonHeight: CGFloat = 36
     public static let playWidth: CGFloat = 36
     public static let pomodoroWidth: CGFloat = 58
-    public static let buttonGap: CGFloat = 8
+    /// Owner 2026-12-22: neighbouring buttons that form one group sit 6 pt
+    /// apart. Outer edges keep the wider window rhythm (`toolbarSpacing`).
+    public static let buttonGap: CGFloat = 6
 
     public static let titlebarItemTop: CGFloat = 8
     public static let titlebarItemSize: CGFloat = 36
-    /// Owner rule 2026-12-13: 8 pt between any two neighbouring elements of
-    /// the right toolbar (button ↔ button, button ↔ separator) and from an
-    /// end button to the window's or pane's edge — top and bottom included.
-    /// One token for the whole bar, no per-button corrections. The «?» lives
-    /// in the same layout as the rest (its own inset of 2026-12-12 is gone).
+    /// Owner rule 2026-12-13: 8 pt between unlike neighbouring elements of
+    /// the right toolbar (button ↔ separator) and from an end button to the
+    /// window's or pane's edge — top and bottom included. Groups of buttons
+    /// use the tighter `buttonGap` above.
+    /// One token for the whole bar. The «?» lives in the same layout as the
+    /// rest (its own inset of 2026-12-12 is gone).
     public static let toolbarSpacing: CGFloat = 8
 
     public static let columnHeaderPadX: CGFloat = 24
@@ -202,6 +205,29 @@ public enum Layout {
     /// The play button on a video, as a glass button of the toolbar.
     public static let playButtonSide: CGFloat = 20
     public static let playGlyphSize: CGFloat = 12
+    /// The note player (owner 2026-12-21): glass buttons as in the toolbar
+    /// but 24 pt, floating over the video without a plate; the rest has no
+    /// Sketch.
+    // DESIGN-TODO: no Sketch for the player controls; the gaps and glyph
+    // sizes are quiet stand-ins, not mock values.
+    public static let notePlayerButtonSide: CGFloat = 24
+    public static let notePlayerButtonGlyph: CGFloat = 11
+    public static let notePlayerSpeedGlyph: CGFloat = 9
+    public static let notePlayerTimeGlyph: CGFloat = 10
+    public static let notePlayerBarInset: CGFloat = 8
+    /// The duration stamps sit a little further from the edges than the
+    /// round buttons (owner 2026-12-21).
+    public static let notePlayerTimeInset: CGFloat = 12
+    public static let notePlayerBottomInset: CGFloat = 4
+    public static let notePlayerBarGap: CGFloat = 4
+    /// The blur under the player's bars fades out over this height past the
+    /// bar (owner 2026-12-22: progressive blur under both).
+    public static let notePlayerBlurFade: CGFloat = 28
+    public static let notePlayerTrackGap: CGFloat = 10
+    /// In the note editor the play button is the toolbar's glass button, at
+    /// its size (owner 2026-12-21); the column keeps `playButtonSide`.
+    public static let notePlayButtonSide: CGFloat = titlebarItemSize
+    public static let notePlayGlyphSize: CGFloat = Typography.toolbarPaneIconSize
     /// A triangle centred by its box looks pushed to the left.
     public static let playGlyphNudge: CGFloat = 1
     /// The grid a pull on the handle steps along, as Notion's resizer does
@@ -360,6 +386,10 @@ public enum SymbolName {
     public static let stopFill = "stop.fill"
     public static let chevronDown = "chevron.down"
     public static let xmark = "xmark"
+    public static let speakerOn = "speaker.wave.2.fill"
+    public static let speakerOff = "speaker.slash.fill"
+    public static let fullscreenOn = "arrow.up.left.and.arrow.down.right"
+    public static let fullscreenOff = "arrow.down.right.and.arrow.up.left"
     public static let sidebar = "sidebar.left"
     /// The pomodoro glyph in the Sketch mock is the Apple Color Emoji.
     public static let tomato = "🍅"

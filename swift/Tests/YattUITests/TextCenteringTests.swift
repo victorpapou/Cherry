@@ -47,10 +47,14 @@ final class TextCenteringTests: XCTestCase {
             guard let top, let bottom else { return nil }
             return (CGFloat(top) / scale, CGFloat(bottom + 1) / scale)
         }
-        // The box is its quiet fill (#333 on dark), dimmer than the text.
-        let box = try XCTUnwrap(inkRows(x0: origin.x + 8, x1: origin.x + 24, over: 0.15))
+        // The box itself is translucent now (owner 2026-12-18), so over the
+        // transparent test bitmap there is too little ink to measure. Its
+        // geometry is the same rect the decoration draws; the pixels still
+        // measure where the text's ink rides against it.
+        let row = try XCTUnwrap(SharedBoardFixture.store.snapshot(.inProgress).first)
+        let boxFrame = try XCTUnwrap(view.checkboxFrame(of: row.id))
         let text = try XCTUnwrap(inkRows(x0: origin.x + 32, x1: origin.x + 120))
-        let boxMid = (box.0 + box.1) / 2
+        let boxMid = boxFrame.midY
         let textMid = (text.0 + text.1) / 2
         // The measured ink delta came out 0.75 (glyph metrics round to the
         // pixel grid); the drawn shift is exactly the tab's 1 pt up.

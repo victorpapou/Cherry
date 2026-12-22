@@ -192,6 +192,7 @@ settings-pomodoro-running = Идёт помидор: остановите его
 settings-section-appearance = Оформление
 settings-theme = Тема
 settings-accent = Акцент
+settings-icon = Иконка приложения
 settings-section-styling = Стилизация
 settings-space-accent = Акцент цветом спейса
 settings-section-nested = Вложенные
@@ -233,6 +234,9 @@ notif-break-over = Перерыв закончился
 notif-work-time = Пора работать
 notif-phase-over = Фаза закончилась
 notif-phase-next = Следующая фаза готова
+notif-off = Уведомления выключены
+notif-off-hint = macOS не покажет, что помидор готов
+notif-turn-on = Включить
 
 # Таймер в статус-баре.
 statusbar-open = Открыть Cherry

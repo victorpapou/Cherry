@@ -1796,15 +1796,8 @@ private final class BadgeView: NSView {
 }
 
 /// «⋯» with a round fill of its own that fades in under the mouse.
-private final class DotsButton: NSButton {
+private final class DotsButton: HoverHoldButton {
     private let round = HoverFill(alpha: 0.06)
-    /// Whether the mouse is over the dots: the icon's tint is labelColor on
-    /// hover, secondaryLabelColor without (owner 2026-12-13).
-    private var hovered = false {
-        didSet {
-            tint()
-        }
-    }
 
     init() {
         super.init(frame: .zero)
@@ -1820,10 +1813,6 @@ private final class DotsButton: NSButton {
         toolTip = L10n.Space.actions
         addSubview(round, positioned: .below, relativeTo: nil)
         addSubview(symbol)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
-            owner: self
-        ))
     }
 
     /// The dots, drawn by an image view: NSButton itself takes no symbol
@@ -1883,13 +1872,9 @@ private final class DotsButton: NSButton {
     /// 2026-12-18).
     var showsFill = true
 
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        if showsFill { round.show(true) }
-    }
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        round.show(false)
+    override func hoverChanged() {
+        tint()
+        round.show(hovered && showsFill)
     }
 
     /// The face lost the pointer (a menu, a drag, another tab): the fill
@@ -1897,7 +1882,6 @@ private final class DotsButton: NSButton {
     /// 2026-12-18).
     func dropFill() {
         hovered = false
-        round.show(false)
     }
 
     private func tint() {

@@ -88,7 +88,7 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         headers[taskId] = header
         pane.onScrolled = { [weak pane, weak header] in
             guard let pane, let header else { return }
-            header.leading?.constant = pane.barEnd + 8
+            header.leading?.constant = pane.barEnd
             header.show(pane.titleGone(under: Self.headerHeight))
         }
         window.layoutIfNeeded()
@@ -222,30 +222,6 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         flush()
         windows[taskId] = nil
         headers[taskId] = nil
-    }
-}
-
-/// A title too long for its room melts away at the end instead of «…».
-private final class FadingLabel: NSTextField {
-    private static let fade: CGFloat = 32
-
-    override var stringValue: String {
-        didSet { needsLayout = true }
-    }
-
-    override func layout() {
-        super.layout()
-        guard intrinsicContentSize.width > bounds.width + 0.5, bounds.width > Self.fade else {
-            layer?.mask = nil
-            return
-        }
-        let mask = CAGradientLayer()
-        mask.frame = bounds
-        mask.startPoint = CGPoint(x: 0, y: 0.5)
-        mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-        mask.locations = [0, NSNumber(value: Double(1 - Self.fade / bounds.width)), 1]
-        layer?.mask = mask
     }
 }
 

@@ -1,22 +1,22 @@
 # Icons
 
-The design uses **SF Symbols**, typeset as glyphs from the system **SF Pro** font.
-They are not separate SVG files in Sketch. Redistributing the extracted outlines
-would break Apple's font terms, so the app must render the same code points with
-the system font at runtime (macOS-only app). Do not replace them with custom
-icons.
+Interface icons are custom images (SVG/PNG) supplied in a folder (to be provided). They are compiled into the app bundle asset catalog (`assets/Assets.car`) and loaded by name via `NSImage(named:)`.
 
-| File / glyph | Code point | Size | Color | Notes |
-|---|---|---|---|---|
-| tray | `U+100223` | 15 | `#ffffff40` | «Бэклог» |
-| hammer | `U+100644` | 15 | `#ffffff40` | «В работе» |
-| eyes | `U+1009A7` | 15 | `#ffffff40` | «На ревью» |
-| magnifyingglass | `U+1002AB` | 13 | `#fffffff5` @ 0.6 | search |
-| play.fill | `U+100284` | 13 | `#fffffff5` @ 0.6 | play |
-| chevron.down | `U+100188` | 8 | `#fffffff5` @ 0.3 | pomodoro menu |
-| checkmark | `U+100185` | 12 | `#fffffff5` | checked checkbox |
-| xmark | `U+100184` | 13 | `#fffffff5` @ 0.6 | close detail pane |
-| sidebar toggle | `U+102817` | 13 | `#fffffff5` @ 0.6 | collapse detail pane |
+## Storage
+
+- Icon files live in the icon folder (e.g. `design/icons/`).
+- Names of assets are arbitrary; logical names are fixed by the dictionary.
+
+## Dictionary
+
+Mapping from logical name to asset name(s) (a list, so an icon can have several layers for animation). Example:
+
+```json
+{
+  "tray": ["tray.svg"],
+  "checkmark": ["checkmark.svg"]
+}
+```
 
 Geometry comes from the Sketch text frames, e.g. the column icons are 15 pt in a
 16 × 16 slot, and the checkbox checkmark is 12 pt in a 14 × 14 box at (1, 1).
@@ -26,3 +26,72 @@ Geometry comes from the Sketch text frames, e.g. the column icons are 15 pt in a
 
 The nesting connector and checkbox rectangles are simple shapes drawn from the
 geometry in `../tokens.md`, not imported assets.
+
+## Icon names
+
+archivebox
+arrow.down.right.and.arrow.up.left
+arrow.up.left.and.arrow.down.right
+bolt
+bolt.fill
+book.fill
+checkmark
+checkmark.circle
+checkmark.square
+chevron.backward.2
+chevron.down
+chevron.forward.2
+chevron.left
+chevron.right
+circle.dashed
+circle.fill
+clock
+cpu
+crash.pill
+doc.on.doc
+ellipsis
+eyes
+flag
+flag.fill
+forward.end.fill
+gamecontroller.fill
+hammer
+hammer.fill
+hand.raised
+heart.fill
+house.fill
+interface.window.on.rectangle.dashed
+ladybug
+leaf.fill
+lightbulb
+link
+list.bullet
+list.number
+lock.fill
+magnifyingglass
+minus
+paintbrush.fill
+paperplane
+pause.fill
+pencil
+play.fill
+plus
+plus.circle
+questionmark
+sidebar.left
+sidebar.right
+speaker.slash.fill
+speaker.wave.2.fill
+square.split.2x1
+square.stack.fill
+star
+star.fill
+stop.fill
+sum
+tablecells
+textformat
+textformat.size
+tomato
+trash
+tray
+xmark

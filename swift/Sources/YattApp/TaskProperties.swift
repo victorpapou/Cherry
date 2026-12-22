@@ -20,7 +20,7 @@ struct TaskProps: Equatable {
 
     var height: CGFloat { CGFloat(3 + (parent == nil ? 0 : 1) + (created == nil ? 0 : 1)) * Self.row + Self.lead + 2 }
     /// The air between the title and the first property.
-    static let lead: CGFloat = 18
+    static let lead: CGFloat = 22
     static let row: CGFloat = 26
 
     static func == (a: TaskProps, b: TaskProps) -> Bool {

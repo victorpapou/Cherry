@@ -98,6 +98,79 @@ final class CheckboxView: NSView {
         }
     }
 
+    /// The same square, enlarged as a whole from the 16 pt original: the
+    /// pane's and the bar's big boxes draw through it.
+    static func drawEnlarged(
+        in rect: CGRect, state: CheckboxState, tick: CGFloat = 1,
+        flipped: Bool, appearance: NSAppearance, in context: CGContext
+    ) {
+        let scale = rect.width / Layout.checkboxSize
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.minY)
+        context.scaleBy(x: scale, y: scale)
+        drawSquare(
+            in: CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
+            state: state, tick: tick, flipped: flipped, appearance: appearance, in: context
+        )
+        context.restoreGState()
+    }
+
+    /// The square box itself, into any CGContext, colours resolved in the
+    /// given appearance: the one drawing behind the board's rows, the pane's
+    /// pinned box and the bar's own box (owner 2026-12-21: the checkbox is
+    /// the plain square again, the glass circle is out).
+    static func drawSquare(
+        in rect: CGRect, state: CheckboxState, tick: CGFloat = 1,
+        flipped: Bool, appearance: NSAppearance, in context: CGContext
+    ) {
+        let radius = Layout.checkboxRadius
+        // Sketch: рамка 1.5 Inside (BB52AB61, DC7F33F1) — путь на 0.75 от
+        // края, штрих 1.5 закрывает полосу 0…1.5 от края.
+        // The empty line's bare frame is a whole point, a filled box's half.
+        let borderWidth = state == .placeholder ? Layout.checkboxBareBorderWidth : Layout.checkboxBorderWidth
+        let borderInset = borderWidth / 2
+        let path = TaskImages.continuous(rect, radius).cgPath
+        let border = TaskImages.continuous(
+            rect.insetBy(dx: borderInset, dy: borderInset), radius - borderInset
+        ).cgPath
+
+        func resolved(_ color: NSColor) -> CGColor {
+            var cg: CGColor?
+            appearance.performAsCurrentDrawingAppearance {
+                cg = color.cgColor
+            }
+            return cg ?? color.cgColor
+        }
+
+        context.saveGState()
+        switch state {
+        case .unchecked:
+            context.setFillColor(resolved(Palette.checkboxOffFill))
+            context.addPath(path)
+            context.fillPath()
+            context.setStrokeColor(resolved(Palette.checkboxOffBorder))
+        case .checked:
+            context.setFillColor(resolved(Palette.checkboxOn))
+            context.addPath(path)
+            context.fillPath()
+            // Live Sketch (2026-12-11): one fill, no separate 5 % highlight.
+            context.setStrokeColor(resolved(Palette.checkboxOnRim))
+        case .placeholder:
+            context.setStrokeColor(resolved(Palette.checkboxInactiveBorder))
+        }
+        context.setLineWidth(borderWidth)
+        context.addPath(border)
+        context.strokePath()
+        context.restoreGState()
+
+        if state == .checked, tick > 0 {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: flipped)
+            drawTick(in: rect, flipped: flipped, progress: tick)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
     /// The tick measured off the owner's picture (2026-12-13): a white
     /// 2 pt round stroke in the 16 pt box.
     static func drawTick(in rect: NSRect, flipped: Bool, progress: CGFloat = 1, width: CGFloat? = nil) {
