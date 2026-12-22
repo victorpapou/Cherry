@@ -3657,8 +3657,14 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         ) else { return }
 
         var lineColor = Palette.treeLine
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            lineColor = Palette.opaqueTreeLine()
+        // A page stands on the pane's grey as well as on white, where the
+        // board's opaque mix all but vanished: its dot stays translucent and
+        // takes the ground under it (owner 2026-12-23). Lines keep the mix,
+        // their shared segments would add up.
+        if !(isPage && TreeStyle.current == .dots) {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                lineColor = Palette.opaqueTreeLine()
+            }
         }
         // Everything moves along the path (owner 2026-12-13): the turn into a
         // lit task runs back the way a moved branch runs out. Dots only fade.
