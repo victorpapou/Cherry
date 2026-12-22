@@ -204,12 +204,10 @@ public enum L10n {
         public static var title: String { L10n.text("menu-sidebar") }
         public static var show: String { L10n.text("sidebar-show") }
         public static var hide: String { L10n.text("sidebar-hide") }
-        public static var notes: String { L10n.text("sidebar-notes") }
         public static var settings: String { L10n.text("sidebar-settings") }
         public static var archive: String { L10n.text("sidebar-archive") }
         public static var archiveEmpty: String { L10n.text("sidebar-archive-empty") }
-        public static var notesEmpty: String { L10n.text("sidebar-notes-empty") }
-        public static var notesNothing: String { L10n.text("sidebar-notes-nothing") }
+        public static var archiveNothing: String { L10n.text("sidebar-archive-nothing") }
     }
 
     public enum Space {

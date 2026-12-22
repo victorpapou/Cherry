@@ -9,6 +9,7 @@ extension AppDelegate {
         guard let scene, store != nil else { return }
         if palette.isOpen { return palette.close() }
         noteWindows?.flush()
+        scene.closeArchivePopup()
         scene.board.flushPendingEdits()
         showMainWindow()
         scene.window.deminiaturize(nil)
@@ -42,7 +43,7 @@ extension AppDelegate {
                 kind: .command, title: L10n.text("palette-go-space", ["name": space.name]),
                 detail: index < 9 ? "⌘\(index + 1)" : "", symbol: "square.on.square",
                 run: { [weak scene] in
-                    scene?.board.showLibrary(nil)
+                    scene?.closeArchive()
                     scene?.board.selectSpace(space.id)
                 }
             ))

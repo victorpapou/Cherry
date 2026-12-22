@@ -15,7 +15,7 @@ import YattUI
 /// - the trailing edge follows the safe area, so the columns stop at the
 ///   inspector while the background runs underneath it.
 final class BoardView: NSView {
-    private let store: BoardStore
+    let store: BoardStore
     private let columnsScroll = SwipeScrollView()
     private var columnsContainer: ColumnsContainerView
     /// Hosted by the window's toolbar, beside the traffic lights.
@@ -235,23 +235,23 @@ final class BoardView: NSView {
         library?.reload()
     }
 
-    // MARK: - Notes and archive
+    // MARK: - The archive page
 
-    /// Stands over the columns while «Notes» or «Archive» is chosen.
+    /// Stands over the columns while the sidebar's «Archive» is chosen.
     private(set) var library: LibraryView?
-    var onLibraryShown: ((LibraryKind?) -> Void)?
+    var onLibraryShown: ((Bool) -> Void)?
     /// A space's sign changed; the store has no word of it.
     var onSpaceSign: (() -> Void)?
 
-    func showLibrary(_ kind: LibraryKind?, open: ((NoteEntry) -> Void)? = nil) {
-        guard kind != library?.kind else { return }
+    func showLibrary(_ on: Bool, open: ((NoteEntry) -> Void)? = nil) {
+        guard on != (library != nil) else { return }
         library?.removeFromSuperview()
         library = nil
-        if let kind {
+        if on {
             flushPendingEdits()
-            let view = LibraryView(store: store, kind: kind)
+            let view = LibraryView(store: store)
             view.onOpen = open
-            view.onClose = { [weak self] in self?.showLibrary(nil) }
+            view.onClose = { [weak self] in self?.showLibrary(false) }
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
             NSLayoutConstraint.activate([
@@ -264,9 +264,9 @@ final class BoardView: NSView {
             library = view
             view.focusList()
         }
-        columnsScroll.isHidden = kind != nil
-        headerRule.isHidden = kind != nil
-        onLibraryShown?(kind)
+        columnsScroll.isHidden = on
+        headerRule.isHidden = on
+        onLibraryShown?(on)
     }
 
     // MARK: - Search-as-filter (v1 SetFilter)
@@ -362,7 +362,7 @@ final class BoardView: NSView {
             do { try self?.store.moveSpace(id, to: index) } catch { NSSound.beep() }
         }
         spaceTabs.onSelect = { [weak self] id in
-            self?.showLibrary(nil)
+            self?.showLibrary(false)
             self?.selectSpace(id)
         }
         spaceTabs.onAdd = { [weak self] in
@@ -513,7 +513,7 @@ final class BoardView: NSView {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            let number = event.charactersIgnoringModifiers.flatMap(Int.init),
            number >= 1, number <= store.spaces.count {
-            showLibrary(nil)
+            showLibrary(false)
             selectSpace(store.spaces[number - 1].id)
             return true
         }
@@ -557,6 +557,11 @@ final class BoardView: NSView {
 
     // MARK: - Layout
 
+    private func rewindColumns() {
+        columnsScroll.contentView.scroll(to: .zero)
+        columnsScroll.reflectScrolledClipView(columnsScroll.contentView)
+    }
+
     override func layout() {
         super.layout()
         defer { layoutHeaderRule() }
@@ -564,8 +569,9 @@ final class BoardView: NSView {
         // where the old offset left it.
         if columnsScroll.frame.minX != columnsLead {
             columnsLead = columnsScroll.frame.minX
-            columnsScroll.contentView.scroll(to: .zero)
-            columnsScroll.reflectScrolledClipView(columnsScroll.contentView)
+            rewindColumns()
+            // The scroll view tiles after this pass and keeps the old place.
+            DispatchQueue.main.async { [weak self] in self?.rewindColumns() }
         }
         // Traffic lights, search and help keep their room.
         // The board runs under the pane: only what the pane leaves counts.

@@ -3,7 +3,7 @@ import YattFFIBindings
 import YattUI
 
 /// The optional sidebar (owner 2026-12-22): the spaces move into it from the
-/// bar, with the notes library. Off until asked for: View menu, ⌃⌘S, or the
+/// bar, with the archive. Off until asked for: View menu, ⌃⌘S, or the
 /// right click on the window's head.
 enum SidebarPreference {
     static let key = "cherry.sidebar"
@@ -14,12 +14,13 @@ enum SidebarPreference {
     static let width: CGFloat = 220
     static let minWidth: CGFloat = 180
     static let maxWidth: CGFloat = 300
+    /// The rows as in Radian (owner 2026-12-22, his picture).
+    static let row: CGFloat = 40
+    static let plateInset: CGFloat = 8
+    static let plateRadius: CGFloat = 12
 }
 
-/// What the library lists: the tasks with notes, or everything there is.
-enum LibraryKind { case notes, archive }
-
-/// One line of the library.
+/// One card of the archive: every task is a note (owner 2026-12-22).
 struct NoteEntry: Equatable {
     let spaceId: String
     let taskId: String
@@ -29,17 +30,20 @@ struct NoteEntry: Equatable {
     /// «Space · Column», and the parent's title for a subtask.
     let place: String
     var done = false
+    /// The first picture of the task, the card's cover.
+    var cover: String?
 }
 
 @MainActor
 enum NotesIndex {
-    /// Every note (or every task) of every space, in the board's order.
-    static func all(_ store: BoardStore, kind: LibraryKind = .notes) -> [NoteEntry] {
+    /// Every task of every space, in the board's order; a blank line that
+    /// has nothing on its page is not a note.
+    static func all(_ store: BoardStore) -> [NoteEntry] {
         var result: [NoteEntry] = []
         for space in store.spaces {
             for column in space.columns {
                 let rows = store.core.snapshot(column: column.id)
-                for row in rows where row.hasNote || kind == .archive {
+                for row in rows where !row.title.isEmpty || row.hasNote || !row.images.isEmpty {
                     let words = (row.hasNote ? store.core.page(id: row.id) : [])
                         .filter { $0.kind != "image" }
                         .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -50,7 +54,7 @@ enum NotesIndex {
                     }
                     result.append(NoteEntry(
                         spaceId: space.id, taskId: row.taskId, sectionId: row.id,
-                        title: row.title, snippet: words.joined(separator: " "), place: place, done: row.done
+                        title: row.title, snippet: words.joined(separator: " "), place: place, done: row.done, cover: row.images.first
                     ))
                 }
             }
@@ -66,22 +70,23 @@ enum NotesIndex {
     }
 }
 
-/// A source list: the notes, then the spaces, the settings at the foot.
+/// A source list: the archive, then the spaces, the settings at the foot.
 @MainActor
 final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     enum Item: Equatable {
-        case notes, archive, gap, addSpace
+        case archive, gap, addSpace
         case space(id: String)
     }
 
     private let store: BoardStore
     private let table = SidebarTable()
-    private let settings = NSButton()
+    /// The settings at the foot: the same rows, never the chosen one.
+    private let foot = SidebarTable()
     private(set) var items: [Item] = []
     private var syncing = false
 
-    var shownLibrary: LibraryKind? { didSet { reload() } }
-    var onLibrary: ((LibraryKind) -> Void)?
+    var archiveShown = false { didSet { reload() } }
+    var onArchive: (() -> Void)?
     var onSpace: ((String) -> Void)?
     var onAddSpace: (() -> Void)?
     var onRenameSpace: ((String) -> Void)?
@@ -97,16 +102,21 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     override func loadView() {
         let root = NSView()
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("sidebar"))
-        column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.style = .sourceList
-        table.rowSizeStyle = .medium
-        table.dataSource = self
-        table.delegate = self
-        table.allowsEmptySelection = true
-        table.setAccessibilityLabel(L10n.Sidebar.title)
+        for (list, name) in [(table, L10n.Sidebar.title), (foot, L10n.Sidebar.settings)] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("sidebar"))
+            column.resizingMask = .autoresizingMask
+            list.addTableColumn(column)
+            list.headerView = nil
+            list.style = .plain
+            list.backgroundColor = .clear
+            list.intercellSpacing = NSSize(width: 0, height: 2)
+            // The plates are ours: glass for the chosen row, ink on hover.
+            list.selectionHighlightStyle = .none
+            list.dataSource = self
+            list.delegate = self
+            list.allowsEmptySelection = true
+            list.setAccessibilityLabel(name)
+        }
         table.menuForRow = { [weak self] row in self?.menu(for: row) }
         let scroll = NSScrollView()
         scroll.drawsBackground = false
@@ -114,15 +124,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         scroll.autohidesScrollers = true
         scroll.documentView = table
 
-        settings.title = L10n.Sidebar.settings
-        settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-        settings.imagePosition = .imageLeading
-        settings.isBordered = false
-        settings.contentTintColor = .secondaryLabelColor
-        settings.target = self
-        settings.action = #selector(openSettings)
-
-        for view in [scroll, settings] {
+        for view in [scroll, foot] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -130,9 +132,11 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: settings.topAnchor, constant: -Layout.toolbarSpacing),
-            settings.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
-            settings.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            scroll.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -Layout.toolbarSpacing),
+            foot.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            foot.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            foot.heightAnchor.constraint(equalToConstant: SidebarPreference.row + 2),
+            foot.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Layout.toolbarSpacing),
         ])
         view = root
         reload()
@@ -140,21 +144,17 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func reload() {
         guard isViewLoaded else { return }
-        items = [.notes, .archive, .gap] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
+        items = [.archive, .gap] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
         syncing = true
         defer { syncing = false }
         table.reloadData()
-        let selected: Item = switch shownLibrary {
-        case .notes: .notes
-        case .archive: .archive
-        case nil: .space(id: store.currentSpace)
-        }
+        foot.reloadData()
+        let selected: Item = archiveShown ? .archive : .space(id: store.currentSpace)
         if let row = items.firstIndex(of: selected) {
             table.selectRowIndexes([row], byExtendingSelection: false)
         }
+        table.placePlate(animated: false)
     }
-
-    @objc private func openSettings() { onSettings?() }
 
     private func menu(for row: Int) -> NSMenu? {
         guard items.indices.contains(row), case let .space(id) = items[row] else { return nil }
@@ -166,25 +166,35 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     // MARK: - Table
 
-    func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { tableView === foot ? 1 : items.count }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        SidebarRow(hovers: tableView === foot || items[row] != .gap)
+    }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        items[row] == .gap ? 12 : 30
+        tableView === table && items[row] == .gap ? 12 : SidebarPreference.row
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        switch items[row] {
+        if tableView === foot {
+            // A command, not a place.
+            onSettings?()
+            return false
+        }
+        return switch items[row] {
         case .gap: false
-        case .notes, .archive, .space, .addSpace: true
+        case .archive, .space, .addSpace: true
         }
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if tableView === foot {
+            return cell(L10n.Sidebar.settings, symbol: "gearshape", tint: .secondaryLabelColor)
+        }
         switch items[row] {
         case .gap:
             return nil
-        case .notes:
-            return cell(L10n.Sidebar.notes, symbol: "note.text", tint: .secondaryLabelColor)
         case .archive:
             return cell(L10n.Sidebar.archive, symbol: "archivebox", tint: .secondaryLabelColor)
         case .addSpace:
@@ -209,22 +219,22 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         cell.imageView = image
         cell.textField = label
         NSLayoutConstraint.activate([
-            image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 20),
             image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             image.widthAnchor.constraint(equalToConstant: 20),
             label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -20),
             label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !syncing, items.indices.contains(table.selectedRow) else { return }
+        if notification.object as? NSTableView === table, !syncing { table.placePlate(animated: true) }
+        guard notification.object as? NSTableView === table, !syncing, items.indices.contains(table.selectedRow) else { return }
         switch items[table.selectedRow] {
         case .gap: break
-        case .notes: onLibrary?(.notes)
-        case .archive: onLibrary?(.archive)
+        case .archive: onArchive?()
         case let .space(id): onSpace?(id)
         case .addSpace:
             // A command, not a place: the selection goes back.
@@ -234,11 +244,84 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 }
 
+/// One glass plate lies under the chosen row and travels to the next one.
 private final class SidebarTable: NSTableView {
     var menuForRow: ((Int) -> NSMenu?)?
+    private var plate: NSView?
+
+    func placePlate(animated: Bool) {
+        guard selectedRow >= 0 else {
+            plate?.isHidden = true
+            return
+        }
+        let target = rect(ofRow: selectedRow).insetBy(dx: SidebarPreference.plateInset, dy: 0)
+        let glass = plate ?? {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = SidebarPreference.plateRadius
+            plate = glass
+            return glass
+        }()
+        let from = glass.frame.minY
+        let travel = animated && glass.superview === self && !glass.isHidden && from != target.minY
+        addSubview(glass, positioned: .below, relativeTo: nil)
+        glass.isHidden = false
+        glass.frame = target
+        guard travel else { return }
+        glass.frame.origin.y = from
+        Glide.value(glass, "y", from: from, to: target.minY, law: PointSpring(spring: Motion.normal.eased)) {
+            [weak glass] in glass?.frame.origin.y = $0
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        if let plate, selectedRow >= 0 {
+            plate.frame.size.width = bounds.width - 2 * SidebarPreference.plateInset
+        }
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         menuForRow?(row(at: convert(event.locationInWindow, from: nil)))
     }
+}
+
+/// The hover: an even translucent plate, the chosen row's shape.
+private final class SidebarRow: NSTableRowView {
+    private let hovers: Bool
+    private let ink = NSView()
+
+    init(hovers: Bool) {
+        self.hovers = hovers
+        super.init(frame: .zero)
+        ink.wantsLayer = true
+        ink.layer?.cornerRadius = SidebarPreference.plateRadius
+        ink.layer?.cornerCurve = .continuous
+        ink.alphaValue = 0
+        addSubview(ink, positioned: .below, relativeTo: nil)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        ink.frame = bounds.insetBy(dx: SidebarPreference.plateInset, dy: 0)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard hovers, !isSelected else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            ink.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
+        }
+        Glide.alpha(ink, to: 1, law: Motion.faster.eased)
+    }
+
+    override func mouseExited(with event: NSEvent) { Glide.alpha(ink, to: 0, law: Motion.fast.eased) }
+
+    override var isSelected: Bool { didSet { if isSelected { ink.alphaValue = 0 } } }
 }
 
 /// A menu item that runs a closure.
@@ -255,111 +338,6 @@ final class ActionItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError() }
 
     @objc private func fire() { run() }
-}
-
-/// The notes (or the whole archive) of every space, each with the task it
-/// belongs to. Stands where the columns do; a click opens the task in the
-/// pane, Esc goes back to the board.
-@MainActor
-final class LibraryView: NSView, NSTableViewDataSource, NSTableViewDelegate {
-    private let store: BoardStore
-    let kind: LibraryKind
-    private let table = NSTableView()
-    private let scroll = NSScrollView()
-    private let empty = NSTextField(labelWithString: "")
-    private(set) var entries: [NoteEntry] = []
-    var onOpen: ((NoteEntry) -> Void)?
-    var onClose: (() -> Void)?
-
-    override func cancelOperation(_ sender: Any?) { onClose?() }
-
-    init(store: BoardStore, kind: LibraryKind) {
-        self.store = store
-        self.kind = kind
-        super.init(frame: .zero)
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("note"))
-        column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.style = .inset
-        table.backgroundColor = .clear
-        table.rowHeight = 64
-        table.dataSource = self
-        table.delegate = self
-        table.target = self
-        table.action = #selector(clicked)
-        table.setAccessibilityLabel(kind == .notes ? L10n.Sidebar.notes : L10n.Sidebar.archive)
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = table
-        // The window's footer (search, timer) floats over the list's end.
-        scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets.bottom = 64
-        empty.textColor = .secondaryLabelColor
-        for view in [scroll, empty] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            empty.centerXAnchor.constraint(equalTo: centerXAnchor),
-            empty.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    func reload() {
-        let next = NotesIndex.matching(NotesIndex.all(store, kind: kind), store.filterText)
-        empty.stringValue = store.filterText != nil ? L10n.Sidebar.notesNothing
-            : kind == .notes ? L10n.Sidebar.notesEmpty : L10n.Sidebar.archiveEmpty
-        empty.isHidden = !next.isEmpty
-        guard next != entries else { return }
-        entries = next
-        table.reloadData()
-    }
-
-    @objc private func clicked() {
-        guard entries.indices.contains(table.clickedRow) else { return }
-        onOpen?(entries[table.clickedRow])
-    }
-
-    func focusList() { window?.makeFirstResponder(table) }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let entry = entries[row]
-        let title = NSTextField(labelWithString: entry.done ? "✓ \(entry.title)" : entry.title)
-        title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        let snippet = NSTextField(labelWithString: entry.snippet)
-        snippet.textColor = .secondaryLabelColor
-        let place = NSTextField(labelWithString: entry.place)
-        place.textColor = .tertiaryLabelColor
-        place.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        for label in [title, snippet, place] {
-            label.lineBreakMode = .byTruncatingTail
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        let stack = NSStackView(views: entry.snippet.isEmpty ? [title, place] : [title, snippet, place])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 2
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let cell = NSTableCellView()
-        cell.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-            stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
-            stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
-        return cell
-    }
 }
 
 extension MainWindowFactory.Scene {
@@ -380,6 +358,7 @@ extension MainWindowFactory.Scene {
     }
 
     func setSidebar(_ on: Bool) {
+        closeArchivePopup()
         if sidebar == nil {
             guard on else { return }
             addSidebar(collapsed: true)
@@ -396,25 +375,51 @@ extension MainWindowFactory.Scene {
         }
     }
 
-    func showLibrary(_ kind: LibraryKind) {
-        board.showLibrary(kind) { [weak self] in self?.onOpenNote?($0) }
+    /// With the sidebar the archive is a page of its own; with the tabs it
+    /// is a popup over the board (owner 2026-12-22).
+    func showArchive() {
+        let open: (NoteEntry) -> Void = { [weak self] in self?.onOpenNote?($0) }
+        if sidebarShown {
+            closeArchivePopup()
+            board.showLibrary(true, open: open)
+        } else if archivePopup == nil, let head = window.contentView?.superview {
+            board.flushPendingEdits()
+            let popup = ArchivePopup(store: board.store)
+            popup.library.onOpen = { [weak self] note in
+                self?.closeArchivePopup()
+                open(note)
+            }
+            popup.onClose = { [weak self] in self?.closeArchivePopup() }
+            popup.present(in: head)
+            archivePopup = popup
+        }
+    }
+
+    func closeArchivePopup() {
+        archivePopup?.removeFromSuperview()
+        archivePopup = nil
+    }
+
+    func closeArchive() {
+        closeArchivePopup()
+        board.showLibrary(false)
     }
 
     /// ⇧⌘A: the archive and back.
     func toggleArchive() {
-        if board.library?.kind == .archive {
-            board.showLibrary(nil)
+        if archivePopup != nil || board.library != nil {
+            closeArchive()
         } else {
-            showLibrary(.archive)
+            showArchive()
         }
     }
 
     private func addSidebar(collapsed: Bool) {
         guard let store = sidebarStore else { return }
         let list = SidebarViewController(store: store)
-        list.onLibrary = { [weak self] in self?.showLibrary($0) }
+        list.onArchive = { [weak self] in self?.showArchive() }
         list.onSpace = { [weak self] id in
-            self?.board.showLibrary(nil)
+            self?.board.showLibrary(false)
             self?.board.selectSpace(id)
         }
         list.onAddSpace = { [weak self] in self?.board.spaceTabs.onAdd?() }
@@ -431,8 +436,8 @@ extension MainWindowFactory.Scene {
         sidebar = (item, list)
         split.insertSplitViewItem(item, at: 0)
 
-        list.shownLibrary = board.library?.kind
-        board.onLibraryShown = { [weak list] kind in list?.shownLibrary = kind }
+        list.archiveShown = board.library != nil
+        board.onLibraryShown = { [weak list] shown in list?.archiveShown = shown }
         board.onSpaceSign = { [weak list] in list?.reload() }
         sidebarWatches.append(NotificationCenter.default.addObserver(
             forName: BoardStore.spaceChanged, object: nil, queue: .main
@@ -444,7 +449,7 @@ extension MainWindowFactory.Scene {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.board.tabScroller.isHidden = !shut
-                if shut { self.board.showLibrary(nil) }
+                if shut { self.board.showLibrary(false) }
                 if !FocusMode.isOn { SidebarPreference.isOn = !shut }
             }
         })

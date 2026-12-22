@@ -687,7 +687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             search.fold()
         }
         // The library lies over the board and would hide the task.
-        scene.board.showLibrary(nil)
+        scene.closeArchive()
         scene.board.selectSpace(space)
         if FocusMode.isOn {
             noteWindows?.show(taskId)
@@ -702,7 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The caret on the «new task» line.
     func paletteNewTask() {
         showMainWindow()
-        scene?.board.showLibrary(nil)
+        scene?.closeArchive()
         scene?.board.focusNewTask()
     }
 

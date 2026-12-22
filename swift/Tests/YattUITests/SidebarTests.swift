@@ -55,13 +55,24 @@ final class SidebarTests: XCTestCase {
         try store.dispatch([.appendNote(id: row.id, markdown: "текст заметки")])
         XCTAssertTrue(
             NotesIndex.all(store).contains { $0.taskId == row.taskId && $0.snippet.contains("текст заметки") },
-            "a task with words is missing from the notes"
+            "a task with words is missing from the archive"
         )
         scene.toggleArchive()
-        let library = try XCTUnwrap(scene.board.library)
+        XCTAssertNil(scene.board.library, "with the tabs the archive is a popup, not a page")
+        let library = try XCTUnwrap(scene.archivePopup?.library)
         let count = store.spaces.flatMap(\.columns).reduce(0) { $0 + store.core.snapshot(column: $1.id).count }
         XCTAssertEqual(library.entries.count, count, "the archive dropped tasks")
-        XCTAssertGreaterThanOrEqual(NotesIndex.all(store, kind: .archive).count, NotesIndex.all(store).count)
+        scene.toggleArchive()
+        XCTAssertNil(scene.archivePopup)
+    }
+
+    func test_with_the_sidebar_the_archive_is_a_page() throws {
+        let scene = makeScene()
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        scene.toggleArchive()
+        XCTAssertNotNil(scene.board.library, "the sidebar's archive opened as a popup")
+        XCTAssertNil(scene.archivePopup)
         scene.toggleArchive()
         XCTAssertNil(scene.board.library)
     }

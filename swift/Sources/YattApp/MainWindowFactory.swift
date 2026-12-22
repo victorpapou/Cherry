@@ -50,6 +50,8 @@ final class MainWindowFactory {
         var sidebar: (item: NSSplitViewItem, list: SidebarViewController)?
         var sidebarWatches: [Any] = []
         var sidebarStore: BoardStore?
+        /// The archive over the board, when the sidebar is away.
+        var archivePopup: ArchivePopup?
 
         /// The scene's own callback (the AppDelegate wires it to the
         /// update check).
