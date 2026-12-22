@@ -299,6 +299,7 @@ final class DetailPaneView: NSView {
             scrollView.contentInsets.bottom = bottomRoom
         }
         super.layout()
+        finder?.frame = findFrame
         placeCheck()
         fadeHead()
     }
@@ -397,6 +398,7 @@ final class DetailPaneView: NSView {
             else if !after.isEmpty, before.starts(with: after) { push(-1) }
         }
         if !sameTask {
+            endFind()
             body?.text.closeVideos()
             body?.text.flush()
         }
@@ -513,6 +515,39 @@ final class DetailPaneView: NSView {
     /// The page editor, for tests.
     var pageEditor: ColumnTextView? { page?.editor }
     var bodyEditor: PageBodyTextView? { body?.text }
+
+    // MARK: - ⌘P's capsule
+
+    private(set) var finder: NoteFind?
+
+    /// Where the capsule stands: the middle of the page's foot, clear of the timer.
+    var findFrame: NSRect {
+        let width = min(NoteFind.width, bounds.width - 32)
+        let gap = max(16, bottomRoom)
+        let y = isFlipped ? bounds.height - gap - NoteFind.height : gap
+        return NSRect(x: ((bounds.width - width) / 2).rounded(), y: y, width: width, height: NoteFind.height)
+    }
+
+    @discardableResult
+    func startFind(_ query: String) -> NoteFind? {
+        endFind()
+        guard let text = body?.text else { return nil }
+        let view = NoteFind(text: text, query: query)
+        view.onClose = { [weak self] in
+            self?.endFind()
+            self?.window?.makeFirstResponder(self?.body?.text)
+        }
+        addSubview(view)
+        view.frame = findFrame
+        finder = view
+        return view
+    }
+
+    func endFind() {
+        body?.text.find = nil
+        finder?.removeFromSuperview()
+        finder = nil
+    }
 }
 
 /// A title too long for its room melts away at the end instead of «…».
@@ -696,6 +731,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// ⌫ at the head of the text: the first line goes to the row above.
     var onMergeUp: ((_ words: String, _ rest: [PageItem]?) -> Void)?
     var onEscape: (() -> Void)?
+
+    /// The words the ⌘P capsule lights in this note, and the place it stands on.
+    var find: (query: String, at: Int)? { didSet { needsDisplay = true } }
 
     static let textAttributes: [NSAttributedString.Key: Any] = {
         let paragraph = NSMutableParagraphStyle()
@@ -1682,6 +1720,14 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             }
         }
         SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
+        if let find {
+            for (index, hit) in NoteFind.hits(in: string, query: find.query).enumerated() {
+                let rects = SoftSelection.rects(self, hit)
+                SoftSelection.fill(rects, SoftSelection.found)
+                // The place the capsule stands on: twice as strong.
+                if index == find.at { SoftSelection.fill(rects, SoftSelection.found) }
+            }
+        }
         if let query = store?.filterText?.trimmingCharacters(in: .whitespaces), !query.isEmpty {
             for hit in SoftSelection.matches(self, query) {
                 SoftSelection.fill(SoftSelection.rects(self, hit), SoftSelection.found)

@@ -90,3 +90,45 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(found.first?.items.first?.detail.contains("рецепт пирога"), true)
     }
 }
+
+final class NoteFindTests: XCTestCase {
+    func testEveryWordIsFoundOnItsOwn() {
+        let hits = NoteFind.hits(in: "Ёлка стоит. Купить шары и елку", query: "елк купить")
+        XCTAssertEqual(hits.map(\.location), [0, 12, 26])
+    }
+
+    func testOverlappingWordsAreOnePlace() {
+        XCTAssertEqual(NoteFind.hits(in: "заметка", query: "замет метка"), [NSRange(location: 0, length: 7)])
+    }
+
+    func testNoWordsNoPlaces() {
+        XCTAssertEqual(NoteFind.hits(in: "заметка", query: "   "), [])
+    }
+}
+
+/// ⌘P on a found note: the palette shrinks into the capsule and comes back
+/// whole the next time.
+@MainActor
+final class PaletteCapsuleTests: XCTestCase {
+    func testPaletteLeavesForTheCapsuleAndReturnsFull() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let palette = CommandPalette()
+        let items = (1 ... 30).map { PaletteItem(kind: .command, title: "\($0)") }
+        palette.show(items, over: window)
+        defer { palette.close() }
+        var arrived = false
+        palette.morph(to: NSRect(x: 100, y: 100, width: 360, height: 40)) { arrived = true }
+        let end = Date().addingTimeInterval(3)
+        while !arrived || palette.isOpen, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertTrue(arrived)
+        XCTAssertFalse(palette.isOpen)
+        palette.show(items, over: window)
+        let card = try XCTUnwrap(palette.field.window?.contentView?.subviews.first)
+        XCTAssertEqual(card.frame.size, NSSize(width: CommandPalette.width, height: CommandPalette.maxHeight))
+        XCTAssertEqual(palette.field.superview?.subviews.map(\.alphaValue).min(), 1)
+    }
+}

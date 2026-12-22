@@ -33,6 +33,8 @@ final class NoteWindows: NSObject, NSWindowDelegate {
     /// The tasks whose notes stand open.
     var openTaskIds: [String] { Array(windows.keys) }
 
+    func pane(of taskId: String) -> DetailPaneView? { windows[taskId]?.pane }
+
     /// The notes that stood open at the last quit come back; the tasks that
     /// are gone are skipped quietly (owner 2026-12-15).
     func restore(_ taskIds: [String]) {

@@ -19,6 +19,7 @@ import YattUI
 @MainActor
 final class InspectorViewController: NSViewController {
     private let content = DetailPaneView()
+    var detail: DetailPaneView { content }
 
     var onTick: ((String, () -> Void) -> Void)? {
         get { content.onTick }

@@ -15,6 +15,31 @@ extension AppDelegate {
         palette.show(paletteCommands() + paletteTasks(), over: scene.window)
     }
 
+    /// Opens a note found by its words and turns the palette into the capsule
+    /// at the foot of its page.
+    func paletteFind(_ query: String, taskId: String, space: String, column: ColumnId) {
+        guard let scene else { return }
+        palette.hold()
+        // A shut panel slides in first: the capsule needs its final place.
+        let slides = !FocusMode.isOn && !scene.isInspectorShown
+        paletteOpen(taskId, space: space, column: column)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (slides ? 0.35 : 0.02)) { [weak self] in
+            guard let self, let scene = self.scene else { return }
+            let pane = FocusMode.isOn ? noteWindows?.pane(of: taskId) : scene.pane.detail
+            guard let pane, let window = pane.window else { return palette.close() }
+            window.layoutIfNeeded()
+            let target = window.convertToScreen(pane.convert(pane.findFrame, to: nil))
+            palette.morph(to: target) { [weak pane, weak window] in
+                guard let pane, let window, let find = pane.startFind(query) else { return }
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(find.field)
+                // The caret after the words, not all of them taken.
+                find.field.currentEditor()?.selectedRange = NSRange(location: find.field.stringValue.utf16.count, length: 0)
+                find.reveal()
+            }
+        }
+    }
+
     private func paletteCommands() -> [PaletteItem] {
         guard let store, let scene else { return [] }
         func command(_ key: String, _ symbol: String, _ keys: String = "", _ run: @escaping () -> Void) -> PaletteItem {
@@ -67,9 +92,13 @@ extension AppDelegate {
                     guard row.hasNote else { continue }
                     let body = store.core.page(id: row.id)
                         .filter { $0.kind != "image" }.map(\.text).joined(separator: "\n")
-                    notes.append(PaletteItem(
+                    var note = PaletteItem(
                         kind: .note, title: title, detail: place, body: body, symbol: "note.text", run: open
-                    ))
+                    )
+                    note.found = { [weak self] query in
+                        self?.paletteFind(query, taskId: row.taskId, space: space.id, column: column.id)
+                    }
+                    notes.append(note)
                 }
             }
         }

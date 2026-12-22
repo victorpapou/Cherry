@@ -101,6 +101,8 @@ final class MainWindowFactory {
         }
 
         /// Open the pane if it is collapsed.
+        var isInspectorShown: Bool { !inspectorItem.isCollapsed }
+
         func showInspector() {
             guard inspectorItem.isCollapsed else { return }
             split.toggleInspector(nil)

@@ -14,6 +14,9 @@ struct PaletteItem {
     var body = ""
     var symbol = ""
     var run: () -> Void = {}
+    /// A note found by its words: opens it and takes the palette along,
+    /// with the query, in place of `run`.
+    var found: ((String) -> Void)?
 }
 
 /// Which lines answer the query. Pure, for the tests.
@@ -110,6 +113,11 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private let empty = NSTextField(labelWithString: L10n.text("palette-empty"))
+    private let plate = PalettePlate(frame: .zero)
+    private let shadow = PaletteShadow(frame: .zero)
+    private let glass = NSGlassEffectView()
+    /// On the way into the capsule: the keys may go, the plate stays.
+    private var morphing = false
     private var items: [PaletteItem] = []
     private var rows: [Row] = []
     /// What to show once the window is back from the Dock.
@@ -135,10 +143,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
         let full = NSRect(x: 0, y: 0, width: width, height: height)
         card.frame = full.offsetBy(dx: margin, dy: margin)
-        let shadow = PaletteShadow(frame: full)
+        shadow.frame = full
         shadow.autoresizingMask = [.width, .height]
         card.addSubview(shadow)
-        let glass = NSGlassEffectView(frame: full)
+        glass.frame = full
         glass.cornerRadius = Self.radius
         // As the reference: the back melts into soft spots under a light
         // tone, not under a flat fill.
@@ -155,7 +163,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.contentView?.addSubview(card)
 
         // The thin edge.
-        let plate = PalettePlate(frame: full)
+        plate.frame = full
         plate.autoresizingMask = [.width, .height]
         root.addSubview(plate)
 
@@ -250,6 +258,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     private func present(_ items: [PaletteItem], over window: NSWindow) {
         self.items = items
+        restore()
         field.stringValue = ""
         refresh()
         let frame = window.frame
@@ -269,6 +278,70 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }
     }
 
+    // MARK: - Into the capsule
+
+    /// Keeps the plate up while its note opens, whoever takes the keys.
+    func hold() { morphing = true }
+
+    /// The same plate shrinks into the capsule at `target` (on screen), its
+    /// words melting away; `done` puts the live capsule in its place.
+    func morph(to target: NSRect, done: @escaping () -> Void) {
+        morphing = true
+        guard panel.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            done()
+            return vanish()
+        }
+        let now = panel.convertToScreen(card.convert(card.bounds, to: nil))
+        let room = now.union(target).insetBy(dx: -Self.margin, dy: -Self.margin)
+        root.autoresizesSubviews = false
+        panel.setFrame(room, display: false)
+        let from = now.offsetBy(dx: -room.minX, dy: -room.minY)
+        let to = target.offsetBy(dx: -room.minX, dy: -room.minY)
+        card.frame = from
+        plate.frame = root.bounds
+        round(target.height / 2)
+        for view in root.subviews where view !== plate {
+            Glide.alpha(view, to: 0, law: Motion.faster.eased)
+        }
+        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+        Glide.value(self, "capsule", from: 0, to: 1, law: Motion.normal.eased, apply: { [weak self] t in
+            guard let self else { return }
+            card.frame = NSRect(
+                x: mix(from.minX, to.minX, t), y: mix(from.minY, to.minY, t),
+                width: mix(from.width, to.width, t), height: mix(from.height, to.height, t)
+            )
+            plate.frame = root.bounds
+        }, done: { [weak self] in
+            done()
+            self?.vanish()
+        })
+    }
+
+    private func vanish() {
+        let parent = panel.parent
+        parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        morphing = false
+    }
+
+    private func round(_ radius: CGFloat) {
+        glass.cornerRadius = radius
+        root.layer?.cornerRadius = radius
+        plate.radius = radius
+        shadow.radius = radius
+    }
+
+    /// Undoes what the last morph did to the plate.
+    private func restore() {
+        morphing = false
+        panel.setContentSize(NSSize(width: Self.width + Self.margin * 2, height: Self.maxHeight + Self.margin * 2))
+        card.frame = NSRect(x: Self.margin, y: Self.margin, width: Self.width, height: Self.maxHeight)
+        plate.frame = root.bounds
+        root.autoresizesSubviews = true
+        for view in root.subviews { view.alphaValue = 1 }
+        round(Self.radius)
+    }
+
     func close() {
         guard panel.isVisible else { return }
         let parent = panel.parent
@@ -279,6 +352,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     @objc private func resigned() {
         // Another window took the keys: it keeps them.
+        guard !morphing else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
     }
@@ -340,6 +414,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     func runSelected() {
         guard rows.indices.contains(table.selectedRow), case let .item(item) = rows[table.selectedRow]
         else { return }
+        if let found = item.found { return found(field.stringValue) }
         close()
         item.run()
     }
@@ -402,8 +477,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
 /// The soft shadow under the plate, cut out beneath it so it does not show
 /// through.
-private final class PaletteShadow: NSView {
+final class PaletteShadow: NSView {
     private let cut = CAShapeLayer()
+    var radius = CommandPalette.radius { didSet { needsLayout = true } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -427,7 +503,7 @@ private final class PaletteShadow: NSView {
 
     override func layout() {
         super.layout()
-        let shape = NSBezierPath.smooth(bounds, radius: CommandPalette.radius).cgPath
+        let shape = NSBezierPath.smooth(bounds, radius: radius).cgPath
         let hole = CGMutablePath()
         hole.addRect(bounds.insetBy(dx: -100, dy: -100))
         hole.addPath(shape)
@@ -441,6 +517,8 @@ private final class PaletteShadow: NSView {
 
 /// The plate's hairline edge; the material under it is the glass.
 final class PalettePlate: NSView {
+    var radius = CommandPalette.radius { didSet { needsDisplay = true } }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         layerContentsRedrawPolicy = .duringViewResize
@@ -450,7 +528,7 @@ final class PalettePlate: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let edge = NSBezierPath.smooth(bounds.insetBy(dx: 0.25, dy: 0.25), radius: CommandPalette.radius - 0.25)
+        let edge = NSBezierPath.smooth(bounds.insetBy(dx: 0.25, dy: 0.25), radius: radius - 0.25)
         edge.lineWidth = 0.5
         NSColor.separatorColor.setStroke()
         edge.stroke()
