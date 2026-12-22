@@ -67,44 +67,71 @@ enum Keyboard {
     }
 }
 
-/// A key the size of a space's plate, a little thicker underneath; held, the
-/// face goes down into that edge.
+/// A square key, flat until held; held, it sinks into a hollow in the same
+/// place (owner 2026-12-23).
 @MainActor
 enum Keycap {
     /// One key for the whole app (owner 2026-12-19): in a line of text, in the
     /// empty pane and in the help sheet.
-    private static let face: CGFloat = 15
-    private static let travel: CGFloat = 2.5
-    static let height = face + travel
+    private static let face: CGFloat = 17
+    /// Room under the face for the light lip of a held key.
+    private static let lip: CGFloat = 0.5
+    static let height = face + lip
     private static var font: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
 
     static func width(_ text: String) -> CGFloat {
-        max(21, ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width) + 10)
+        max(face, ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width) + 10)
     }
 
     /// Draws into an unflipped `rect`.
     static func draw(_ text: String, in rect: NSRect, pressed: Bool, lit: Bool = false) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        // The edge under the face: what says the key goes down.
-        NSColor(white: dark ? 0.19 : 0.91, alpha: 1).setFill()
-        TaskImages.continuous(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face), 5).fill()
-        let top = NSRect(
-            x: rect.minX, y: rect.minY + (pressed ? 0.25 : travel), width: rect.width, height: face
-        )
-        let path = TaskImages.continuous(top, 5)
-        NSColor(white: dark ? (pressed ? 0.22 : 0.27) : (pressed ? 0.92 : 1), alpha: 1).setFill()
+        let key = NSRect(x: rect.minX, y: rect.minY + lip, width: rect.width, height: face)
+        let path = TaskImages.continuous(key, 4.5)
+        let fill: CGFloat = dark ? (pressed ? 0.19 : 0.27) : (pressed ? 0.925 : 1)
+        NSColor(white: fill, alpha: 1).setFill()
         if lit { Palette.accent.setFill() }
         path.fill()
-        let rim = TaskImages.continuous(top.insetBy(dx: 0.25, dy: 0.25), 4.75)
-        NSColor(white: dark ? 1 : 0, alpha: 0.14).setStroke()
+        if pressed {
+            // The hollow: a shadow falling from the upper edge.
+            hollow(path, alpha: dark ? 0.3 : 0.28, blur: dark ? 1 : 3, drop: dark ? 0.75 : 1.5)
+        }
+        let rim = TaskImages.continuous(key.insetBy(dx: 0.25, dy: 0.25), 4.25)
+        NSColor(white: dark ? 1 : 0, alpha: dark ? (pressed ? 0.14 : 0.12) : (pressed ? 0.18 : 0.12)).setStroke()
         rim.lineWidth = 0.5
         rim.stroke()
+        if pressed, !dark {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: NSRect(x: key.minX - 1, y: rect.minY - 1, width: key.width + 2, height: 5)).addClip()
+            let light = TaskImages.continuous(key.insetBy(dx: -0.25, dy: -0.25), 4.75)
+            light.lineWidth = 0.5
+            NSColor.white.setStroke()
+            light.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+        }
         let label = NSAttributedString(string: text, attributes: [
             .font: font,
             .foregroundColor: lit ? NSColor.white : pressed ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
         let size = label.size()
-        label.draw(at: NSPoint(x: top.midX - size.width / 2, y: top.midY - size.height / 2))
+        label.draw(at: NSPoint(x: key.midX - size.width / 2, y: key.midY - size.height / 2))
+    }
+
+    /// A shadow inside `path`, cast by everything around it.
+    private static func hollow(_ path: NSBezierPath, alpha: CGFloat, blur: CGFloat, drop: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        let around = NSBezierPath(rect: path.bounds.insetBy(dx: -20, dy: -20))
+        around.append(path)
+        around.windingRule = .evenOdd
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(alpha)
+        shadow.shadowBlurRadius = blur
+        shadow.shadowOffset = NSSize(width: 0, height: -drop)
+        shadow.set()
+        NSColor.black.setFill()
+        around.fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
