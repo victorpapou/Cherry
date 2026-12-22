@@ -52,10 +52,11 @@ final class NoteFind: NSView, NSTextFieldDelegate {
     init(text: PageBodyTextView, query: String) {
         self.text = text
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.height))
+        under.scale = 0.4
         addSubview(under)
         material.contentView = root
         addSubview(material)
-        root.addSubview(plate)
+        addSubview(plate)
         round(Self.height / 2)
 
         icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
@@ -98,7 +99,8 @@ final class NoteFind: NSView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        for view in [under, material, root, plate] as [NSView] { view.frame = bounds }
+        for view in [under, material, root] as [NSView] { view.frame = bounds }
+        plate.frame = bounds.insetBy(dx: -PalettePlate.line, dy: -PalettePlate.line)
         let mid = bounds.height / 2
         icon.frame = NSRect(x: 14, y: mid - 8, width: 16, height: 16)
         var right = bounds.width - 8
@@ -154,7 +156,7 @@ final class NoteFind: NSView, NSTextFieldDelegate {
                 width: mix(from.width, to.width, t), height: mix(from.height, to.height, t)
             )
             round(arriving ? mix(big, small, t) : mix(small, big, t))
-            for view in root.subviews where view !== plate {
+            for view in root.subviews {
                 view.alphaValue = min(max(arriving ? t : 1 - t * 2, 0), 1)
             }
             layoutSubtreeIfNeeded()
