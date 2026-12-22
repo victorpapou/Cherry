@@ -21,16 +21,16 @@ private enum Card {
     static var font: NSFont { .systemFont(ofSize: Typography.propSize) }
     /// Between the card's parts.
     static let gap: CGFloat = 4
+    /// From the plate to the name.
+    static let chipGap: CGFloat = 8
     /// One line height for every word of the card, wrapped or not (owner
     /// 2026-12-22), and the words in its middle.
-    static let line: CGFloat = 20
+    static let line: CGFloat = 18
     static var lineShift: CGFloat {
         ((line - (font.ascender - font.descender)) / 2 * 2).rounded() / 2
     }
-    /// The editor's box, scaled with the words, and a bullet's dot.
-    static var box: CGFloat {
-        (Layout.checkboxSize * Typography.propSize / Typography.taskSize).rounded()
-    }
+    /// The editor's box, smaller, and a bullet's dot.
+    static let box: CGFloat = 12
     static let dot: CGFloat = 4
     /// From a line's sign to its words, a box's and a bullet's alike.
     static let signGap: CGFloat = 6
@@ -477,7 +477,7 @@ final class CardView: NSView {
         let chipTop = covered ? Card.cover - Card.chip / 2 : Card.padding
         chip.frame = NSRect(x: Card.padding, y: chipTop, width: Card.chip, height: Card.chip)
         cut()
-        title.frame = NSRect(x: left, y: chip.frame.maxY + Card.gap, width: wide, height: height(title))
+        title.frame = NSRect(x: left, y: chip.frame.maxY + Card.chipGap, width: wide, height: height(title))
         var end = title.frame.maxY
         if !words.isHidden {
             words.frame = NSRect(x: left, y: end + Card.gap, width: wide, height: height(words))
