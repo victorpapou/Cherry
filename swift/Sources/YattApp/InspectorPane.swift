@@ -72,6 +72,7 @@ final class InspectorViewController: NSViewController {
         view = root
         // From the window's own edge down to the end of the bar, and still.
         content.fadeTop = 52
+        content.bottomRoom = Layout.columnFooterHeight
         content.bleeds = true
 
         content.translatesAutoresizingMaskIntoConstraints = false

@@ -33,6 +33,9 @@ final class DetailPaneView: NSView {
     }()
     /// How far into the titlebar's strip the page starts.
     var topTrim: CGFloat = 10
+    /// The room the floating timer takes at the foot: the page scrolls clear
+    /// of it, so it never covers the last subtask.
+    var bottomRoom: CGFloat = 0
     /// The page's margin at the sides: a note window stands it under its
     /// lights (owner 2026-12-14).
     var sideInset = Layout.paneContentX {
@@ -291,6 +294,9 @@ final class DetailPaneView: NSView {
             let atTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top + 0.5
             scrollView.contentInsets.top = top
             if atTop { scrollView.contentView.scroll(to: NSPoint(x: 0, y: -top)) }
+        }
+        if scrollView.contentInsets.bottom != bottomRoom {
+            scrollView.contentInsets.bottom = bottomRoom
         }
         super.layout()
         placeCheck()
