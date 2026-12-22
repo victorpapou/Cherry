@@ -446,30 +446,30 @@ extension MainWindowFactory.Scene {
         }
     }
 
-    /// With the sidebar the archive is a page of its own; with the tabs it
-    /// is a popup over the board (owner 2026-12-22).
-    func showArchive() {
-        let open: (NoteEntry) -> Void = { [weak self] in self?.onOpenNote?($0) }
-        if sidebarShown {
-            closeArchivePopup()
-            board.showLibrary(true, open: open)
-        } else if archivePopup == nil, let head = window.contentView?.superview {
-            board.flushPendingEdits()
-            let popup = ArchivePopup(store: board.store)
-            popup.library.onOpen = { [weak self] note in
-                self?.closeArchivePopup()
-                open(note)
-            }
-            popup.onClose = { [weak self] in self?.closeArchivePopup() }
-            popup.present(in: head)
-            archivePopup = popup
-        }
+    /// The sidebar's row opens the archive as a page of its own.
+    func showArchivePage() {
+        closeArchivePopup()
+        board.showLibrary(true) { [weak self] in self?.onOpenNote?($0) }
     }
 
-    func closeArchivePopup() {
-        archivePopup?.removeFromSuperview()
-        archivePopup = nil
+    /// Everywhere else it comes in the palette's window (owner 2026-12-22).
+    func showArchiveWindow() {
+        guard archivePopup == nil else { return }
+        board.flushPendingEdits()
+        let popup = ArchiveWindow(store: board.store)
+        popup.library.onOpen = { [weak self] note in
+            self?.closeArchivePopup()
+            self?.onOpenNote?(note)
+        }
+        popup.onClose = { [weak self] in
+            self?.archivePopup = nil
+            self?.archiveShutAt = ProcessInfo.processInfo.systemUptime
+        }
+        archivePopup = popup
+        popup.present(over: window)
     }
+
+    func closeArchivePopup() { archivePopup?.close() }
 
     func closeArchive() {
         closeArchivePopup()
@@ -481,14 +481,21 @@ extension MainWindowFactory.Scene {
         if archivePopup != nil || board.library != nil {
             closeArchive()
         } else {
-            showArchive()
+            showArchiveWindow()
         }
+    }
+
+    /// The bar's button. Its own press already shut an open window by taking
+    /// the keys: that press must not open it again.
+    func pressArchive() {
+        guard !FocusMode.isOn, ProcessInfo.processInfo.systemUptime - archiveShutAt > 0.4 else { return }
+        toggleArchive()
     }
 
     private func addSidebar(collapsed: Bool) {
         guard let store = sidebarStore else { return }
         let list = SidebarViewController(store: store)
-        list.onArchive = { [weak self] in self?.showArchive() }
+        list.onArchive = { [weak self] in self?.showArchivePage() }
         list.onSpace = { [weak self] id in
             self?.board.showLibrary(false)
             self?.board.selectSpace(id)

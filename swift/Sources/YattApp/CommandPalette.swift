@@ -105,13 +105,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private static let rowGap: CGFloat = 2
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
-    /// Room round the plate for its shadow.
-    private static let margin: CGFloat = 128
-
-    private let panel: GlassMenu.KeyPanel
-    /// Shadow, glass and everything on it: it grows and shrinks with the list.
-    private let card = NSView()
-    private let root = NSView()
+    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.width, height: CommandPalette.maxHeight))
+    private var panel: NSPanel { shell.panel }
+    private var card: NSView { shell.card }
+    private var root: NSView { shell.root }
     let field = NSTextField()
     private let table = NSTableView()
     private let scroll = NSScrollView()
@@ -130,44 +127,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     override init() {
         let width = Self.width
         let height = Self.maxHeight
-        let margin = Self.margin
-        panel = GlassMenu.KeyPanel(
-            contentRect: NSRect(x: 0, y: 0, width: width + margin * 2, height: height + margin * 2),
-            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
-        )
         super.init()
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = true
-        panel.isRestorable = false
-
-        let full = NSRect(x: 0, y: 0, width: width, height: height)
-        card.frame = full.offsetBy(dx: margin, dy: margin)
-        let shadow = PaletteShadow(frame: full)
-        shadow.autoresizingMask = [.width, .height]
-        card.addSubview(shadow)
-        let material = PaletteMaterial(frame: full)
-        material.radius = Self.radius
-        material.autoresizingMask = [.width, .height]
-        root.frame = full
-        root.autoresizingMask = [.width, .height]
-        root.wantsLayer = true
-        root.layer?.cornerRadius = Self.radius
-        root.layer?.cornerCurve = .continuous
-        root.layer?.masksToBounds = true
-        material.contentView = root
-        card.addSubview(material)
-        // The hairline and the rim stand over the glass, outside its mask.
-        let plate = PalettePlate(frame: full.insetBy(dx: -PalettePlate.line, dy: -PalettePlate.line))
-        plate.autoresizingMask = [.width, .height]
-        card.addSubview(plate)
-        panel.contentView?.addSubview(card)
-        // The shadow's room is wide: a click there is a click outside.
-        let outside = NSClickGestureRecognizer(target: self, action: #selector(clickedAround(_:)))
-        outside.delaysPrimaryMouseButtonEvents = false
-        panel.contentView?.addGestureRecognizer(outside)
+        shell.onOutside = { [weak self] in self?.close() }
+        shell.onResign = { [weak self] in self?.resigned() }
 
         // Everything hangs from the top; only the list's height changes.
         let top = height - Self.fieldHeight
@@ -227,9 +189,6 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         empty.frame = NSRect(x: 0, y: (Self.rowHeight + Self.inset * 2 - 18) / 2, width: width, height: 18)
         root.addSubview(empty)
 
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(resigned), name: NSWindow.didResignKeyNotification, object: panel
-        )
     }
 
     /// Shows the palette over `window`, the field empty and focused.
@@ -265,28 +224,11 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         morphing = false
         field.stringValue = query
         refresh()
-        panel.setFrameOrigin(origin(over: window))
         size(animated: false)
-        panel.appearance = window.appearance
-        panel.contentView?.alphaValue = 0
-        window.addChildWindow(panel, ordered: .above)
-        // Over everything of the app's own, as the glass menus stand; set
-        // after the adoption, which hands the child its parent's level.
-        panel.level = .popUpMenu
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(field)
+        shell.present(over: window, focus: field)
         placeScroller()
         // The caret after the words, not all of them taken.
         field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
-        if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }
-    }
-
-    private func origin(over window: NSWindow) -> NSPoint {
-        let frame = window.frame
-        return NSPoint(
-            x: (frame.midX - Self.width / 2 - Self.margin).rounded(),
-            y: (frame.maxY - min(120, frame.height * 0.15) - Self.maxHeight - Self.margin).rounded()
-        )
     }
 
     // MARK: - Into the capsule and back
@@ -299,7 +241,8 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         self.items = items
         field.stringValue = query
         refresh()
-        return card.frame.offsetBy(dx: origin(over: window).x, dy: origin(over: window).y)
+        let origin = shell.origin(over: window)
+        return card.frame.offsetBy(dx: origin.x, dy: origin.y)
     }
 
     /// Keeps the plate up while its note opens, whoever takes the keys.
@@ -318,26 +261,20 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     }
 
     private func vanish() {
-        let parent = panel.parent
-        parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
+        shell.dismiss(keyBack: false)
         panel.ignoresMouseEvents = false
         morphing = false
     }
 
     func close() {
         guard panel.isVisible else { return }
-        let parent = panel.parent
-        parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
-        if NSApp.isActive { parent?.makeKey() }
+        shell.dismiss()
     }
 
-    @objc private func resigned() {
+    private func resigned() {
         // Another window took the keys: it keeps them.
         guard !morphing else { return }
-        panel.parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
+        shell.dismiss(keyBack: false)
     }
 
     // MARK: - Rows
@@ -369,7 +306,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         list = rows.isEmpty ? Self.rowHeight + Self.rowGap : list
         let height = min(Self.maxHeight, Self.fieldHeight + list + edge * 2).rounded()
         let frame = NSRect(
-            x: Self.margin, y: Self.margin + Self.maxHeight - height, width: Self.width, height: height
+            x: PaletteWindow.margin, y: PaletteWindow.margin + Self.maxHeight - height, width: Self.width, height: height
         )
         if animated {
             Glide.frame(card, to: frame, spring: Motion.faster.eased)
@@ -378,16 +315,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         }
     }
 
-    /// The system holds scrollers away from round corners on its own, and
-    /// much farther than wanted: what it does is measured and taken back.
-    private func placeScroller() {
-        scroll.scrollerInsets = NSEdgeInsetsZero
-        scroll.tile()
-        guard let bar = scroll.verticalScroller, let plate = scroll.superview else { return }
-        let box = scroll.convert(bar.frame, to: plate)
-        scroll.scrollerInsets = NSEdgeInsets(top: 1, left: 0, bottom: Self.scrollFoot - box.minY, right: 0)
-        scroll.tile()
-    }
+    private func placeScroller() { PaletteWindow.placeScroller(scroll) }
 
     private func isItem(_ row: Int) -> Bool {
         guard rows.indices.contains(row), case .item = rows[row] else { return false }
@@ -414,10 +342,6 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         if let found = item.found { return found(field.stringValue) }
         close()
         item.run()
-    }
-
-    @objc private func clickedAround(_ click: NSClickGestureRecognizer) {
-        if !card.frame.contains(click.location(in: panel.contentView)) { close() }
     }
 
     @objc private func clicked() {
@@ -484,6 +408,114 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
             return PaletteCell(leading: icon, title: title, detail: Self.detail(item))
         }
     }
+}
+
+/// The palette's window: a borderless panel over the app's, the glass plate
+/// with its shadow and rim on it. ⌘P and the archive stand in it.
+@MainActor
+final class PaletteWindow: NSObject {
+    /// Room round the plate for its shadow.
+    static let margin: CGFloat = 128
+    let panel: GlassMenu.KeyPanel
+    /// Shadow, glass and everything on it.
+    let card = NSView()
+    let root = NSView()
+    /// A click round the plate.
+    var onOutside: (() -> Void)?
+    /// Another window took the keys.
+    var onResign: (() -> Void)?
+    private let size: NSSize
+
+    init(size: NSSize) {
+        self.size = size
+        let margin = Self.margin
+        panel = GlassMenu.KeyPanel(
+            contentRect: NSRect(x: 0, y: 0, width: size.width + margin * 2, height: size.height + margin * 2),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        )
+        super.init()
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = true
+        panel.isRestorable = false
+
+        let full = NSRect(origin: .zero, size: size)
+        card.frame = full.offsetBy(dx: margin, dy: margin)
+        let shadow = PaletteShadow(frame: full)
+        shadow.autoresizingMask = [.width, .height]
+        card.addSubview(shadow)
+        let material = PaletteMaterial(frame: full)
+        material.radius = CommandPalette.radius
+        material.autoresizingMask = [.width, .height]
+        root.frame = full
+        root.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
+        root.layer?.cornerRadius = CommandPalette.radius
+        root.layer?.cornerCurve = .continuous
+        root.layer?.masksToBounds = true
+        material.contentView = root
+        card.addSubview(material)
+        // The hairline and the rim stand over the glass, outside its mask.
+        let plate = PalettePlate(frame: full.insetBy(dx: -PalettePlate.line, dy: -PalettePlate.line))
+        plate.autoresizingMask = [.width, .height]
+        card.addSubview(plate)
+        panel.contentView?.addSubview(card)
+        // The shadow's room is wide: a click there is a click outside.
+        let outside = NSClickGestureRecognizer(target: self, action: #selector(clickedAround(_:)))
+        outside.delaysPrimaryMouseButtonEvents = false
+        panel.contentView?.addGestureRecognizer(outside)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resigned), name: NSWindow.didResignKeyNotification, object: panel
+        )
+    }
+
+    /// Where the panel stands over `window`.
+    func origin(over window: NSWindow) -> NSPoint {
+        let frame = window.frame
+        return NSPoint(
+            x: (frame.midX - size.width / 2 - Self.margin).rounded(),
+            y: (frame.maxY - min(120, frame.height * 0.15) - size.height - Self.margin).rounded()
+        )
+    }
+
+    func present(over window: NSWindow, focus: NSView) {
+        panel.setFrameOrigin(origin(over: window))
+        panel.appearance = window.appearance
+        panel.contentView?.alphaValue = 0
+        window.addChildWindow(panel, ordered: .above)
+        // Over everything of the app's own, as the glass menus stand; set
+        // after the adoption, which hands the child its parent's level.
+        panel.level = .popUpMenu
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(focus)
+        if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }
+    }
+
+    func dismiss(keyBack: Bool = true) {
+        let parent = panel.parent
+        parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        if keyBack, NSApp.isActive { parent?.makeKey() }
+    }
+
+    /// The system holds scrollers away from round corners on its own, and
+    /// much farther than wanted: what it does is measured and taken back.
+    static func placeScroller(_ scroll: NSScrollView) {
+        scroll.scrollerInsets = NSEdgeInsetsZero
+        scroll.tile()
+        guard let bar = scroll.verticalScroller, let plate = scroll.superview else { return }
+        let box = scroll.convert(bar.frame, to: plate)
+        scroll.scrollerInsets = NSEdgeInsets(top: 1, left: 0, bottom: CommandPalette.scrollFoot - box.minY, right: 0)
+        scroll.tile()
+    }
+
+    @objc private func clickedAround(_ click: NSClickGestureRecognizer) {
+        if !card.frame.contains(click.location(in: panel.contentView)) { onOutside?() }
+    }
+
+    @objc private func resigned() { onResign?() }
 }
 
 /// The plate's material: the system's glass under a white tone (black on a

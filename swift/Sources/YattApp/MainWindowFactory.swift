@@ -51,7 +51,8 @@ final class MainWindowFactory {
         var sidebarWatches: [Any] = []
         var sidebarStore: BoardStore?
         /// The archive over the board, when the sidebar is away.
-        var archivePopup: ArchivePopup?
+        var archivePopup: ArchiveWindow?
+        var archiveShutAt: TimeInterval = 0
 
         /// The scene's own callback (the AppDelegate wires it to the
         /// update check).
@@ -319,25 +320,25 @@ final class MainWindowFactory {
         // (owner 2026-12-14).
         let paneToggle = BareButton(symbol: "interface.window.on.rectangle.dashed", hoverPadding: 0)
         let paneClose = BareButton(symbol: SymbolName.xmark, hoverPadding: 0)
-        // «?» stays in the bar; what it borrows from the footer buttons is
-        // the interactive glass itself, not their place (owner 2026-12-21).
-        let help = GlassButton(
+        // The archive stays in the bar, where «?» stood; what it borrows from
+        // the footer buttons is the interactive glass itself (owner 2026-12-21).
+        let archive = GlassButton(
             frame: .zero,
             glyphs: [
                 .init(
-                    content: .symbol("questionmark"),
+                    content: .symbol("archivebox"),
                     size: Typography.toolbarPaneIconSize,
                     color: Palette.headerGlyph,
-                    frame: CGRect(x: 11.5, y: 11.5, width: 13, height: 13)
+                    frame: CGRect(x: 10, y: 10, width: 16, height: 16)
                 ),
             ],
             style: .glass
         )
-        help.setAccessibilityElement(true)
-        help.setAccessibilityRole(.button)
-        help.setAccessibilityLabel(L10n.Chrome.help)
-        help.toolTip = L10n.Chrome.help
-        help.setAction { [weak board] in board?.onHelp?() }
+        archive.setAccessibilityElement(true)
+        archive.setAccessibilityRole(.button)
+        archive.setAccessibilityLabel(L10n.Sidebar.archive)
+        archive.toolTip = L10n.Sidebar.archive
+        archive.setAction { [weak board] in board?.onArchive?() }
         // Кнопка Славика (owner 2026-12-18): отдельная кнопка со своей
         // логикой и анимацией, только с личной настройкой.
         // The update badge: the traffic lights' own material — a painted
@@ -376,7 +377,7 @@ final class MainWindowFactory {
         let delegate = BoardToolbarDelegate(
             paneCheck: paneCheck,
             paneStep: paneStep,
-            help: help,
+            archive: archive,
             paneToggle: paneToggle,
             paneClose: paneClose
         )
@@ -517,7 +518,7 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
-        if let ask = delegate.control(BoardToolbarDelegate.helpID),
+        if let ask = delegate.control(BoardToolbarDelegate.archiveID),
            let toggle = delegate.control(BoardToolbarDelegate.paneToggleID),
            let check = delegate.control(BoardToolbarDelegate.paneCheckID),
            let step = delegate.control(BoardToolbarDelegate.paneStepID),
@@ -543,7 +544,7 @@ final class MainWindowFactory {
             }
         }
 
-        board.onHelp = { [weak scene] in scene?.showHelp() }
+        board.onArchive = { [weak scene] in scene?.pressArchive() }
         // Snapshot and test windows (no autosave) keep the plain window.
         scene.installSidebar(store: store, restore: autosave)
 
@@ -579,9 +580,9 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
-    static let helpID = NSToolbarItem.Identifier("cherry.help")
+    static let archiveID = NSToolbarItem.Identifier("cherry.archive")
 
-    init(paneCheck: FoldedTaskHeader, paneStep: PaneStepper, help: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
+    init(paneCheck: FoldedTaskHeader, paneStep: PaneStepper, archive: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
         super.init()
         items[Self.paneCheckID] = Self.plain(
             Self.paneCheckID,
@@ -602,10 +603,10 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         // the token on each side: 4 (host) + 4 (system) = 8 to an edge and
         // 4 + 4 = 8 across an item boundary. Vertically the 36 pt capsules
         // ride 8 pt from the strip's top and bottom on their own.
-        items[Self.helpID] = Self.plain(
-            Self.helpID,
+        items[Self.archiveID] = Self.plain(
+            Self.archiveID,
             view: Self.hosted(
-                help,
+                archive,
                 capsuleWidth: Layout.titlebarItemSize,
                 capsuleHeight: Layout.titlebarItemSize
             )
@@ -656,9 +657,9 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // The design's strip: only the «?» at the trailing edge of the
+        // The design's strip: only the archive at the trailing edge of the
         // main area; the search stands at the window's foot (owner 2026-12-21).
-        return [.flexibleSpace, Self.helpID]
+        return [.flexibleSpace, Self.archiveID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

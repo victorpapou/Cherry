@@ -42,14 +42,14 @@ final class ToolbarTests: XCTestCase {
         let flex = try XCTUnwrap(
             ids.firstIndex(of: NSToolbarItem.Identifier.flexibleSpace.rawValue)
         )
-        XCTAssertLessThan(flex, try XCTUnwrap(ids.firstIndex(of: "cherry.help")))
+        XCTAssertLessThan(flex, try XCTUnwrap(ids.firstIndex(of: "cherry.archive")))
     }
 
     func test_the_pane_section_follows_the_system_separator() throws {
         let scene = makeScene(collapsed: false)
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let ids = toolbar.items.map(\.itemIdentifier.rawValue)
-        let help = try XCTUnwrap(ids.firstIndex(of: "cherry.help"))
+        let help = try XCTUnwrap(ids.firstIndex(of: "cherry.archive"))
         let separator = try XCTUnwrap(
             ids.firstIndex(of: "NSToolbarInspectorTrackingSeparatorItemIdentifier"),
             "the system's inspector tracking separator must be in the bar"
@@ -112,7 +112,7 @@ final class ToolbarTests: XCTestCase {
                 view.convert(view.bounds, to: content)
             }
 
-            let help = try capsule("cherry.help")
+            let help = try capsule("cherry.archive")
             let toggle = try capsule("cherry.paneToggle")
             let close = try capsule("cherry.paneClose")
             // The tracking separator stands at the divider — with the floating
@@ -263,7 +263,7 @@ final class ToolbarTests: XCTestCase {
         let scene = makeScene(collapsed: false)
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let host = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier == BoardToolbarDelegate.helpID }?.view
+            toolbar.items.first { $0.itemIdentifier == BoardToolbarDelegate.archiveID }?.view
         )
         let button = try XCTUnwrap(host.subviews.first as? GlassButton)
         XCTAssertEqual(button.bounds.width, Layout.titlebarItemSize, accuracy: 0.5)
@@ -284,7 +284,7 @@ final class ToolbarTests: XCTestCase {
         window.layoutIfNeeded()
         let toolbar = try XCTUnwrap(window.toolbar)
         let host = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier == BoardToolbarDelegate.helpID }?.view
+            toolbar.items.first { $0.itemIdentifier == BoardToolbarDelegate.archiveID }?.view
         )
         let button = try XCTUnwrap(host.subviews.first as? GlassButton)
         let glass = try XCTUnwrap(button.subviews.first { $0 is NSGlassEffectView })

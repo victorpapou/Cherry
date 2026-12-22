@@ -105,6 +105,9 @@ final class SidebarTests: XCTestCase {
 
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
+        // The archive's window takes the keys only over a window on screen.
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
         let store = SharedBoardFixture.store
         let column = try XCTUnwrap(store.spaces.first?.columns.first?.id)
         try store.dispatch([.create(column: column, after: nil, parent: nil, title: "в архиве")])
@@ -116,7 +119,7 @@ final class SidebarTests: XCTestCase {
             "a task with words is missing from the archive"
         )
         scene.toggleArchive()
-        XCTAssertNil(scene.board.library, "with the tabs the archive is a popup, not a page")
+        XCTAssertNil(scene.board.library, "the archive comes in its window, not as a page")
         let library = try XCTUnwrap(scene.archivePopup?.library)
         let count = store.spaces.flatMap(\.columns).reduce(0) { $0 + store.core.snapshot(column: $1.id).count }
         XCTAssertEqual(library.entries.count, count, "the archive dropped tasks")
@@ -124,14 +127,20 @@ final class SidebarTests: XCTestCase {
         XCTAssertNil(scene.archivePopup)
     }
 
-    func test_with_the_sidebar_the_archive_is_a_page() throws {
+    func test_with_the_sidebar_the_row_opens_a_page_and_the_keys_a_window() throws {
         let scene = makeScene()
+        // The archive's window takes the keys only over a window on screen.
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
         scene.setSidebar(true)
         scene.sidebar?.item.isCollapsed = false
-        scene.toggleArchive()
-        XCTAssertNotNil(scene.board.library, "the sidebar's archive opened as a popup")
-        XCTAssertNil(scene.archivePopup)
+        scene.sidebar?.list.onArchive?()
+        XCTAssertNotNil(scene.board.library, "the sidebar's row did not open the page")
         scene.toggleArchive()
         XCTAssertNil(scene.board.library)
+        scene.toggleArchive()
+        XCTAssertNotNil(scene.archivePopup, "⇧⌘A did not open the window")
+        scene.toggleArchive()
+        XCTAssertNil(scene.archivePopup)
     }
 }

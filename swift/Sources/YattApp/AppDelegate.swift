@@ -913,6 +913,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(withTitle: L10n.Menu.close, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowItem.submenu = windowMenu
 
+        // The system's Help menu, with its search and its shortcut.
+        let helpItem = NSMenuItem()
+        mainMenu.addItem(helpItem)
+        let helpMenu = NSMenu(title: L10n.Chrome.help)
+        let keys = NSMenuItem(title: L10n.HelpSheet.title, action: #selector(showHelpAction(_:)), keyEquivalent: "")
+        keys.target = self
+        helpMenu.addItem(keys)
+        helpItem.submenu = helpMenu
+        NSApp.helpMenu = helpMenu
+
         HelpSheetController.markOwn(mainMenu)
         return mainMenu
     }
@@ -925,8 +935,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func toggleArchiveAction(_ sender: Any?) {
         guard !FocusMode.isOn, let scene else { return NSSound.beep() }
+        // Before the main window takes the keys and shuts it by itself.
+        if scene.archivePopup != nil { return scene.closeArchive() }
         showMainWindow()
         scene.toggleArchive()
+    }
+
+    @objc func showHelpAction(_ sender: Any?) {
+        showMainWindow()
+        scene?.showHelp()
     }
 
     @objc func showTimeLog(_ sender: Any?) {

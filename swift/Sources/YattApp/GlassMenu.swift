@@ -281,6 +281,68 @@ final class GlassMenu {
         watchHost(win)
     }
 
+    /// Opens at `anchor`'s side, so it covers no neighbour: left of it where
+    /// the screen has room, else right. `previous`, still on screen, hands
+    /// over its place: the menu travels from there, as the onboarding's
+    /// popover does (owner 2026-12-22).
+    func toggle(beside anchor: NSView, after previous: GlassMenu?) {
+        if open {
+            close()
+            return
+        }
+        guard let win = anchor.window else { return }
+        let r = win.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        anchorRect = r
+        openedUp = false
+        holder.setFrameOrigin(NSPoint(x: GlassMenu.margin, y: GlassMenu.margin + headroom))
+        let glassSize = holder.frame.size
+        let screen = win.screen?.visibleFrame ?? win.frame
+        let left = r.minX - GlassMenu.gap - glassSize.width >= screen.minX + 8
+        let x = left ? r.minX - GlassMenu.gap - glassSize.width : r.maxX + GlassMenu.gap
+        // Level with the row's head, never under the screen's foot.
+        let top = max(r.maxY, screen.minY + 8 + glassSize.height)
+        let height = panel.frame.height
+        let target = NSPoint(x: x - GlassMenu.margin, y: top + GlassMenu.margin - height)
+        // It grows out of the side that faces the row.
+        let up = glassSize.height - (top - r.midY)
+        pivot = NSPoint(x: left ? glassSize.width : 0, y: holder.isFlipped ? glassSize.height - up : up)
+        let from = previous.flatMap { $0.panel.isVisible ? $0.panel.frame : nil }
+        panel.setFrameOrigin(from.map { NSPoint(x: $0.minX, y: $0.maxY - height) } ?? target)
+        openFlag.value = true
+        win.addChildWindow(panel, ordered: .above)
+        panel.level = .popUpMenu
+        if from != nil {
+            previous?.dismiss()
+            motionValue().set(1)
+        }
+        setOpen(true)
+        addMonitor()
+        watchHost(win)
+        guard from != nil else { return }
+        Glide.value(
+            self, "x", from: panel.frame.minX, to: target.x, law: Motion.slow.eased,
+            apply: { [weak self] x in
+                guard let self else { return }
+                panel.setFrameOrigin(NSPoint(x: x, y: panel.frame.minY))
+            }
+        )
+        Glide.value(
+            self, "top", from: panel.frame.maxY, to: top + GlassMenu.margin, law: Motion.slow.eased,
+            apply: { [weak self] top in
+                guard let self else { return }
+                panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height))
+            }
+        )
+    }
+
+    /// Gone at once: another menu has taken its place.
+    private func dismiss() {
+        close()
+        motionValue().set(0)
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+    }
+
     /// Opens hanging from `rect` (screen coordinates), its left edge on the
     /// rect's: a menu at the text's caret.
     func open(at rect: NSRect, in win: NSWindow) {

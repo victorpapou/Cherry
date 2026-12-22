@@ -44,7 +44,7 @@ final class BoardView: NSView {
     }
     var onSearchText: ((String) -> Void)?
     /// «?» in the toolbar: the host opens the help sheet.
-    var onHelp: (() -> Void)?
+    var onArchive: (() -> Void)?
     var onPlay: (() -> Void)?
     var onPomodoro: (() -> Void)?
     var onStop: (() -> Void)?

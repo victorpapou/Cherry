@@ -910,7 +910,8 @@ final class SpaceTabs: NSView {
     }
 
     private func popUp(_ id: String, at anchor: NSView?, mirror: ((UInt8?, String?) -> Void)?) {
-        if dropdown?.isOpen == true {
+        // Another row's right click moves the menu there; the same one shuts it.
+        if dropdown?.isOpen == true, anchor == nil || dropdownSpace == id {
             dropdown?.close()
             dropdownSpace = nil
             return
@@ -966,9 +967,15 @@ final class SpaceTabs: NSView {
             self.faces(of: id).forEach { $0.menuOpen = open }
             if !open { self.dropdownSpace = nil }
         }
+        let previous = dropdown
         dropdown = opened
+        if let anchor {
+            opened.toggle(beside: anchor, after: previous)
+        } else {
+            opened.toggle(anchor: tab.button)
+        }
+        // After: the menu it took over from says it shut.
         dropdownSpace = id
-        opened.toggle(anchor: anchor ?? tab.button)
     }
 
     @objc private func select(_ sender: NSButton) {

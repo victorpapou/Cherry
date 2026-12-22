@@ -89,6 +89,15 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
 
     func focusList() { window?.makeFirstResponder(collection) }
 
+    var list: NSView { collection }
+
+    /// In the palette's window: nothing floats over the end, and the
+    /// scroller stands clear of the corners.
+    func fitScroller() {
+        scroll.contentInsets.bottom = 0
+        PaletteWindow.placeScroller(scroll)
+    }
+
     private func open(_ path: IndexPath?) {
         guard let path, entries.indices.contains(path.item) else { return }
         onOpen?(entries[path.item])
@@ -354,58 +363,38 @@ private final class CardView: NSView {
     }
 }
 
-/// The archive over the board when the spaces stand in the bar: the window
-/// dims, a plate holds the cards. A click outside or Esc shuts it.
+/// The archive over the window, in the palette's own window (owner
+/// 2026-12-22). A click outside or Esc shuts it.
 @MainActor
-final class ArchivePopup: NSView {
+final class ArchiveWindow {
     let library: LibraryView
     var onClose: (() -> Void)?
-    private let plate = Surface()
+    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.width, height: CommandPalette.maxHeight))
 
     init(store: BoardStore) {
         library = LibraryView(store: store)
-        super.init(frame: .zero)
-        plate.radius = 24
-        plate.fill = .windowBackgroundColor
-        plate.line = .separatorColor
-        library.onClose = { [weak self] in self?.onClose?() }
-        addSubview(plate)
-        plate.addSubview(library)
+        library.frame = shell.root.bounds
+        library.autoresizingMask = [.width, .height]
+        shell.root.addSubview(library)
+        library.onClose = { [weak self] in self?.close() }
+        shell.onOutside = { [weak self] in self?.close() }
+        shell.onResign = { [weak self] in self?.close(keyBack: false) }
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    private var shown = false
 
-    func present(in head: NSView) {
-        frame = head.bounds
-        autoresizingMask = [.width, .height]
-        head.addSubview(self, positioned: .above, relativeTo: nil)
-        layoutSubtreeIfNeeded()
+    func present(over window: NSWindow) {
         library.reload()
-        library.focusList()
-        alphaValue = 0
-        Glide.alpha(self, to: 1, law: Motion.faster.eased)
+        shown = true
+        shell.present(over: window, focus: library.list)
+        shell.root.layoutSubtreeIfNeeded()
+        library.fitScroller()
     }
 
-    override func layout() {
-        super.layout()
-        let size = NSSize(width: min(840, bounds.width - 80), height: min(620, bounds.height - 80))
-        plate.frame = NSRect(
-            x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(),
-            width: size.width, height: size.height
-        )
-        library.frame = plate.bounds
+    func close(keyBack: Bool = true) {
+        guard shown else { return }
+        shown = false
+        shell.dismiss(keyBack: keyBack)
+        onClose?()
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.18).setFill()
-        bounds.fill(using: .sourceOver)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if !plate.frame.contains(convert(event.locationInWindow, from: nil)) { onClose?() }
-    }
-
-    override func rightMouseDown(with event: NSEvent) {}
-    override func scrollWheel(with event: NSEvent) {}
 }

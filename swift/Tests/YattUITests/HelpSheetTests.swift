@@ -192,16 +192,19 @@ final class HelpSheetTests: XCTestCase {
 
     // MARK: - The button and the sheet
 
-    func test_help_stands_in_the_toolbar_in_the_bar() throws {
+    /// «?» left the bar, the archive took its place (owner 2026-12-22).
+    func test_the_archive_stands_in_the_bar_and_help_in_the_menu() throws {
         let scene = makeScene(collapsed: false)
-        XCTAssertTrue(scene.board.subviews.compactMap { $0 as? NSButton }
-            .allSatisfy { $0.accessibilityLabel() != "Справка" })
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let allowed = try XCTUnwrap(toolbar.delegate?.toolbarDefaultItemIdentifiers?(toolbar))
             .map(\.rawValue)
-        XCTAssertEqual(allowed.last, "cherry.help")
-        // The factory wires the button to the sheet.
-        XCTAssertNotNil(scene.board.onHelp)
+        XCTAssertEqual(allowed.last, "cherry.archive")
+        XCTAssertNotNil(scene.board.onArchive)
+        let menu = AppDelegate().makeMainMenu()
+        let help = try XCTUnwrap(menu.items.last?.submenu)
+        XCTAssertTrue(NSApp.helpMenu === help, "not the system's Help menu")
+        XCTAssertEqual(help.items.map(\.title), [L10n.HelpSheet.title])
+        XCTAssertEqual(help.items.first?.keyEquivalent, "", "the keys belong to the system's Help menu")
     }
 
     func test_the_sheet_presents_over_a_window_and_ends() throws {
@@ -209,7 +212,7 @@ final class HelpSheetTests: XCTestCase {
         // scene's toolbar machinery (a bar assembles its items
         // asynchronously, and a sheet's key-window passes interfere with
         // that in a test process with several windows). The scene's wiring
-        // («?» → `showHelp` → one sheet at a time) is checked by reading
+        // (the Help menu → `showHelp` → one sheet at a time) is checked by reading
         // and by the button test above.
         let parent = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
