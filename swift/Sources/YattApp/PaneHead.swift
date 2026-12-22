@@ -17,6 +17,8 @@ final class PlaceLabel: NSView {
     /// and the sign must stay one colour with the name.
     private let icon = NSTextField(labelWithString: "")
     private let name = FadingLabel(labelWithString: "")
+    /// «2/8» right after the name (owner 2026-12-22).
+    let count = NSTextField(labelWithString: "")
     private var middle: NSLayoutConstraint?
     private var shown = true
     static let side: CGFloat = 20
@@ -35,7 +37,9 @@ final class PlaceLabel: NSView {
         name.maximumNumberOfLines = 1
         name.wantsLayer = true
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [icon, name] as [NSView] {
+        count.font = .monospacedDigitSystemFont(ofSize: Typography.propSize, weight: .regular)
+        count.textColor = Palette.textSecondary
+        for view in [icon, name, count] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -45,8 +49,13 @@ final class PlaceLabel: NSView {
             middle,
             icon.centerXAnchor.constraint(equalTo: leadingAnchor, constant: PinnedCheck.margin + Self.side / 2),
             icon.widthAnchor.constraint(equalToConstant: Self.side + 8),
-            name.leadingAnchor.constraint(equalTo: icon.centerXAnchor, constant: Self.side / 2 + 8),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            // On the page's own line of words (see `Layout.paneTextStep`).
+            name.leadingAnchor.constraint(
+                equalTo: icon.centerXAnchor, constant: Layout.paneTextStep - Layout.checkboxSize / 2
+            ),
+            count.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 6),
+            count.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            count.firstBaselineAnchor.constraint(equalTo: name.firstBaselineAnchor),
             name.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
     }
@@ -71,6 +80,8 @@ final class PlaceLabel: NSView {
         ], range: NSRange(location: 0, length: text.length))
         icon.attributedStringValue = sign == nil ? NSAttributedString() : text
         name.stringValue = place?.column ?? ""
+        // A task alone on its level has no neighbours to count.
+        count.stringValue = place.flatMap { $0.count < 2 ? nil : "\($0.index + 1)/\($0.count)" } ?? ""
     }
 
     func show(_ on: Bool) {
@@ -84,40 +95,33 @@ final class PlaceLabel: NSView {
     }
 }
 
-/// «2/8» and two chevrons: the neighbours on the open task's own level
+/// Two chevrons: the neighbours on the open task's own level
 /// (owner 2026-12-22, in place of the two-finger swipe).
 final class PaneStepper: NSView {
     static let side: CGFloat = 26
-    private static let numbers: CGFloat = 44
-    static let width = numbers + 4 + 2 * side
+    static let width = 2 * side
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
-    let count = NSTextField(labelWithString: "")
     let up = BareButton(symbol: "chevron.up", hoverPadding: 0, pointSize: 14)
     let down = BareButton(symbol: "chevron.down", hoverPadding: 0, pointSize: 14)
 
     init() {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        count.font = .monospacedDigitSystemFont(ofSize: Typography.propSize, weight: .regular)
-        count.textColor = Palette.textSecondary
-        count.alignment = .right
         up.press = { [weak self] in self?.step?(-1) }
         down.press = { [weak self] in self?.step?(1) }
         for (button, tip) in [(up, L10n.Chrome.previousTask), (down, L10n.Chrome.nextTask)] {
             button.toolTip = tip
             button.setAccessibilityLabel(tip)
         }
-        for view in [count, up, down] as [NSView] {
+        for view in [up, down] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
             view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
-            count.leadingAnchor.constraint(equalTo: leadingAnchor),
-            count.widthAnchor.constraint(equalToConstant: Self.numbers),
-            up.leadingAnchor.constraint(equalTo: count.trailingAnchor, constant: 4),
+            up.leadingAnchor.constraint(equalTo: leadingAnchor),
             down.leadingAnchor.constraint(equalTo: up.trailingAnchor),
             down.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
@@ -132,10 +136,8 @@ final class PaneStepper: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func set(_ place: PanePlace?) {
-        // A task alone on its level has no neighbours to count.
         isHidden = place?.count ?? 0 < 2
         guard let place else { return }
-        count.stringValue = "\(place.index + 1)/\(place.count)"
         up.isEnabled = place.index > 0
         down.isEnabled = place.index + 1 < place.count
     }

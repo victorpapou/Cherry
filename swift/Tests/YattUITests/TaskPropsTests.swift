@@ -23,7 +23,7 @@ final class TaskPropsTests: XCTestCase {
         layout.edit(.due) { $0.hidden = true }
         XCTAssertEqual(props.height, full - TaskProps.row)
         layout.folded = true
-        XCTAssertEqual(props.height, TaskProps.lead + TaskProps.row + 2)
+        XCTAssertEqual(props.height, TaskProps.lead + TaskProps.row + TaskProps.tail)
         for kind in PropKind.allCases { layout.edit(kind) { $0.hidden = true } }
         XCTAssertEqual(props.height, 0)
         // A list saved by an older version is made whole.

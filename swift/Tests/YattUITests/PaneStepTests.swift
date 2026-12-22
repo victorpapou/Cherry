@@ -86,6 +86,12 @@ final class PaneStepTests: XCTestCase {
         XCTAssertTrue(stepper.isHidden)
         stepper.set(PanePlace(icon: "eyes", column: "x", index: 0, count: 2))
         XCTAssertFalse(stepper.isHidden)
+        // The count stands with the column's name (owner 2026-12-22).
+        let label = PlaceLabel()
+        label.set(PanePlace(icon: "eyes", column: "x", index: 0, count: 1))
+        XCTAssertEqual(label.count.stringValue, "")
+        label.set(PanePlace(icon: "eyes", column: "x", index: 0, count: 2))
+        XCTAssertEqual(label.count.stringValue, "1/2")
         let pill = SubtasksPill()
         pill.show(done: 1, all: 1, folded: true)
         XCTAssertEqual(pill.width(lift: 1), SubtasksPill.height, "the sign alone, in a circle")

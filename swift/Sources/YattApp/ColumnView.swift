@@ -1844,7 +1844,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             x: textContainerOrigin.x - TaskProps.bleed,
             y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + TaskProps.lead,
             width: bounds.width - 2 * textContainerOrigin.x + TaskProps.bleed,
-            height: max(propsHeight - TaskProps.lead - 2, 0)
+            height: max(propsHeight - TaskProps.lead - TaskProps.tail, 0)
         )
     }
 

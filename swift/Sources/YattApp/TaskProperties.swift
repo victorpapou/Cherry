@@ -24,10 +24,12 @@ struct TaskProps: Equatable {
         let layout = PropsLayout.shared
         let rows = layout.visible(self).count
         guard rows > 0 else { return 0 }
-        return Self.lead + CGFloat(layout.folded ? 1 : rows + 1) * Self.row + 2
+        return Self.lead + CGFloat(layout.folded ? 1 : rows + 1) * Self.row + Self.tail
     }
     /// The air between the title and the properties.
     static let lead: CGFloat = 6
+    /// The air under them (owner 2026-12-22).
+    static let tail = Layout.panePropsTail
     static let row: CGFloat = 24
     /// The hover plates stand this far past the page's edge, so that the
     /// signs themselves lie on it.
@@ -342,6 +344,8 @@ struct TaskPropsView: View {
         }
         .buttonStyle(.plain)
         .frame(height: TaskProps.row)
+        // Its words start where the title's do.
+        .padding(.leading, Layout.paneTextStep)
         .accessibilityValue(layout.folded ? "0" : "1")
     }
 
@@ -431,7 +435,7 @@ struct TaskPropsView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
-            .frame(width: 130)
+            .frame(width: 134)
             .popover(isPresented: Binding(
                 get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
             ), arrowEdge: .bottom) {
