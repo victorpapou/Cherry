@@ -100,11 +100,11 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// The archive stands in the same plate, wider for its cards.
     static let archiveWidth: CGFloat = 632
     static let maxHeight: CGFloat = 440
-    /// Rows and cards are as tall as the header's tabs and as round (capsules);
-    /// the plate's corner is theirs plus the way to its edge (owner 2026-12-22).
+    /// Rows are as tall as the header's tabs. Rows' and cards' corners are
+    /// the plate's less the way to its edge (owner 2026-12-22).
+    static let radius: CGFloat = 20
     static let inset: CGFloat = 8
-    static let buttonRadius = SpaceTabs.height / 2
-    static let radius = buttonRadius + inset
+    static let buttonRadius = radius - inset
     /// Where the scroller's knob stops, from the list's top and from its foot
     /// (the owner's mark, 2026-12-22).
     static let scrollStop: CGFloat = 23
