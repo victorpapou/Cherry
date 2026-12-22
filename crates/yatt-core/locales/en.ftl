@@ -432,3 +432,18 @@ onb-typing-title = Writing a task…
 onb-typing-text = Press ↩ when you are done
 onb-done-title = Done ✓
 onb-done-text = On to the next one
+
+# ⌘P
+menu-palette = Search and Commands
+palette-placeholder = Task, note or command
+palette-empty = Nothing found
+palette-commands = Commands
+palette-tasks = Tasks
+palette-notes = Notes
+palette-new-task = New Task
+palette-stopwatch = Stopwatch: Start or Pause
+palette-pomodoro = Pomodoro: Start or Cancel
+palette-stop-timer = Stop Timer
+palette-new-space = New Space
+palette-go-space = Open Space “{ $name }”
+palette-untitled = Untitled

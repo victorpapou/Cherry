@@ -2857,6 +2857,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         scrollRangeToVisible(selectedRange())
     }
 
+    /// The caret on the «new task» line (the top of the first column).
+    func focusNewTask() {
+        window?.makeFirstResponder(self)
+        setCaret(0)
+    }
+
     // MARK: - Menu validation
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {

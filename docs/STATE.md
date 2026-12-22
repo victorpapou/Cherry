@@ -6,6 +6,8 @@
 
 **2026-12-22: новая иконка и её выбор** (не закоммичено). `assets/Cherry.icon` — светлая (голубоватый фон, она же иконка бандла), `assets/CherryDark.icon` — тёмная; Настройки → Доска → «Иконка приложения» (`AppIcon.swift`, синхронизируется). Finder, уведомления и Dock при закрытом приложении всегда показывают светлую. После правки `.icon` пересобрать каталог: `xcrun actool "$PWD/assets/Cherry.icon" "$PWD/assets/CherryDark.icon" --compile <папка> --app-icon Cherry --include-all-app-icons --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist <папка>/p.plist`, затем `Cherry.icns` и `Assets.car` в `assets/`. Групп слоёв в `.icon` не больше четырёх.
 
+**2026-12-22: палитра ⌘P** (ветка `claude/project-thread-m7u0b4`, worktree `../Yatt-cmdp`, ждёт проверки владельца, не установлена). Задачи и заметки всех спейсов и быстрые команды: `CommandPalette.swift` (вид и поиск), `PaletteItems.swift` (что в списке). Макета нет — DESIGN-TODO. Заметки = страницы задач; отдельные заметки из библиотеки добавить в `paletteTasks()`, когда появятся. Ветка стоит на снимке незакоммиченных правок `post-redesign` от 2026-12-22 04:29.
+
 Файл для новых сессий: читай этот файл и `AGENTS.md`, не перепроверяй проект
 заново. Обновляй его в конце каждой задачи. История решений с цитатами
 владельца — `docs/technical-spec.md`; продуктовые правила — `AGENTS.md`;

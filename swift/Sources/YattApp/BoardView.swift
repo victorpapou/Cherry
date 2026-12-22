@@ -285,6 +285,12 @@ final class BoardView: NSView {
         columnsContainer.focusTask(taskId: taskId, in: column)
     }
 
+    /// The caret on the first column's «new task» line.
+    func focusNewTask() {
+        guard let first = ColumnId.all.first else { return }
+        columnsContainer.editor(first)?.focusNewTask()
+    }
+
     /// The column currently holding the task with this TaskId (⌘Z of a
     /// cross-column move returns the task and the focus to its column).
     func columnContaining(taskId: String) -> ColumnId? {

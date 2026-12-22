@@ -430,3 +430,18 @@ onb-typing-title = Пишешь задачу…
 onb-typing-text = Нажми ↩, когда закончишь
 onb-done-title = Получилось ✓
 onb-done-text = Идём дальше
+
+# ⌘P
+menu-palette = Поиск и команды
+palette-placeholder = Задача, заметка или команда
+palette-empty = Ничего не нашлось
+palette-commands = Команды
+palette-tasks = Задачи
+palette-notes = Заметки
+palette-new-task = Новая задача
+palette-stopwatch = Секундомер: старт или пауза
+palette-pomodoro = Помодоро: старт или отмена
+palette-stop-timer = Остановить таймер
+palette-new-space = Новый спейс
+palette-go-space = Открыть спейс «{ $name }»
+palette-untitled = Без названия

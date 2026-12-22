@@ -9,12 +9,12 @@ import YattUI
 /// (core lifetime, flush debounce) and the app menu.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var scene: MainWindowFactory.Scene?
+    var scene: MainWindowFactory.Scene?
     private(set) var core: Core?
     private(set) var store: BoardStore?
     private var blocker: Blocker?
     private var settingsSync: SettingsSync?
-    private var noteWindows: NoteWindows?
+    var noteWindows: NoteWindows?
     private let timeLogWindow = TimeLogWindow()
     private var dataURL: URL?
     private let listener = CoreListenerBridge()
@@ -624,7 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showSettings()
     }
 
-    private func showSettings() {
+    func showSettings() {
         guard let store else { return }
         settingsWindow?.show(
             settings: store.settings.timer,
@@ -644,7 +644,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.syncAccents(store: store)
     }
 
-    private func showMainWindow() {
+    func showMainWindow() {
         if let onboarding { return onboarding.showWindow() }
         NSApp.activate(ignoringOtherApps: true)
         scene?.window.makeKeyAndOrderFront(nil)
@@ -674,8 +674,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The status menu row click: open the window and focus the task by
     /// TaskId (owner phase 4c).
+    let palette = CommandPalette()
+
+    /// A task picked in ⌘P: its space, its column, its page in the pane.
+    func paletteOpen(_ taskId: String, space: String, column: ColumnId) {
+        guard let scene, let store else { return }
+        // A search narrowing the board could hide the very task.
+        let search = scene.board.searchGlass
+        if !search.field.stringValue.isEmpty {
+            search.field.stringValue = ""
+            search.field.sendAction(search.field.action, to: search.field.target)
+            search.fold()
+        }
+        // The library lies over the board and would hide the task.
+        scene.board.showLibrary(nil)
+        scene.board.selectSpace(space)
+        if FocusMode.isOn {
+            noteWindows?.show(taskId)
+            return
+        }
+        scene.board.focusTask(taskId: taskId, in: column)
+        paneTaskId = taskId
+        refreshPane()
+        scene.showInspector()
+    }
+
+    /// The caret on the «new task» line.
+    func paletteNewTask() {
+        showMainWindow()
+        scene?.board.focusNewTask()
+    }
+
     /// The task the pane shows (a `TaskRow.id`); `nil` until one is opened.
-    private var paneTaskId: String? { didSet { markOpenTask() } }
+    var paneTaskId: String? { didSet { markOpenTask() } }
     private var paneShut: NSKeyValueObservation?
 
     /// The board outlines the task whose note the open sidebar shows.
@@ -686,7 +717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Fills the pane from the live snapshots. A task that is gone (deleted,
     /// undone) leaves the pane empty.
-    private func refreshPane() {
+    func refreshPane() {
         guard let scene, let store, let taskId = paneTaskId else { return }
         for column in ColumnId.all {
             if store.snapshot(column).contains(where: { $0.taskId == taskId }) {
@@ -837,6 +868,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         archive.keyEquivalentModifierMask = [.command, .shift]
         archive.target = self
         viewMenu.addItem(archive)
+        let find = NSMenuItem(title: L10n.text("menu-palette"), action: #selector(showPalette(_:)), keyEquivalent: "p")
+        find.target = self
+        viewMenu.addItem(find)
         let full = NSMenuItem(
             title: L10n.Menu.fullscreen, action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
         )
