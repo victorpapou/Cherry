@@ -40,8 +40,11 @@ private enum Card {
     /// The editor's box, smaller, and a bullet's dot.
     static let box: CGFloat = 12
     static let dot: CGFloat = 4
-    /// From a line's sign to its words, a box's and a bullet's alike.
-    static let signGap: CGFloat = 6
+    /// From the signs' column to the words. The column is a box wide; every
+    /// sign, a box, a dot or the foot's tick, stands on its middle, so the
+    /// words of them all start at one edge (owner 2026-12-23).
+    static let signGap: CGFloat = 5
+    static let lead = bearing + box + signGap
     /// How deep the page's ends melt.
     static let melt: CGFloat = 32
 
@@ -61,7 +64,10 @@ private enum Card {
     }
     /// A label draws its words this far inside its frame: taken back, so they
     /// stand under the plate's edge.
-    static let textInset: CGFloat = 2
+    /// So is the blank before a letter: its stem stands there, not its box.
+    static let textInset: CGFloat = 2 + bearing
+    /// `Layout.letterBearing` at this size.
+    static let bearing = Layout.letterBearing / 2
 }
 
 /// How many cards stand in a row of the page's room, and how wide.
@@ -389,13 +395,11 @@ final class CardView: NSView {
             var text = line
             var face = font
             var mark: NSAttributedString?
-            var lead = Card.box + Card.signGap
             if let item = NotesIndex.checkItem(line) {
                 mark = box(checked: item.done, font: font)
                 text = String(item.text)
             } else if line.hasPrefix("- ") {
                 mark = dot(font: font)
-                lead = Card.dot + 1 + Card.signGap
                 text = String(line.dropFirst(2))
             } else if line.hasPrefix("## ") {
                 face = .systemFont(ofSize: size, weight: .semibold)
@@ -415,7 +419,7 @@ final class CardView: NSView {
             let row = NSMutableAttributedString()
             if let mark {
                 row.append(mark)
-                paragraph.headIndent = lead
+                paragraph.headIndent = Card.lead
                 // As the editor wraps; only a single long word is cut, wrapped
                 // whole it left its box alone.
                 if !text.contains(" ") { paragraph.lineBreakMode = .byTruncatingTail }
@@ -437,38 +441,60 @@ final class CardView: NSView {
     /// Where the task lives, and before it the tick of one that is done
     /// (owner 2026-12-22: the title is the name alone, the tick a bare mark).
     static func foot(_ entry: NoteEntry) -> NSAttributedString {
-        let row = NSMutableAttributedString(
-            attributedString: Card.words((entry.done ? "✓ " : "") + entry.place, .tertiaryLabelColor)
-        )
+        let row = NSMutableAttributedString(attributedString: Card.words(entry.place, .tertiaryLabelColor))
+        if entry.done {
+            row.insert(tick(font: Card.font), at: 0)
+            row.addAttribute(.baselineOffset, value: Card.lineShift, range: NSRange(location: 0, length: 1))
+        }
         let paragraph = Card.style()
         paragraph.lineBreakMode = .byTruncatingTail
         row.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: row.length))
         return row
     }
 
-    /// A bullet: the dot stands at the words' own edge, not in a box's
-    /// column, or its words fell far from it.
     private static func dot(font: NSFont) -> NSAttributedString {
-        sign(NSSize(width: Card.dot + 1, height: Card.dot), font: font) {
+        sign(NSSize(width: Card.dot, height: Card.dot), middle: font.xHeight) {
             NSColor.tertiaryLabelColor.setFill()
-            NSBezierPath(ovalIn: NSRect(x: 1, y: 0, width: Card.dot, height: Card.dot)).fill()
+            NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: Card.dot, height: Card.dot)).fill()
         }
     }
 
-    /// A line's sign, on the middle of its words: a box by the capitals, a
-    /// dot by the small letters. The gap to the words is the sign's own: a
-    /// tab turns into a space in a line cut with "…", 2 pt short.
-    private static func sign(_ size: NSSize, font: NSFont, _ draw: @escaping @Sendable () -> Void) -> NSAttributedString {
-        let wide = size.width + Card.signGap
-        let image = NSImage(size: NSSize(width: wide, height: size.height), flipped: false) { _ in
+    /// The foot's bare tick, placed by its ink: the glyph's own blanks set it
+    /// off the signs above.
+    private static func tick(font: NSFont) -> NSAttributedString {
+        func line() -> CTLine {
+            CTLineCreateWithAttributedString(NSAttributedString(string: "✓", attributes: [
+                .font: Card.font, .foregroundColor: NSColor.tertiaryLabelColor,
+            ]))
+        }
+        let ink = CTLineGetBoundsWithOptions(line(), .useGlyphPathBounds)
+        return sign(ink.size, middle: font.capHeight) {
+            MainActor.assumeIsolated {
+                guard let context = NSGraphicsContext.current?.cgContext else { return }
+                context.textPosition = CGPoint(x: -ink.minX, y: -ink.minY)
+                CTLineDraw(line(), context)
+            }
+        }
+    }
+
+    /// A line's sign, on the middle of the signs' column and at the `middle`
+    /// of its words: a box by the capitals, a dot by the small letters. The
+    /// gap to the words is the sign's own: a tab turns into a space in a line
+    /// cut with "…", 2 pt short.
+    private static func sign(
+        _ size: NSSize, middle: CGFloat, _ draw: @escaping @Sendable () -> Void
+    ) -> NSAttributedString {
+        let image = NSImage(size: NSSize(width: Card.lead, height: size.height), flipped: false) { _ in
+            let shift = NSAffineTransform()
+            shift.translateX(by: Card.bearing + (Card.box - size.width) / 2, yBy: 0)
+            shift.concat()
             draw()
             return true
         }
         let attachment = NSTextAttachment()
         attachment.image = image
-        let middle = size.height > font.capHeight ? font.capHeight : font.xHeight
         attachment.bounds = NSRect(
-            x: 0, y: (middle - size.height).rounded() / 2, width: wide, height: size.height
+            x: 0, y: (middle - size.height).rounded() / 2, width: Card.lead, height: size.height
         )
         return NSAttributedString(attachment: attachment)
     }
@@ -476,7 +502,7 @@ final class CardView: NSView {
     /// The board's own box, shrunk with the words.
     private static func box(checked: Bool, font: NSFont) -> NSAttributedString {
         let side = Card.box
-        return sign(NSSize(width: side, height: side), font: font) {
+        return sign(NSSize(width: side, height: side), middle: font.capHeight) {
             MainActor.assumeIsolated {
                 guard let context = NSGraphicsContext.current?.cgContext else { return }
                 context.scaleBy(x: side / Layout.checkboxSize, y: side / Layout.checkboxSize)

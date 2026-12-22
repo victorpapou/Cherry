@@ -248,7 +248,7 @@ final class SidebarTests: XCTestCase {
         var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: "T", snippet: "", place: "A · B")
         XCTAssertEqual(CardView.foot(entry).string, "A · B")
         entry.done = true
-        XCTAssertEqual(CardView.foot(entry).string, "✓ A · B")
+        XCTAssertEqual(CardView.foot(entry).string, "\u{FFFC}A · B")
     }
 
     /// Cards came out nearly square: a long note ends at three lines and
@@ -409,6 +409,60 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(try ink(60), 1)
     }
 
+    /// The foot's tick stood off the bullets above it and its words off
+    /// theirs. Measured by the ink, over the card's own edge.
+    func test_a_cards_signs_share_an_axis_and_its_words_an_edge() throws {
+        for (note, signed) in [("- Hhh", true), ("- [ ] Hhh", true), ("- [x] Hhh", true), ("Hhh", false), ("", false)] {
+            for done in [true, false] {
+                var entry = NoteEntry(
+                    spaceId: "s", taskId: "t", sectionId: "t", title: "Hhh", snippet: note, place: "Hhh · B"
+                )
+                entry.done = done
+                let card = CardView()
+                card.frame = NSRect(x: 0, y: 0, width: 280, height: card.height(of: entry, width: 280))
+                card.show(entry, symbol: SpaceIcons.standard, tint: nil)
+                card.layoutSubtreeIfNeeded()
+                let parts = card.subviews.first?.subviews ?? []
+                let plate = try XCTUnwrap(parts.first { $0 is BadgeView }).frame.minX
+                let labels = parts.compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
+                /// The ink's stretches from the left, in the card's points.
+                func ink(_ label: NSTextField) throws -> [ClosedRange<CGFloat>] {
+                    let rep = try XCTUnwrap(label.bitmapImageRepForCachingDisplay(in: label.bounds))
+                    label.cacheDisplay(in: label.bounds, to: rep)
+                    let scale = CGFloat(rep.pixelsWide) / label.bounds.width
+                    var runs: [ClosedRange<CGFloat>] = [], start: Int?
+                    for x in 0..<Int(60 * scale) {
+                        let inked = (0..<rep.pixelsHigh).contains { (rep.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.06 }
+                        if inked { start = start ?? x } else if let from = start {
+                            runs.append(label.frame.minX + CGFloat(from) / scale ... label.frame.minX + CGFloat(x) / scale)
+                            start = nil
+                        }
+                    }
+                    return runs
+                }
+                let what = "\(note), done \(done)"
+                let title = try ink(labels[0])[0].lowerBound
+                XCTAssertEqual(title, plate, accuracy: 0.6, what)
+                let foot = try ink(try XCTUnwrap(labels.last))
+                let axis = plate + 6, edge = plate + 17.5
+                if done {
+                    XCTAssertEqual((foot[0].lowerBound + foot[0].upperBound) / 2, axis, accuracy: 0.6, what)
+                    XCTAssertEqual(foot[1].lowerBound, edge, accuracy: 0.6, what)
+                } else {
+                    XCTAssertEqual(foot[0].lowerBound, plate, accuracy: 0.6, what)
+                }
+                guard !note.isEmpty else { continue }
+                let line = try ink(labels[1])
+                if signed {
+                    XCTAssertEqual((line[0].lowerBound + line[0].upperBound) / 2, axis, accuracy: 0.6, what)
+                    XCTAssertEqual(line[1].lowerBound, edge, accuracy: 0.6, what)
+                } else {
+                    XCTAssertEqual(line[0].lowerBound, plate, accuracy: 0.6, what)
+                }
+            }
+        }
+    }
+
     /// The line a long note was cut at stood 2 pt left of the others: its
     /// words are found by their leftmost ink, line by line.
     func test_the_cut_line_of_a_card_stands_under_the_others() throws {
@@ -427,7 +481,7 @@ final class SidebarTests: XCTestCase {
             words.cacheDisplay(in: words.bounds, to: rep)
             let scale = CGFloat(rep.pixelsWide) / words.bounds.width
             // Past the sign, before the words' first letter ends.
-            let from = Int((item == "- " ? 8 : 16) * scale)
+            let from = Int(17 * scale)
             let edges = (0..<3).map { line -> Int? in
                 let rows = Int((CGFloat(line) * 18 + 4) * scale)..<Int((CGFloat(line) * 18 + 14) * scale)
                 return (from..<rep.pixelsWide).first { x in
