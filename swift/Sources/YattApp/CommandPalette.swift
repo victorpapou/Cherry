@@ -114,13 +114,18 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = true
         panel.isRestorable = false
-
         let margin = GlassMenu.margin
         panel.setContentSize(NSSize(width: Self.size.width + margin * 2, height: Self.size.height + margin * 2))
         let glass = NSGlassEffectView(frame: NSRect(origin: NSPoint(x: margin, y: margin), size: Self.size))
         glass.cornerRadius = GlassMenu.radius
         glass.contentView = root
         panel.contentView?.addSubview(glass)
+        // Clear glass let the board's words through the list: the palette
+        // read as if the window lay over it.
+        let plate = GlassMenu.ConcentricView(cornerRadius: GlassMenu.radius)
+        plate.fill = .windowBackgroundColor.withAlphaComponent(0.92)
+        plate.frame = root.bounds
+        root.addSubview(plate)
 
         let width = Self.size.width
         let top = Self.size.height - Self.fieldHeight
@@ -181,6 +186,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.appearance = window.appearance
         panel.contentView?.alphaValue = 0
         window.addChildWindow(panel, ordered: .above)
+        // Over everything of the app's own, as the glass menus stand; set
+        // after the adoption, which hands the child its parent's level.
+        panel.level = .popUpMenu
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
         if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }

@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import YattApp
 
@@ -11,6 +12,21 @@ final class CommandPaletteTests: XCTestCase {
 
     private func titles(_ query: String) -> [String] {
         PaletteSearch.sections(items, query: query).flatMap { $0.items.map(\.title) }
+    }
+
+    @MainActor
+    func testPaletteStandsOverTheWindowOnAPlate() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let palette = CommandPalette()
+        palette.show(items, over: window)
+        defer { palette.close() }
+        let panel = try XCTUnwrap(palette.field.window)
+        XCTAssertGreaterThan(panel.level.rawValue, window.level.rawValue)
+        XCTAssertTrue(palette.field.superview?.subviews.first is GlassMenu.ConcentricView)
     }
 
     func testEmptyQueryShowsCommandsOnly() {
