@@ -97,20 +97,22 @@ class ChoiceTile: NSButton {
         return change.from ? (1 - p, 1 - tick, 1 - ring) : (p, tick, ring)
     }
 
-    private func runFrames() {
+    /// Whether a subclass's own motion still needs frames.
+    var isMoving: Bool { false }
+
+    func runFrames() {
         guard frames == nil else { return }
         frames = Frames { [weak self] in
             guard let self else { return }
             self.needsDisplay = true
             guard let change = self.change else {
+                guard !self.isMoving else { return }
                 self.frames?.stop()
                 self.frames = nil
                 return
             }
             if CACurrentMediaTime() - change.start >= Self.changeLength + 0.05 {
                 self.change = nil
-                self.frames?.stop()
-                self.frames = nil
             }
         }
     }
@@ -335,8 +337,39 @@ final class IconTile: ChoiceTile {
     /// A coloured plate needs less of an edge than a white one.
     override var lightEdge: CGFloat { 0.05 }
     override func pick() {
+        let isNew = !isCurrent
         UserDefaults.standard.set(icon.rawValue, forKey: AppIcon.key)
         icon.apply()
+        guard isNew, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        hopped = CACurrentMediaTime()
+        runFrames()
+    }
+
+    /// When the icon was picked; it hops from then on. Only a click makes it
+    /// hop, not the settings opening (owner 2026-12-23).
+    private var hopped: CFTimeInterval?
+
+    override var isMoving: Bool {
+        hopped.map { CACurrentMediaTime() - $0 < Self.hops.reduce(0) { $0 + $1.time } } ?? false
+    }
+
+    /// Up and down as a thrown thing goes, then once more, lower: the lower
+    /// hop is the shorter one, by the same gravity.
+    private static let hops: [(height: CGFloat, time: CFTimeInterval)] = [
+        (7, Motion.Time.hop), (7 * 0.36, Motion.Time.hop * 0.6),
+    ]
+
+    /// How high the icon is, `elapsed` seconds after the pick.
+    static func lift(after elapsed: CFTimeInterval) -> CGFloat {
+        var t = max(0, elapsed)
+        for hop in hops {
+            if t < hop.time {
+                let p = t / hop.time
+                return hop.height * 4 * p * (1 - p)
+            }
+            t -= hop.time
+        }
+        return 0
     }
 
     /// Two shadows under the plate, as ⌘P has, only simpler: a soft one that
@@ -372,8 +405,9 @@ final class IconTile: ChoiceTile {
             in: picture, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
         )
         // The icon's own plate is 40 pt: the image has its shadow's air round
-        // it. It swells once on the way to being picked, and rests the same.
-        let side: CGFloat = 50 * (chosen ? 1 + 0.24 * fill * (1 - fill) : 1)
+        // it. Picked, it hops as in the Dock when its app opens.
+        let side: CGFloat = 50
+        let picture = picture.offsetBy(dx: 0, dy: -(hopped.map { Self.lift(after: CACurrentMediaTime() - $0) } ?? 0))
         castShadows(of: picture, plate: side * 0.8)
         icon.image.draw(
             in: NSRect(x: picture.midX - side / 2, y: picture.midY - side / 2, width: side, height: side),

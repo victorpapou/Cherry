@@ -330,6 +330,8 @@ enum Motion {
         /// An icon's plate swelling, then settling back.
         static let swellUp = 0.18
         static let swellDown = 0.45
+        /// An app's icon hopping as it is picked, as the Dock's does.
+        static let hop = 0.42
         /// The least a working indicator turns before it gives way to the result.
         static let minSpin = 0.6
         /// A symbol replacing another, start to rest.
