@@ -21,17 +21,36 @@ enum ResizeHandle {
         return limit < snapped + step ? full : snapped
     }
 
-    // CUSTOM-VIEW: AppKit has no resize handle for a picture.
-    // DESIGN-TODO: not in Sketch.
-    static func draw(in rect: NSRect, alpha: CGFloat) {
+    /// The bar's place on a picture's right edge.
+    static func barRect(in rect: NSRect) -> NSRect {
         let height = min(48, max(16, rect.height / 3))
-        let bar = TaskImages.continuous(
-            NSRect(x: rect.maxX - 10, y: rect.midY - height / 2, width: 5, height: height), 2.5
-        )
-        NSColor.black.withAlphaComponent(0.55 * alpha).setFill()
-        bar.fill()
-        bar.lineWidth = 1
-        NSColor.white.withAlphaComponent(0.85 * alpha).setStroke()
-        bar.stroke()
+        return NSRect(x: rect.maxX - 10, y: rect.midY - height / 2, width: 5, height: height)
+    }
+
+    /// The bar itself: it takes its look from what is under it, inverted and
+    /// without colour, as the iPhone's home bar does (owner 2026-12-23), so
+    /// it reads on a light, a dark and a motley picture alike, and needs no
+    /// outline. Takes no clicks.
+    // CUSTOM-VIEW: AppKit has no resize handle for a picture; the look is a
+    // backdrop filter, which no control offers.
+    // DESIGN-TODO: not in Sketch.
+    static func makeBar() -> NSView {
+        let bar = BarView()
+        bar.wantsLayer = true
+        bar.layerUsesCoreImageFilters = true
+        bar.layer?.cornerRadius = 2.5
+        bar.layer?.cornerCurve = .continuous
+        bar.layer?.masksToBounds = true
+        let grey = CIFilter(name: "CIColorControls")
+        grey?.setValue(0, forKey: kCIInputSaturationKey)
+        grey?.setValue(2.4, forKey: kCIInputContrastKey)
+        let invert = CIFilter(name: "CIColorInvert")
+        bar.layer?.backgroundFilters = [grey, invert].compactMap { $0 }
+        bar.isHidden = true
+        return bar
+    }
+
+    private final class BarView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

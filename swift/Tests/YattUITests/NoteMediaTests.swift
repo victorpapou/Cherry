@@ -167,9 +167,9 @@ final class NoteMediaTests: XCTestCase {
         XCTAssertEqual(center.frame.midX, player.bounds.midX)
         XCTAssertEqual(center.frame.midY, player.bounds.midY)
         XCTAssertEqual(center.frame.width, Layout.notePlayButtonSide)
-        // Still the preview's own button, but in the player no hover fill.
+        // Still the preview's own button, with the player's hover ink.
         XCTAssertEqual(center.hoverInset, 4)
-        XCTAssertFalse(center.showsHoverShade)
+        XCTAssertTrue(center.showsHoverShade)
         // The sign sits in the middle of the glass.
         let sign = try XCTUnwrap(center.glyphView())
         XCTAssertEqual(sign.frame.midX, center.bounds.midX, accuracy: 0.5)
@@ -178,9 +178,12 @@ final class NoteMediaTests: XCTestCase {
         XCTAssertEqual(controls.count, 4)
         let corners = controls.filter { $0 !== center }
         XCTAssertEqual(corners.count, 3)
-        XCTAssertTrue(corners.allSatisfy { $0.frame.width == Layout.notePlayerButtonSide })
-        // No hover fill on any player button (owner 2026-12-21).
-        XCTAssertTrue(controls.allSatisfy { !$0.showsHoverShade })
+        // The speed is a little wider to hold its bold text.
+        XCTAssertTrue(corners.allSatisfy {
+            $0.frame.width == Layout.notePlayerButtonSide || $0.accessibilityLabel() == "Speed"
+        })
+        // Every player button has the inspector buttons' hover ink (owner 2026-12-23).
+        XCTAssertTrue(controls.allSatisfy { $0.showsHoverShade })
         let slider = try XCTUnwrap(sliders(player).first)
         XCTAssertEqual(slider.trackFillColor, .white)
         XCTAssertTrue(controls.allSatisfy { $0.superview === player })
@@ -234,7 +237,9 @@ final class NoteMediaTests: XCTestCase {
         let actions = try XCTUnwrap(fullControls.filter { $0 !== center })
         let ordered = actions.sorted { $0.frame.minX < $1.frame.minX }
         XCTAssertEqual(ordered.map { $0.accessibilityLabel() }, ["Mute", "Speed", "Full Screen"])
-        XCTAssertTrue(actions.allSatisfy { $0.frame.width == Layout.notePlayerButtonSide })
+        XCTAssertTrue(actions.allSatisfy {
+            $0.frame.width == Layout.notePlayerButtonSide || $0.accessibilityLabel() == "Speed"
+        })
         let speed = try XCTUnwrap(ordered.first { $0.accessibilityLabel() == "Speed" })
         XCTAssertEqual(speed.frame.midX, player.bounds.midX, accuracy: 0.5)
         for pair in zip(ordered, ordered.dropFirst()) {

@@ -320,7 +320,7 @@ public final class GlassButton: NSView {
 
         case .text(let text):
             let field = NSTextField(labelWithString: text)
-            field.font = .systemFont(ofSize: glyph.size)
+            field.font = .systemFont(ofSize: glyph.size, weight: glyph.weight)
             field.textColor = glyph.color
             field.alignment = .center
             field.lineBreakMode = .byClipping
@@ -342,7 +342,7 @@ public final class GlassButton: NSView {
         switch glyph.content {
         case .symbol(let name): content = "s:\(name)"
         case .image(let image): content = "i:\(image.name() ?? String(describing: image.size))"
-        case .text(let text): content = "t:\(text)"
+        case .text(let text): content = "t:\(text):\(glyph.weight.rawValue)"
         }
         return "\(content)|\(glyph.size)|\(glyph.color.description)|\(glyph.frame)|\(glyph.compositing ?? "")|\(glyph.frameIsExact)"
     }
@@ -353,7 +353,9 @@ public final class GlassButton: NSView {
             view.wantsLayer = true
             view.layer?.backgroundColor = fill.cgColor
             view.layer?.cornerRadius = radius
-            view.layer?.masksToBounds = true
+            // A clear flat button has nothing to clip, and its hover ink must
+            // blend with what is behind it, not with the empty view.
+            view.layer?.masksToBounds = fill.alphaComponent > 0
             return view
         }
         if #available(macOS 26.0, *) {

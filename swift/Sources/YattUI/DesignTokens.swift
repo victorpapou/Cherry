@@ -220,7 +220,7 @@ public enum Layout {
     // sizes are quiet stand-ins, not mock values.
     public static let notePlayerButtonSide: CGFloat = 24
     public static let notePlayerButtonGlyph: CGFloat = 11
-    public static let notePlayerSpeedGlyph: CGFloat = 9
+    public static let notePlayerSpeedGlyph: CGFloat = 12
     public static let notePlayerTimeGlyph: CGFloat = 10
     public static let notePlayerBarInset: CGFloat = 8
     /// The duration stamps sit a little further from the edges than the
@@ -228,9 +228,13 @@ public enum Layout {
     public static let notePlayerTimeInset: CGFloat = 12
     public static let notePlayerBottomInset: CGFloat = 4
     public static let notePlayerBarGap: CGFloat = 4
+    /// A player narrower or lower than this shows only play and the progress
+    /// bar (owner 2026-12-23); the rest slides out of the way.
+    public static let notePlayerCompactWidth: CGFloat = 200
+    public static let notePlayerCompactHeight: CGFloat = 110
     /// The blur under the player's bars fades out over this height past the
     /// bar (owner 2026-12-22: progressive blur under both).
-    public static let notePlayerBlurFade: CGFloat = 28
+    public static let notePlayerBlurFade: CGFloat = 44
     public static let notePlayerTrackGap: CGFloat = 10
     /// In the note editor the play button is the toolbar's glass button, at
     /// its size (owner 2026-12-21); the column keeps `playButtonSide`.

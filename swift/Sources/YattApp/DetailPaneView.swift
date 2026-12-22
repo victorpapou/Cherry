@@ -2800,6 +2800,8 @@ private final class PictureOverlay: NSView {
     private var handleAlpha: CGFloat = 0 {
         didSet { needsDisplay = true }
     }
+    /// The handle is a view of its own, above the picture and the player.
+    private let handleBar = ResizeHandle.makeBar()
 
     private func showHandle() {
         let target = pulling ?? hovered
@@ -2865,8 +2867,8 @@ private final class PictureOverlay: NSView {
                 )
                 button.appearance = NSAppearance(named: .darkAqua)
                 // The preview's button is the player's centre button, one
-                // and the same: no hover fill (owner 2026-12-21).
-                button.showsHoverShade = false
+                // and the same, with the player's hover ink (owner 2026-12-23).
+                button.showsHoverShade = true
                 button.setAccessibilityElement(true)
                 button.setAccessibilityRole(.button)
                 button.setAccessibilityLabel("Play")
@@ -2931,11 +2933,25 @@ private final class PictureOverlay: NSView {
                 Palette.accent.setStroke()
                 ring.stroke()
             }
-            if attachment.blockId == handled, handleAlpha > 0 {
-                ResizeHandle.draw(in: rect, alpha: handleAlpha)
-            }
+            if attachment.blockId == handled { handleRect = rect }
             context.restoreGState()
         }
+        placeHandle()
+    }
+
+    private var handleRect: NSRect?
+
+    /// After a pass over the pictures: the bar stands on the one handled.
+    private func placeHandle() {
+        defer { handleRect = nil }
+        if handleBar.superview == nil { addSubview(handleBar) }
+        guard let rect = handleRect, handleAlpha > 0 else {
+            handleBar.isHidden = true
+            return
+        }
+        handleBar.frame = ResizeHandle.barRect(in: rect)
+        handleBar.alphaValue = handleAlpha
+        handleBar.isHidden = false
     }
 }
 
@@ -3047,12 +3063,21 @@ final class NotePlayer: NSView, NSWindowDelegate {
             button.layer?.shadowRadius = 2
             button.layer?.shadowOffset = .zero
         }
-        // No hover fill at all in the player (owner 2026-12-21).
-        button.showsHoverShade = false
+        // The hover is the inspector buttons' ink: a grey fill in a blend
+        // mode, no glass (owner 2026-12-23). A bare sign's ink fills the
+        // button; the glass one keeps its inset.
+        button.showsHoverShade = true
+        if ghost { button.hoverInset = 0 }
         // Dark glass whatever the theme or the video behind: the white
         // sign reads on it and no white tint comes through.
         button.appearance = NSAppearance(named: .darkAqua)
         return button
+    }
+
+    /// The speed reads in bold (owner 2026-12-23), the signs in semibold.
+    private static func weight(of content: GlassButton.GlyphContent) -> NSFont.Weight {
+        if case .text = content { return .bold }
+        return .semibold
     }
 
     private static func makeBlur(top: Bool) -> NSVisualEffectView {
@@ -3076,13 +3101,61 @@ final class NotePlayer: NSView, NSWindowDelegate {
         return (top, bottom)
     }
 
+    private var elapsedLeading: NSLayoutConstraint?
+    private var totalTrailing: NSLayoutConstraint?
+    /// 0: every control; 1: only play and the progress bar. It moves smoothly
+    /// as the player is resized past the threshold (owner 2026-12-23).
+    private var compactness: CGFloat = 0
+    private var compactTarget: CGFloat = 0
+    private var compactKnown = false
+
+    private func updateCompact() {
+        // Before it has a size there is nothing to judge.
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let small = !fullscreenMode
+            && (bounds.width < Layout.notePlayerCompactWidth || bounds.height < Layout.notePlayerCompactHeight)
+        let target: CGFloat = small ? 1 : 0
+        guard !compactKnown || target != compactTarget else { return }
+        let first = !compactKnown
+        compactKnown = true
+        compactTarget = target
+        if first || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            compactness = target
+            applyCompact()
+            return
+        }
+        Glide.value(self, "compactness", from: compactness, to: target, law: Motion.fast.eased) {
+            [weak self] value in
+            self?.compactness = min(max(value, 0), 1)
+            self?.applyCompact()
+        }
+    }
+
+    /// The time stamps slide out past the bar's edges so the progress takes
+    /// the room; the buttons above and the top blur fade away.
+    private func applyCompact() {
+        let c = compactness
+        let gap = Layout.notePlayerTrackGap
+        elapsedLeading?.constant = Layout.notePlayerTimeInset - c * (elapsed.fittingSize.width + gap)
+        totalTrailing?.constant = -Layout.notePlayerTimeInset + c * (total.fittingSize.width + gap)
+        let kept = 1 - c
+        for item in [muteButton, speedButton, fullscreenButton, elapsed, total] as [NSView] {
+            item.alphaValue = kept
+            item.isHidden = kept < 0.01
+        }
+        topBlur.alphaValue = revealed * kept
+    }
+
     private var blurHeightConstraints: [NSLayoutConstraint] = []
     private var maskedHeights: (CGFloat, CGFloat) = (0, 0)
 
     /// A mask that is solid at the bar's edge and clear at the far end.
     private func fadeMask(height: CGFloat, solidAtTop: Bool) -> NSImage {
         NSImage(size: NSSize(width: 4, height: height), flipped: false) { rect in
-            let gradient = NSGradient(colors: [.black, .clear])
+            // Full strength over the bar's own height, then out.
+            let gradient = NSGradient(
+                colors: [.black, .black, .clear], atLocations: [0, 0.55, 1], colorSpace: .deviceGray
+            )
             gradient?.draw(in: rect, angle: solidAtTop ? -90 : 90)
             return true
         }
@@ -3093,7 +3166,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
     ) -> GlassButton.Glyph {
         .init(
             content: content, size: size, color: .white,
-            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: .semibold
+            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: weight(of: content)
         )
     }
 
@@ -3219,6 +3292,8 @@ final class NotePlayer: NSView, NSWindowDelegate {
         let bottomInset = Layout.notePlayerBottomInset
         let gap = Layout.notePlayerBarGap
         let trackGap = Layout.notePlayerTrackGap
+        elapsedLeading = nil
+        totalTrailing = nil
         let heights = blurHeights()
         blurHeightConstraints = [
             topBlur.heightAnchor.constraint(equalToConstant: heights.top),
@@ -3270,7 +3345,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 muteButton.heightAnchor.constraint(equalToConstant: side),
                 speedButton.centerXAnchor.constraint(equalTo: centerXAnchor),
                 speedButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
-                speedButton.widthAnchor.constraint(equalToConstant: side),
+                speedButton.widthAnchor.constraint(equalToConstant: side + 8),
                 speedButton.heightAnchor.constraint(equalToConstant: side),
                 fullscreenButton.leadingAnchor.constraint(equalTo: speedButton.trailingAnchor, constant: gap),
                 fullscreenButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
@@ -3305,6 +3380,10 @@ final class NotePlayer: NSView, NSWindowDelegate {
             // out under the bottom edge when the pointer leaves.
             let elapsedCenter = elapsed.centerYAnchor.constraint(equalTo: bottomAnchor, constant: bottomVisible)
             controlsBottom = elapsedCenter
+            let elapsedLeading = elapsed.leadingAnchor.constraint(equalTo: leadingAnchor, constant: timeInset)
+            let totalTrailing = total.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -timeInset)
+            self.elapsedLeading = elapsedLeading
+            self.totalTrailing = totalTrailing
             constraints += [
                 muteButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset),
                 muteTop,
@@ -3312,23 +3391,24 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 muteButton.heightAnchor.constraint(equalToConstant: side),
                 speedButton.leadingAnchor.constraint(equalTo: muteButton.trailingAnchor, constant: gap),
                 speedTop,
-                speedButton.widthAnchor.constraint(equalToConstant: side),
+                speedButton.widthAnchor.constraint(equalToConstant: side + 8),
                 speedButton.heightAnchor.constraint(equalToConstant: side),
                 fullscreenButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
                 fullTop,
                 fullscreenButton.widthAnchor.constraint(equalToConstant: side),
                 fullscreenButton.heightAnchor.constraint(equalToConstant: side),
-                elapsed.leadingAnchor.constraint(equalTo: leadingAnchor, constant: timeInset),
+                elapsedLeading,
                 elapsedCenter,
                 slider.leadingAnchor.constraint(equalTo: elapsed.trailingAnchor, constant: trackGap),
                 slider.centerYAnchor.constraint(equalTo: elapsed.centerYAnchor),
                 total.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: trackGap),
-                total.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -timeInset),
+                totalTrailing,
                 total.centerYAnchor.constraint(equalTo: elapsed.centerYAnchor),
             ]
         }
         NSLayoutConstraint.activate(constraints)
         layoutConstraints = constraints
+        applyCompact()
     }
 
     private func setFullscreenMode(_ on: Bool) {
@@ -3399,7 +3479,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
         }
         controlsBottom.constant = controlsBottomHidden + (controlsBottomVisible - controlsBottomHidden) * revealed
         // The blur under the bars goes with them (owner 2026-12-22).
-        topBlur.alphaValue = revealed
+        topBlur.alphaValue = revealed * (1 - compactness)
         bottomBlur.alphaValue = revealed
         // The centre control goes with them (owner 2026-12-21).
         playButton.alphaValue = revealed
@@ -3432,6 +3512,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
 
     override func layout() {
         super.layout()
+        updateCompact()
         if !fullscreenMode, playButton.superview === self {
             let side = Layout.notePlayButtonSide
             playButton.frame = NSRect(
@@ -3448,9 +3529,9 @@ final class NotePlayer: NSView, NSWindowDelegate {
         guard let control, control === playButton, control.superview !== self else { return }
         control.removeFromSuperview()
         addSubview(control)
-        // In the player even the centre button has no hover fill
-        // (owner 2026-12-21).
-        control.showsHoverShade = false
+        // In the player the centre button has the same hover ink as the rest
+        // (owner 2026-12-23).
+        control.showsHoverShade = true
         let side = Layout.notePlayButtonSide
         control.frame = NSRect(
             x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side
@@ -3519,7 +3600,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
         let side = buttonSide
         button.setGlyphs([.init(
             content: content, size: size, color: .white,
-            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: .semibold
+            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: Self.weight(of: content)
         )])
     }
 
