@@ -33,18 +33,15 @@ final class TaskPageTests: XCTestCase {
         defer { SharedBoardFixture.clearBoard() }
         let view = try page()
         let box = try XCTUnwrap(view.titleCheckRect())
-        // On the small signs' own middle, and the words on the lists' line.
-        XCTAssertEqual(box.minX, 0, accuracy: 0.5)
-        XCTAssertEqual(box.midX, view.textContainerOrigin.x + Layout.checkboxSize / 2, accuracy: 0.5)
+        // Its own edge and line, the words a step past the lists' (owner 2026-12-23).
+        XCTAssertEqual(box.minX, view.textContainerOrigin.x + Layout.paneBoxLead, accuracy: 0.5)
+        XCTAssertEqual(box.width, Layout.pageCheckboxSize, accuracy: 0.5)
         XCTAssertEqual(box.midY, view.textContainerOrigin.y + Typography.detailTitleLineHeight / 2, accuracy: 0.5)
         let style = try XCTUnwrap(view.textStorage?.attribute(
             .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        XCTAssertEqual(style.firstLineHeadIndent, PageLists.indentStep, accuracy: 0.5)
+        XCTAssertEqual(style.firstLineHeadIndent, Layout.paneTitleStep, accuracy: 0.5)
         XCTAssertEqual(style.headIndent, style.firstLineHeadIndent)
-        // The board's 16 at 15 pt, at the title's size.
-        XCTAssertEqual(
-            box.width / Typography.detailTitleSize, Layout.checkboxSize / Typography.taskSize, accuracy: 0.03
-        )
+        XCTAssertGreaterThan(view.textContainerOrigin.x + style.headIndent, box.maxX + 8)
     }
 
     func test_ordinary_text_is_saved_on_the_page() throws {

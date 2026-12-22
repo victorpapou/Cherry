@@ -183,6 +183,8 @@ public enum Layout {
     /// The page title's box and its gap: a board row's 16 and 10 at 15 pt,
     /// grown to the title's 22 (owner 2026-12-22).
     public static let titleCheckboxSize: CGFloat = 24
+    /// The big checkbox of an open task's page (owner 2026-12-23).
+    public static let pageCheckboxSize: CGFloat = 32
     public static let checkboxRadius: CGFloat = 5
     /// The page's big box, and the space's plate as big: a touch squarer than
     /// the small one grown would be (owner 2026-12-22).
@@ -279,8 +281,12 @@ public enum Layout {
     /// and name (owner 2026-12-22): the middle of every sign — checkbox,
     /// property, bullet — and, a step on, the first letter of every line.
     /// Here is the left edge of a 16 pt sign; plain text starts there too.
-    public static let paneContentX: CGFloat = 17
-    public static let paneTextStep: CGFloat = 30
+    public static let paneContentX: CGFloat = 18
+    public static let paneTextStep: CGFloat = 23
+    /// The task's name and its big checkbox from the same edge: the side pane
+    /// keeps the places a note window takes from its lights (owner 2026-12-23).
+    public static let paneTitleStep: CGFloat = 46
+    public static let paneBoxLead: CGFloat = 1
     /// The blank a letter carries on its left: taken off where words stand by
     /// a drawn edge.
     public static let letterBearing: CGFloat = 1

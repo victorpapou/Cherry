@@ -113,10 +113,12 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         }
         if let middle = window.standardWindowButton(.miniaturizeButton) {
             // The words start at the second light's left edge; the title alone
-            // where it ends, clear of the big checkbox (owner 2026-12-22).
+            // at the third one's, clear of the big checkbox (owner 2026-12-23).
             let light = middle.convert(middle.bounds, to: nil)
             pane.textStep = light.minX - pane.sideInset - Layout.letterBearing
-            pane.titleStep = light.maxX - pane.sideInset - Layout.letterBearing
+        }
+        if let third = window.standardWindowButton(.zoomButton) {
+            pane.titleStep = third.convert(third.bounds, to: nil).minX - pane.sideInset - Layout.letterBearing
         }
         pane.show(taskId: taskId, column: column, store: store)
         window.makeKeyAndOrderFront(nil)
