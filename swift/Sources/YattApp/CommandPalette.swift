@@ -146,6 +146,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         glass.tintColor = .windowBackgroundColor.withAlphaComponent(0.6)
         glass.autoresizingMask = [.width, .height]
         root.frame = full
+        root.wantsLayer = true
+        root.layer?.cornerRadius = Self.radius
+        root.layer?.cornerCurve = .continuous
+        root.layer?.masksToBounds = true
         glass.contentView = root
         card.addSubview(glass)
         panel.contentView?.addSubview(card)
@@ -194,7 +198,11 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         table.action = #selector(clicked)
         // The table pads half the gap above its first and below its last row.
         let edge = Self.inset - Self.rowGap / 2
-        scroll.frame = NSRect(x: Self.inset, y: edge, width: width - Self.inset * 2, height: top - edge * 2)
+        // The list runs to the card's own edge and is cut only by it: the
+        // gaps above and below are the content's, not the clip's.
+        scroll.frame = NSRect(x: Self.inset, y: 0, width: width - Self.inset * 2, height: top)
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: edge, left: 0, bottom: edge, right: 0)
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -289,23 +297,17 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         table.reloadData()
         empty.isHidden = !rows.isEmpty
         if let first = rows.indices.first(where: { isItem($0) }) { select(first) }
-        table.scroll(.zero)
         size(animated: panel.isVisible)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    /// The card ends one inset under its last whole row (a long list scrolls;
-    /// a row cut in half at the foot looked broken); its top stays put.
+    /// The card ends one inset under its last row; its top stays put.
     private func size(animated: Bool) {
         let edge = Self.inset - Self.rowGap / 2
-        let room = Self.maxHeight - Self.fieldHeight - edge * 2
-        var list: CGFloat = 0
-        for row in rows.indices {
-            let next = list + tableView(table, heightOfRow: row) + Self.rowGap
-            if next > room { break }
-            list = next
-        }
-        if rows.isEmpty { list = Self.rowHeight + Self.rowGap }
-        let height = (Self.fieldHeight + list + edge * 2).rounded()
+        var list = rows.indices.reduce(CGFloat(0)) { $0 + tableView(table, heightOfRow: $1) + Self.rowGap }
+        list = rows.isEmpty ? Self.rowHeight + Self.rowGap : list
+        let height = min(Self.maxHeight, Self.fieldHeight + list + edge * 2).rounded()
         let frame = NSRect(
             x: Self.margin, y: Self.margin + Self.maxHeight - height, width: Self.width, height: height
         )

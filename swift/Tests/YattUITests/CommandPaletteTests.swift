@@ -47,9 +47,10 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(window.restores, 0)
     }
 
-    /// A long list was cut through a row at the foot of the card.
+    /// A long list was cut at a line short of the card's edge; only the edge
+    /// may cut it, and both ends of the list keep the card's inset.
     @MainActor
-    func testLongListEndsOnAWholeRow() throws {
+    func testLongListRunsToTheCardEdge() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
             backing: .buffered, defer: false
@@ -63,10 +64,11 @@ final class CommandPaletteTests: XCTestCase {
         }
         let scroll = try XCTUnwrap(palette.field.window?.contentView.flatMap(find))
         let table = try XCTUnwrap(scroll.documentView as? NSTableView)
-        scroll.superview?.layoutSubtreeIfNeeded()
-        let foot = scroll.contentView.bounds.maxY
-        let ends = (0 ..< table.numberOfRows).map { table.rect(ofRow: $0).maxY }
-        XCTAssertTrue(ends.contains { abs($0 - foot) <= 1.5 }, "foot \(foot), rows end at \(ends.prefix(12))")
+        let inset = CommandPalette.inset - 1
+        XCTAssertEqual(scroll.frame.minY, 0)
+        XCTAssertEqual(scroll.contentView.bounds.minY, -inset, accuracy: 0.5)
+        for _ in 1 ..< 30 { palette.step(1) }
+        XCTAssertEqual(scroll.contentView.bounds.maxY, table.frame.maxY + inset, accuracy: 0.5)
     }
 
     func testEmptyQueryShowsCommandsOnly() {
