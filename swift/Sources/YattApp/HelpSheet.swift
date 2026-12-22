@@ -717,6 +717,8 @@ final class PanelSheet: NSObject {
 
     private let panel: PanelWindow
     private let plate: NSView
+    /// The plate at rest.
+    private let size: NSSize
     private let scrim: Scrim
     private weak var host: NSWindow?
 
@@ -754,6 +756,8 @@ final class PanelSheet: NSObject {
         let size = content.fittingSize
         let plate = NSView(frame: NSRect(x: Self.room, y: Self.room, width: size.width, height: size.height))
         content.frame = plate.bounds
+        // The bounds stay the plate's own while the frame is scaled.
+        plate.autoresizesSubviews = false
         plate.addSubview(content)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: plate.bounds)
@@ -779,6 +783,7 @@ final class PanelSheet: NSObject {
         panel.isReleasedWhenClosed = false
         panel.contentView = holder
         self.plate = plate
+        self.size = size
         host = parent
         scrim = Scrim(frame: frameView.bounds)
         super.init()
@@ -799,17 +804,18 @@ final class PanelSheet: NSObject {
         })
     }
 
+    /// The plate is scaled by its frame over unchanged bounds, not by a layer
+    /// transform: AppKit draws a field's focus ring in a layer of the window's
+    /// own, where the view's geometry says, and knows nothing of transforms
+    /// (owner 2026-12-22).
     private func pose(_ shown: CGFloat) {
-        guard let layer = plate.layer else { return }
         let scale = 0.9 + 0.1 * shown
-        let size = plate.bounds.size
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.setAffineTransform(CGAffineTransform(
-            a: scale, b: 0, c: 0, d: scale,
-            tx: size.width * (1 - scale) / 2, ty: size.height * (1 - scale) / 2 - 8 * (1 - shown)
-        ))
-        CATransaction.commit()
+        plate.frame = NSRect(
+            x: Self.room + size.width * (1 - scale) / 2,
+            y: Self.room + size.height * (1 - scale) / 2 - 8 * (1 - shown),
+            width: size.width * scale, height: size.height * scale
+        )
+        plate.bounds = NSRect(origin: .zero, size: size)
         panel.alphaValue = min(max(shown * 1.6, 0), 1)
     }
 
