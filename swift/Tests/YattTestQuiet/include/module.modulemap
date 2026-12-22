@@ -1,0 +1,4 @@
+module YattTestQuiet {
+    header "YattTestQuiet.h"
+    export *
+}
