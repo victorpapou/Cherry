@@ -68,13 +68,7 @@ final class InspectorViewController: NSViewController {
         set { content.onWidth = newValue }
     }
 
-    var pillRoom: ((NSView) -> CGFloat?)? {
-        get { content.pillRoom }
-        set { content.pillRoom = newValue }
-    }
-
     func step(_ by: Int) { content.step(by) }
-    func timerMoved() { content.placePill() }
 
     var onEscape: (() -> Void)? {
         get { content.onEscape }

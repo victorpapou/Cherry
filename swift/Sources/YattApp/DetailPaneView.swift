@@ -304,8 +304,6 @@ final class DetailPaneView: NSView {
     // MARK: - The subtasks, folded and not
 
     private let pill = SubtasksPill()
-    /// The pill's right limit in the given view, where something stands there.
-    var pillRoom: ((NSView) -> CGFloat?)?
     /// 1 with the subtasks folded into the pill, 0 with them on the page.
     private var foldPart: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var foldTarget: CGFloat = SubtasksFold.isOn ? 1 : 0
@@ -315,11 +313,9 @@ final class DetailPaneView: NSView {
 
     /// At the pane's foot, its middle level with the timer's.
     private func pillAfloat() -> NSRect {
-        let limit = pillRoom?(self) ?? bounds.width
-        pill.compact = Layout.toolbarSpacing + pill.width(compact: false) > limit
-        return NSRect(
+        NSRect(
             x: Layout.toolbarSpacing, y: (Layout.columnFooterHeight - SubtasksPill.height) / 2,
-            width: pill.width, height: SubtasksPill.height
+            width: pill.width(lift: 1), height: SubtasksPill.height
         )
     }
 
@@ -328,7 +324,7 @@ final class DetailPaneView: NSView {
         let line = editor.subtasksLine
         return NSRect(
             x: line.minX - SubtasksPill.pad, y: line.midY - SubtasksPill.height / 2,
-            width: pill.width(compact: false), height: SubtasksPill.height
+            width: pill.width(lift: 0), height: SubtasksPill.height
         )
     }
 
@@ -348,7 +344,6 @@ final class DetailPaneView: NSView {
             if pill.frame != frame { pill.frame = frame }
         } else {
             // On the page it scrolls, melts and is clicked as the page's own.
-            pill.compact = false
             if pill.superview !== editor { editor.addSubview(pill) }
             let frame = pillAtRest(editor)
             if pill.frame != frame { pill.frame = frame }
@@ -402,12 +397,11 @@ final class DetailPaneView: NSView {
             clip.scroll(to: NSPoint(x: 0, y: scroll))
             scrollView.reflectScrolledClipView(clip)
         }
-        pill.compact = false
         let down = convert(pillAtRest(editor), from: editor), up = pillAfloat()
         pill.lift = part
         pill.frame = NSRect(
             x: down.minX + (up.minX - down.minX) * part, y: down.minY + (up.minY - down.minY) * part,
-            width: pill.width, height: SubtasksPill.height
+            width: pill.width(lift: part), height: SubtasksPill.height
         )
         // The rule and the «+» come up only as the pill lies down between them.
         editor.reveal(below: editor.convert(pill.bounds, from: pill).maxY - 8, rest: 1 - part * 5)
@@ -843,11 +837,13 @@ final class FoldedTaskHeader: NSView {
     static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
         - PaneStepper.width - Layout.toolbarSpacing
     static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
+    /// The middle of the page's big checkbox, from the bar item's edge.
+    static let axis: CGFloat = 27
 
     let check = PinnedCheck()
     let title = FadingLabel(labelWithString: "")
     /// The column's name, there while the page's own title is in sight.
-    let place = PlaceLabel()
+    let place = PlaceLabel(axis: axis)
     /// The box and the title, which come in its stead.
     let fold = NSView()
     private var shown = false
@@ -887,7 +883,7 @@ final class FoldedTaskHeader: NSView {
         NSLayoutConstraint.activate([
             room,
             place.widthAnchor.constraint(equalTo: fold.widthAnchor),
-            check.leadingAnchor.constraint(equalTo: leadingAnchor),
+            check.centerXAnchor.constraint(equalTo: leadingAnchor, constant: Self.axis),
             check.centerYAnchor.constraint(equalTo: centerYAnchor),
             check.widthAnchor.constraint(equalToConstant: Self.checkSide),
             check.heightAnchor.constraint(equalToConstant: Self.checkSide),

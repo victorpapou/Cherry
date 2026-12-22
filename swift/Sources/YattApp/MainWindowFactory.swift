@@ -372,12 +372,6 @@ final class MainWindowFactory {
             paneCheck?.place.set(place)
             paneStep?.set(place)
         }
-        // The subtasks' pill gives up its words where the timer needs the room.
-        pane.pillRoom = { [weak board] view in
-            guard let timer = board?.footer.timerBar, timer.window === view.window else { return nil }
-            return timer.convert(timer.bounds, to: view).minX - Layout.toolbarSpacing
-        }
-        board.footer.onTimer = { [weak pane] in pane?.timerMoved() }
 
         let delegate = BoardToolbarDelegate(
             paneCheck: paneCheck,

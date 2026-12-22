@@ -27,8 +27,8 @@ struct TaskProps: Equatable {
         return Self.lead + CGFloat(layout.folded ? 1 : rows + 1) * Self.row + 2
     }
     /// The air between the title and the properties.
-    static let lead: CGFloat = 12
-    static let row: CGFloat = 26
+    static let lead: CGFloat = 6
+    static let row: CGFloat = 24
     /// The hover plates stand this far past the page's edge, so that the
     /// signs themselves lie on it.
     static let bleed: CGFloat = 6
@@ -302,11 +302,14 @@ struct TaskPropsView: View {
     @State private var picking = false
     @State private var carry: RowCarry?
     @State private var dressing: PropKind?
+    @State private var over = false
 
     var body: some View {
         let shown = layout.visible(props)
         VStack(alignment: .leading, spacing: 0) {
-            if !shown.isEmpty { heading }
+            // Unfolded, the rows speak for themselves (owner 2026-12-22): the
+            // heading keeps its place and shows under the pointer.
+            if !shown.isEmpty { heading.opacity(layout.folded || over ? 1 : 0) }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.kind) { index, item in
                     row(item, at: index, among: shown.map(\.kind))
@@ -322,6 +325,8 @@ struct TaskPropsView: View {
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         // The page gives and takes the room; the rows are cut by its edge.
         .clipped()
+        .contentShape(Rectangle())
+        .onHover { now in withAnimation(.smooth(duration: Motion.Time.faster)) { over = now } }
     }
 
     private var heading: some View {

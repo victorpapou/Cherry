@@ -79,6 +79,21 @@ final class PaneStepTests: XCTestCase {
         XCTAssertEqual(shown, y.taskId)
     }
 
+    /// «1/1» says nothing (owner 2026-12-22), over the page or in the pill.
+    func test_a_task_alone_is_not_counted() {
+        let stepper = PaneStepper()
+        stepper.set(PanePlace(icon: "eyes", column: "x", index: 0, count: 1))
+        XCTAssertTrue(stepper.isHidden)
+        stepper.set(PanePlace(icon: "eyes", column: "x", index: 0, count: 2))
+        XCTAssertFalse(stepper.isHidden)
+        let pill = SubtasksPill()
+        pill.show(done: 1, all: 1, folded: true)
+        XCTAssertEqual(pill.width(lift: 1), SubtasksPill.height, "the sign alone, in a circle")
+        pill.show(done: 1, all: 2, folded: true)
+        XCTAssertGreaterThan(pill.width(lift: 1), SubtasksPill.height)
+        XCTAssertLessThan(pill.width(lift: 1), pill.width(lift: 0))
+    }
+
     func test_the_subtasks_fold_into_the_pill_and_back() throws {
         let store = SharedBoardFixture.store
         SharedBoardFixture.create("task", in: .inProgress)

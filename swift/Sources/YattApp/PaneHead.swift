@@ -13,21 +13,25 @@ struct PanePlace: Equatable {
 /// The column's sign and name at the head of a page (owner 2026-12-22); it
 /// gives way upward to the task's title once that has scrolled off.
 final class PlaceLabel: NSView {
-    private let icon = NSImageView()
+    /// A label too: a window behind dims its bar's labels and pictures apart,
+    /// and the sign must stay one colour with the name.
+    private let icon = NSTextField(labelWithString: "")
     private let name = FadingLabel(labelWithString: "")
     private var middle: NSLayoutConstraint?
     private var shown = true
+    static let side: CGFloat = 20
     /// Where it starts, in a note window's bar.
     var lead: NSLayoutConstraint?
 
-    init() {
+    /// `axis` is where the middle of the sign stands.
+    init(axis: CGFloat = PinnedCheck.margin + side / 2) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        icon.contentTintColor = Palette.textSecondary
-        icon.symbolConfiguration = .init(pointSize: Typography.columnIconSymbolSize, weight: .regular)
-        name.font = .systemFont(ofSize: Typography.taskSize, weight: .semibold)
-        name.textColor = Palette.textPrimary
+        icon.alignment = .center
+        // The same weight and colour as the sign (owner 2026-12-22).
+        name.font = .systemFont(ofSize: Typography.taskSize)
+        name.textColor = Palette.textSecondary
         name.lineBreakMode = .byClipping
         name.maximumNumberOfLines = 1
         name.wantsLayer = true
@@ -40,9 +44,9 @@ final class PlaceLabel: NSView {
         self.middle = middle
         NSLayoutConstraint.activate([
             middle,
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PinnedCheck.margin),
-            icon.widthAnchor.constraint(equalToConstant: 20),
-            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            icon.centerXAnchor.constraint(equalTo: leadingAnchor, constant: axis),
+            icon.widthAnchor.constraint(equalToConstant: Self.side + 8),
+            name.leadingAnchor.constraint(equalTo: icon.centerXAnchor, constant: Self.side / 2 + 8),
             name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             name.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
@@ -55,7 +59,18 @@ final class PlaceLabel: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func set(_ place: PanePlace?) {
-        icon.image = place.flatMap { NSImage(systemSymbolName: $0.icon, accessibilityDescription: nil) }
+        let sign = place.flatMap { NSImage(systemSymbolName: $0.icon, accessibilityDescription: nil) }?
+            .withSymbolConfiguration(.init(pointSize: Typography.columnIconSymbolSize, weight: .regular))
+        let attachment = NSTextAttachment()
+        attachment.image = sign
+        let text = NSMutableAttributedString(attachment: attachment)
+        let middle = NSMutableParagraphStyle()
+        middle.alignment = .center
+        text.addAttributes([
+            .foregroundColor: Palette.textSecondary, .font: NSFont.systemFont(ofSize: Typography.taskSize),
+            .paragraphStyle: middle,
+        ], range: NSRange(location: 0, length: text.length))
+        icon.attributedStringValue = sign == nil ? NSAttributedString() : text
         name.stringValue = place?.column ?? ""
     }
 
@@ -118,7 +133,8 @@ final class PaneStepper: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func set(_ place: PanePlace?) {
-        isHidden = place == nil
+        // A task alone on its level has no neighbours to count.
+        isHidden = place?.count ?? 0 < 2
         guard let place else { return }
         count.stringValue = "\(place.index + 1)/\(place.count)"
         up.isEnabled = place.index > 0

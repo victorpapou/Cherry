@@ -12,9 +12,9 @@ enum SubtasksFold {
     }
 }
 
-/// «Подзадачи 2/3», one button in two places (owner 2026-12-22): folded it is
-/// a glass pill at the pane's foot, level with the timer's buttons; unfolded
-/// the same words lie on the page as the list's heading.
+/// «Подзадачи 2/3», one button in two places (owner 2026-12-22): unfolded it
+/// is the list's heading on the page; folded, a glass button at the pane's
+/// foot, level with the timer's, where a sign stands for the words.
 // DESIGN-TODO: the folded pill is not in Sketch.
 final class SubtasksPill: PressHoldButton {
     static let height = TimerBar.height
@@ -32,23 +32,13 @@ final class SubtasksPill: PressHoldButton {
     private let count = NSTextField(labelWithString: "")
     private let chevron = NSImageView()
 
-    /// 1 is the pill in the air, 0 the heading on the page.
+    /// 1 is the button at the foot, 0 the heading on the page. On the way the
+    /// words roll up into the sign.
     var lift: CGFloat = 0 {
         didSet {
             plate.alphaValue = min(max(lift, 0), 1)
             plate.isHidden = lift <= 0.001
-            // Points where a click sends it: down onto the page's list, or up
-            // out of the foot.
-            chevron.frameCenterRotation = 180 * lift
-        }
-    }
-
-    /// No room for the words beside the timer: a sign stands for them.
-    var compact = false {
-        didSet {
-            guard compact != oldValue else { return }
-            label.isHidden = compact
-            sign.isHidden = !compact
+            guard lift != oldValue else { return }
             needsLayout = true
         }
     }
@@ -72,8 +62,9 @@ final class SubtasksPill: PressHoldButton {
         wantsLayer = true
         target = self
         action = #selector(pressed)
-        label.font = .systemFont(ofSize: Typography.detailTaskSize, weight: .semibold)
-        label.textColor = Palette.textPrimary
+        label.font = .systemFont(ofSize: Typography.detailTaskSize)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byClipping
         count.font = .monospacedDigitSystemFont(ofSize: Typography.detailTaskSize, weight: .regular)
         count.textColor = Palette.textSecondary
         chevron.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
@@ -81,8 +72,8 @@ final class SubtasksPill: PressHoldButton {
         chevron.contentTintColor = Palette.textSecondary
         sign.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: Typography.detailTaskSize, weight: .medium))
-        sign.contentTintColor = Palette.textPrimary
-        sign.isHidden = true
+        sign.contentTintColor = .secondaryLabelColor
+        sign.alphaValue = 0
         shade.shows = { [weak self] in self?.lift ?? 0 > 0.5 }
         shade.pressing = { [weak self] in self?.isHighlighted == true }
         for view in [plate, shade, label, sign, count, chevron] { addSubview(view) }
@@ -96,39 +87,51 @@ final class SubtasksPill: PressHoldButton {
     @objc private func pressed() { press?() }
 
     func show(done: Int, all: Int, folded: Bool) {
-        count.stringValue = all > 0 ? "\(done)/\(all)" : ""
+        // One subtask is plain to see (owner 2026-12-22).
+        count.stringValue = all > 1 ? "\(done)/\(all)" : ""
         toolTip = folded ? L10n.Column.unfoldSubtasks : L10n.Column.foldSubtasks
         setAccessibilityValue(count.stringValue)
         needsLayout = true
     }
 
-    /// The width with the words, or with the sign alone.
-    func width(compact: Bool) -> CGFloat {
-        let head = compact ? ceil(sign.fittingSize.width) : ceil(label.fittingSize.width)
-        let numbers = count.stringValue.isEmpty ? 0 : ceil(count.fittingSize.width) + Self.gap
-        return Self.pad * 2 + head + numbers + Self.gap + Self.turn
-    }
+    private var numbers: CGFloat { count.stringValue.isEmpty ? 0 : ceil(count.fittingSize.width) }
 
-    var width: CGFloat { width(compact: compact) }
+    /// The heading's width, the button's, or one on the way between them.
+    func width(lift: CGFloat) -> CGFloat {
+        let after = numbers > 0 ? Self.gap + numbers : 0
+        let open = Self.pad * 2 + ceil(label.fittingSize.width) + after + Self.gap + Self.turn
+        // Alone the sign makes a circle, as the timer's play does.
+        let shut = numbers > 0 ? Self.pad * 2 + ceil(sign.fittingSize.width) + after : Self.height
+        return max(open + (shut - open) * lift, Self.height)
+    }
 
     override func layout() {
         super.layout()
         plate.frame = bounds
         shade.frame = bounds
-        // The label's own two points of margin aside.
-        var x = Self.pad - (compact ? 0 : 2)
-        for view in [compact ? sign : label, count, chevron] as [NSView] {
-            // Square, so that it turns without being cut.
-            let size = view === chevron ? NSSize(width: Self.turn, height: Self.turn) : view.fittingSize
-            if view === count, count.stringValue.isEmpty { continue }
-            let rotation = view.frameCenterRotation
-            view.frameCenterRotation = 0
+        let part = min(max(lift, 0), 1)
+        func put(_ view: NSView, x: CGFloat, width: CGFloat, size: NSSize) {
             view.frame = NSRect(
-                x: x, y: ((bounds.height - size.height) / 2).rounded(), width: ceil(size.width), height: size.height
+                x: x, y: ((bounds.height - size.height) / 2).rounded(), width: width, height: size.height
             )
-            view.frameCenterRotation = rotation
-            x += ceil(size.width) + Self.gap
         }
+        let mark = sign.fittingSize, words = label.fittingSize
+        let edge = numbers > 0 ? Self.pad : (Self.height - ceil(mark.width)) / 2
+        // The label's own two points of margin aside.
+        let start = Self.pad - 2
+        put(sign, x: start + (edge - start) * part, width: ceil(mark.width), size: mark)
+        sign.alphaValue = max(0, part * 2 - 1)
+        // Rolled up from its end toward the sign, gone before the sign is in.
+        put(label, x: start, width: ceil(words.width) * (1 - part), size: words)
+        label.alphaValue = max(0, 1 - part * 2)
+        let from = start + ceil(words.width), to = edge + ceil(mark.width)
+        var x = from + (to - from) * part + Self.gap
+        if numbers > 0 {
+            put(count, x: x, width: numbers, size: count.fittingSize)
+            x += numbers + Self.gap
+        }
+        put(chevron, x: x, width: Self.turn, size: NSSize(width: Self.turn, height: Self.turn))
+        chevron.alphaValue = max(0, 1 - part * 2)
     }
 
     /// The whole pill takes the click; on the page only its line does, clear
