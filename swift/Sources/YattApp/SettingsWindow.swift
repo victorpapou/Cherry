@@ -136,6 +136,8 @@ class ChoiceTile: NSButton {
     var isCurrent: Bool { false }
     /// Puts this one into the settings.
     func pick() {}
+    /// How dark the edge is in the light theme.
+    var lightEdge: CGFloat { 0.1 }
     /// Paints the plate, already clipped to it.
     func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {}
 
@@ -168,7 +170,8 @@ class ChoiceTile: NSButton {
         NSGraphicsContext.restoreGraphicsState()
         // The edge lies over the picture: black darkens it a little in the
         // light theme, white lightens it in the dark one (owner 2026-12-22).
-        NSColor.labelColor.withAlphaComponent(0.1).setStroke()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        NSColor.labelColor.withAlphaComponent(dark ? 0.1 : lightEdge).setStroke()
         TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
 
         let name = NSAttributedString(string: name, attributes: [
@@ -329,6 +332,8 @@ final class IconTile: ChoiceTile {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isCurrent: Bool { icon == .current }
+    /// A coloured plate needs less of an edge than a white one.
+    override var lightEdge: CGFloat { 0.05 }
     override func pick() {
         UserDefaults.standard.set(icon.rawValue, forKey: AppIcon.key)
         icon.apply()
@@ -349,7 +354,7 @@ final class IconTile: ChoiceTile {
         case .yellow: NSColor(srgbRed: 0.38, green: 0.15, blue: 0.02, alpha: 1)
         case .basket: NSColor(srgbRed: 0.38, green: 0.07, blue: 0.10, alpha: 1)
         }
-        for (opacity, blur, drop) in [(0.55, 8, 4), (0.50, 2.5, 1.25)] as [(CGFloat, CGFloat, CGFloat)] {
+        for (opacity, blur, drop) in [(0.36, 8, 3.5), (0.26, 2, 1)] as [(CGFloat, CGFloat, CGFloat)] {
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
             shadow.shadowColor = tone.withAlphaComponent(opacity)
