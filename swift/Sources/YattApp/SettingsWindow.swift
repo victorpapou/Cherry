@@ -295,13 +295,13 @@ final class TreeTile: ChoiceTile {
 final class IconTile: ChoiceTile {
     let icon: AppIcon
 
-    /// Behind the icon stands its own colour: light blue under the light
-    /// one, graphite under the dark (owner 2026-12-22).
+    /// Soft colour behind the icon: blues in the icon's own tone under the
+    /// light one, a deep warm one under the dark (owner 2026-12-22).
     // DESIGN-TODO: the mesh's colours are mine; there is no Sketch frame.
     private static let meshes: [AppIcon: NSImage] = Dictionary(uniqueKeysWithValues: AppIcon.allCases.compactMap { icon in
         let hex: [UInt32] = switch icon {
-        case .light: [0xEAF2FB, 0xDFEBF9, 0xD6E5F7, 0xD2E3F6, 0xC4DAF3, 0xBCD5F2, 0xB9D3F1, 0xAECCEF, 0xA3C4EC]
-        case .dark: [0x74747E, 0x66666F, 0x5C5C65, 0x5A5A63, 0x4C4C54, 0x44444B, 0x45454C, 0x39393F, 0x303035]
+        case .light: [0xD3EBFF, 0xBFDBFF, 0xCBC8FA, 0xBCE4F8, 0xA9CCFB, 0xBFB4F5, 0xD6F1F7, 0xAFDAF6, 0xA3B4F5]
+        case .dark: [0x3A2A5E, 0x5B2A55, 0x8A2F45, 0x23264F, 0x4A2450, 0x6E2A3E, 0x161C38, 0x2A2148, 0x43203F]
         }
         let mesh = MeshGradient(
             width: 3, height: 3,
