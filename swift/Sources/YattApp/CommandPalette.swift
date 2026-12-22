@@ -190,7 +190,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         root.addSubview(rule)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("palette"))
-        column.width = width - Self.inset * 2
+        // Rows run the card's whole width and inset themselves, so the
+        // system's scroller stands at the card's edge.
+        column.width = width
         table.addTableColumn(column)
         table.headerView = nil
         table.backgroundColor = .clear
@@ -205,14 +207,16 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         let edge = Self.inset - Self.rowGap / 2
         // The list runs to the card's own edge and is cut only by it: the
         // gaps above and below are the content's, not the clip's.
-        scroll.frame = NSRect(x: Self.inset, y: 0, width: width - Self.inset * 2, height: top)
+        scroll.frame = NSRect(x: 0, y: 0, width: width, height: top)
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsets(top: edge, left: 0, bottom: edge, right: 0)
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
+        // The scroller stops short of the round corners (these add to the
+        // content's insets).
+        scroll.scrollerInsets = NSEdgeInsets(top: Self.inset - edge, left: 0, bottom: Self.radius - edge, right: 0)
         scroll.autoresizingMask = .height
         root.addSubview(scroll)
 
@@ -344,6 +348,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
             }
             return [Row.header(title)] + section.items.map(Row.item)
         }
+        // A scroller that always shows takes its width off the rows.
+        table.tableColumns.first?.width = Self.width - (NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0)
         table.reloadData()
         empty.isHidden = !rows.isEmpty
         if let first = rows.indices.first(where: { isItem($0) }) { select(first) }
@@ -560,7 +567,9 @@ private final class PaletteRow: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         NSColor.labelColor.withAlphaComponent(0.06).setFill()
-        NSBezierPath.smooth(bounds, radius: CommandPalette.radius - CommandPalette.inset).fill()
+        NSBezierPath.smooth(
+            bounds.insetBy(dx: CommandPalette.inset, dy: 0), radius: CommandPalette.radius - CommandPalette.inset
+        ).fill()
     }
 }
 
@@ -578,7 +587,8 @@ private final class PaletteCell: NSTableCellView {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        let axis = CommandPalette.axis - CommandPalette.inset
+        let axis = CommandPalette.axis
+        let end = -(CommandPalette.inset + 12)
         if let leading {
             NSLayoutConstraint.activate([
                 leading.centerXAnchor.constraint(equalTo: leadingAnchor, constant: axis),
@@ -589,12 +599,12 @@ private final class PaletteCell: NSTableCellView {
             title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: axis - 8).isActive = true
         }
         guard let detail else {
-            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12).isActive = true
+            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: end).isActive = true
             return
         }
         NSLayoutConstraint.activate([
             detail.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
-            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: end),
         ])
         guard let detail = detail as? NSTextField else { return }
         detail.alignment = .right

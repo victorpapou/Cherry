@@ -67,6 +67,13 @@ final class CommandPaletteTests: XCTestCase {
         let inset = CommandPalette.inset - 1
         XCTAssertEqual(scroll.frame.minY, 0)
         XCTAssertEqual(scroll.contentView.bounds.minY, -inset, accuracy: 0.5)
+        // The scroller: at the card's right edge, clear of the round corners.
+        let bar = try XCTUnwrap(scroll.verticalScroller)
+        scroll.tile()
+        let box = scroll.convert(bar.frame, to: scroll.superview)
+        XCTAssertEqual(box.maxX, CommandPalette.width, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(box.minY, CommandPalette.radius - 0.5, "\(box)")
+        XCTAssertLessThanOrEqual(box.maxY, scroll.frame.maxY - CommandPalette.inset + 0.5, "\(box)")
         for _ in 1 ..< 30 { palette.step(1) }
         XCTAssertEqual(scroll.contentView.bounds.maxY, table.frame.maxY + inset, accuracy: 0.5)
     }
