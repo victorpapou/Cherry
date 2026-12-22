@@ -41,7 +41,10 @@ extension AppDelegate {
             items.append(PaletteItem(
                 kind: .command, title: L10n.text("palette-go-space", ["name": space.name]),
                 detail: index < 9 ? "⌘\(index + 1)" : "", symbol: "square.on.square",
-                run: { [weak scene] in scene?.board.selectSpace(space.id) }
+                run: { [weak scene] in
+                    scene?.board.showLibrary(nil)
+                    scene?.board.selectSpace(space.id)
+                }
             ))
         }
         return items

@@ -702,6 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The caret on the «new task» line.
     func paletteNewTask() {
         showMainWindow()
+        scene?.board.showLibrary(nil)
         scene?.board.focusNewTask()
     }
 
