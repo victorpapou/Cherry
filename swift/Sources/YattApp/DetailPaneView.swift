@@ -44,8 +44,12 @@ final class DetailPaneView: NSView {
         }
     }
     private var sides: [NSLayoutConstraint] = []
+    /// From the signs' left edge to the big checkbox: its middle on theirs; a
+    /// note window stands its left edge under the first light's (owner
+    /// 2026-12-22). Set before the page is shown, as the next one.
+    var boxLead = -ColumnTextView.pageEdge
     /// From the signs' left edge to the words: a note window's words start at
-    /// its second light (owner 2026-12-22). Set before the page is shown.
+    /// its second light.
     var textStep = Layout.paneTextStep
     /// The top of a note window: the page melts away under the lights.
     var fadeTop: CGFloat = 0
@@ -668,6 +672,7 @@ final class DetailPaneView: NSView {
         )
         page = host
         host.editor.textStep = textStep
+        host.editor.boxLead = boxLead
         if host.superview == nil {
             contentStack.insertArrangedSubview(host, at: 0)
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true

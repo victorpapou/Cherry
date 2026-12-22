@@ -3223,7 +3223,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // The page's box: left of the title, on its first line.
         if isTitleRow(index) {
             return CGRect(
-                x: originX - Self.pageEdge, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
+                x: originX + boxLead, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
                 width: Self.iconSize, height: Self.iconSize
             )
         }
@@ -4159,6 +4159,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// the title's proportion (owner 2026-12-22).
     static let iconSize = Layout.titleCheckboxSize
     private var titleLead: CGFloat { textStep }
+    /// The big checkbox from the signs' left edge (see `DetailPaneView.boxLead`).
+    var boxLead = -pageEdge
     /// From a sign to its words (see `DetailPaneView.textStep`).
     var textStep = Layout.paneTextStep
     /// The big checkbox shares the small signs' middle, so it stands this far

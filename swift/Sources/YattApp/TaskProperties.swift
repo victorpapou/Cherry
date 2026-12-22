@@ -436,7 +436,7 @@ struct TaskPropsView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
-            .frame(width: 134)
+            .frame(width: 104 + textStep)
             .popover(isPresented: Binding(
                 get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
             ), arrowEdge: .bottom) {
