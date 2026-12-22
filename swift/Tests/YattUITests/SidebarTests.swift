@@ -251,6 +251,28 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(CardView.foot(entry).string, "✓ A · B")
     }
 
+    /// Cards came out nearly square: a long note ends at three lines and
+    /// melts, a short one does not, and the tallest card is still wide.
+    func test_a_card_stops_at_three_lines_and_stays_wide() {
+        func card(_ lines: Int, title: String = "Name", cover: String? = nil) -> (height: CGFloat, melts: Bool) {
+            let note = (0..<lines).map { "- [ ] item \($0)" }.joined(separator: "\n")
+            var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: title, snippet: note, place: "A · B")
+            entry.cover = cover
+            let card = CardView()
+            let height = card.height(of: entry, width: 280)
+            card.frame = NSRect(x: 0, y: 0, width: 280, height: height)
+            card.show(entry, symbol: SpaceIcons.standard, tint: nil)
+            card.layoutSubtreeIfNeeded()
+            let labels = (card.subviews.first?.subviews ?? []).compactMap { $0 as? NSTextField }
+            return (height, labels.contains { $0.layer?.mask != nil })
+        }
+        XCTAssertFalse(card(3).melts)
+        XCTAssertTrue(card(4).melts)
+        XCTAssertEqual(card(4).height, card(3).height)
+        let tallest = card(9, title: String(repeating: "long name ", count: 20), cover: "cover.png").height
+        XCTAssertLessThan(tallest, 280 * 0.85)
+    }
+
     /// The sidebar's spaces are carried as the header's tabs are.
     func test_a_space_row_is_carried_to_another_place_and_a_click_still_opens_it() throws {
         let store = SharedBoardFixture.store

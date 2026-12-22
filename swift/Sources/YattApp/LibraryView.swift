@@ -3,16 +3,17 @@ import YattFFIBindings
 import YattUI
 
 private enum Card {
-    static let minWidth: CGFloat = 240
+    /// Wide and low, never near a square (owner 2026-12-22).
+    static let minWidth: CGFloat = 280
     /// Three at the most, in a page no wider than this: more was a wall
     /// (owner 2026-12-22).
     static let columns = 3
-    static let page: CGFloat = 840
+    static let page: CGFloat = 960
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
     static let radius: CGFloat = 16
     static let padding: CGFloat = 16
-    static let cover: CGFloat = 96
+    static let cover: CGFloat = 72
     /// The space's plate, as big as a page's checkbox (owner 2026-12-22).
     static let chip = Layout.titleCheckboxSize
     /// The cut the sign makes in the cover, round itself.
@@ -26,6 +27,9 @@ private enum Card {
     /// One line height for every word of the card, wrapped or not (owner
     /// 2026-12-22), and the words in its middle.
     static let line: CGFloat = 18
+    /// The note's lines a card shows, items and their wraps together; what
+    /// goes past them melts (owner 2026-12-22).
+    static let lines = 3
     static var lineShift: CGFloat {
         ((line - (font.ascender - font.descender)) / 2 * 2).rounded() / 2
     }
@@ -299,7 +303,8 @@ final class CardView: NSView {
         // The words melt away at their foot, as in the owner's picture.
         words.wantsLayer = true
         fade.colors = [NSColor.black.cgColor, NSColor.clear.cgColor]
-        fade.startPoint = CGPoint(x: 0.5, y: 0.25)
+        // The first line stays whole.
+        fade.startPoint = CGPoint(x: 0.5, y: 1 / CGFloat(Card.lines))
         fade.endPoint = CGPoint(x: 0.5, y: 1)
         words.layer?.mask = fade
         addSubview(plate)
@@ -328,9 +333,9 @@ final class CardView: NSView {
         covered = entry.cover != nil
         cover.isHidden = !covered
         title.attributedStringValue = Card.words(entry.title, .labelColor)
-        title.maximumNumberOfLines = 3
+        title.maximumNumberOfLines = 2
         words.attributedStringValue = Self.preview(entry.snippet)
-        words.maximumNumberOfLines = 4
+        words.maximumNumberOfLines = Card.lines
         words.isHidden = entry.snippet.isEmpty
         place.attributedStringValue = Self.foot(entry)
     }
