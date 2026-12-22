@@ -45,6 +45,21 @@ final class SidebarTests: XCTestCase {
         XCTAssertFalse(SidebarPreference.isOn)
     }
 
+    func test_with_the_sidebar_the_headers_stand_in_the_bars_row() {
+        let scene = makeScene()
+        let low = scene.board.headerLine
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        scene.window.layoutIfNeeded()
+        XCTAssertEqual(
+            scene.board.headerLine, (Layout.titlebarHeight + Layout.columnHeaderHeight) / 2, accuracy: 0.5,
+            "the headers kept a row of their own under an empty bar"
+        )
+        scene.sidebar?.item.isCollapsed = true
+        scene.window.layoutIfNeeded()
+        XCTAssertEqual(scene.board.headerLine, low, accuracy: 0.5, "with the tabs the headers stay under them")
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         let store = SharedBoardFixture.store

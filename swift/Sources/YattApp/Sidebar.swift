@@ -494,6 +494,7 @@ extension MainWindowFactory.Scene {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.board.tabScroller.isHidden = !shut
+                self.board.raised = !shut
                 if shut { self.board.showLibrary(false) }
                 if !FocusMode.isOn { SidebarPreference.isOn = !shut }
             }

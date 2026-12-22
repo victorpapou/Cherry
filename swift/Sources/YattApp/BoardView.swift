@@ -137,6 +137,83 @@ final class BoardView: NSView {
         refreshTimerBars()
     }
 
+    /// With the sidebar the bar's row over the board holds nothing but «?»,
+    /// so the columns' headers stand in it (owner 2026-12-22).
+    var raised = false {
+        didSet {
+            guard raised != oldValue else { return }
+            moveHead()
+            columnsContainer.helpRoom = raised ? Self.helpRoom : 0
+            needsLayout = true
+        }
+    }
+    private var columnsTop: NSLayoutConstraint?
+
+    /// The headers glide up into the bar's row and back, never jump.
+    private func moveHead() {
+        let low = safeAreaInsets.top
+        let high = (Layout.titlebarHeight - Layout.columnHeaderHeight) / 2
+        let from = columnsScroll.frame.minY
+        columnsTop?.isActive = false
+        let top = columnsScroll.topAnchor.constraint(equalTo: topAnchor, constant: from)
+        columnsTop = top
+        top.isActive = true
+        let to = raised ? high : low
+        /// Down again, the headers go back to following the bar.
+        let settle = { [weak self] in
+            guard let self, !raised, columnsTop === top else { return }
+            top.isActive = false
+            columnsTop = columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
+            columnsTop?.isActive = true
+        }
+        guard window?.isVisible == true else {
+            top.constant = to
+            return settle()
+        }
+        Glide.value(self, "head", from: from, to: to, law: PointSpring(spring: Motion.normal.eased), apply: {
+            [weak self] in
+            top.constant = $0
+            self?.needsLayout = true
+        }, done: settle)
+    }
+
+    /// What «?» takes of the headers' row: itself and its margin.
+    private static let helpRoom = Layout.titlebarItemSize + Layout.toolbarSpacing
+
+    /// A header scrolled to the right edge goes out before «?», not under it.
+    private func maskForHelp() {
+        guard raised, columnsScroll.bounds.width > Self.helpRoom else {
+            columnsScroll.layer?.mask = nil
+            return
+        }
+        columnsScroll.wantsLayer = true
+        let bounds = columnsScroll.bounds
+        let head = Layout.columnHeaderHeight - Layout.divider
+        let cut = bounds.width - Self.helpRoom
+        let fade: CGFloat = 24
+        // The layer counts from the top only when the view does.
+        let fromTop = columnsScroll.layer?.contentsAreFlipped() ?? columnsScroll.isFlipped
+        let headY = fromTop ? 0 : bounds.height - head
+        let mask = CALayer()
+        mask.frame = bounds
+        for rect in [
+            CGRect(x: 0, y: fromTop ? head : 0, width: bounds.width, height: bounds.height - head),
+            CGRect(x: 0, y: headY, width: cut - fade, height: head),
+        ] {
+            let solid = CALayer()
+            solid.frame = rect
+            solid.backgroundColor = .black
+            mask.addSublayer(solid)
+        }
+        let edge = CAGradientLayer()
+        edge.frame = CGRect(x: cut - fade, y: headY, width: fade, height: head)
+        edge.startPoint = CGPoint(x: 0, y: 0.5)
+        edge.endPoint = CGPoint(x: 1, y: 0.5)
+        edge.colors = [CGColor.black, CGColor.clear]
+        mask.addSublayer(edge)
+        columnsScroll.layer?.mask = mask
+    }
+
     /// Where the columns' headers end.
     var headerLine: CGFloat { columnsScroll.frame.minY + Layout.columnHeaderHeight }
 
@@ -257,7 +334,8 @@ final class BoardView: NSView {
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
-                view.topAnchor.constraint(equalTo: columnsScroll.topAnchor),
+                // Cards never run under the bar.
+                view.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
             view.reload()
@@ -547,12 +625,13 @@ final class BoardView: NSView {
         NSLayoutConstraint.activate([
             // And past the sidebar, when there is one.
             columnsScroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
-            columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Stop at the inspector: the pane floats over the background,
             // the interactive columns keep the safe (main) area.
             columnsScroll.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
         ])
+        columnsTop = columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
+        columnsTop?.isActive = true
     }
 
     // MARK: - Layout
@@ -564,7 +643,10 @@ final class BoardView: NSView {
 
     override func layout() {
         super.layout()
-        defer { layoutHeaderRule() }
+        defer {
+            layoutHeaderRule()
+            maskForHelp()
+        }
         // The sidebar came or went: the first column starts at its edge, not
         // where the old offset left it.
         if columnsScroll.frame.minX != columnsLead {
@@ -850,6 +932,8 @@ private final class ColumnsContainerView: NSView {
         return columnViews.first { $0.column == tracked }?.column
     }
 
+    /// The «+» steps left of «?» while the headers stand in its row.
+    var helpRoom: CGFloat = 0
     func layoutColumns(width: CGFloat, height: CGFloat) {
         lastHeader = NSRect(
             x: CGFloat(columnViews.count - 1) * width, y: 0,
@@ -878,7 +962,7 @@ private final class ColumnsContainerView: NSView {
         // The «+» stands at the header's right edge, its ink on the margin.
         if let last = columnViews.last {
             addColumn.frame = NSRect(
-                x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5,
+                x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5 - helpRoom,
                 y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
             )
         }
