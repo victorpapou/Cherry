@@ -2948,7 +2948,7 @@ private final class PictureOverlay: NSView {
             handleBar.isHidden = true
             return
         }
-        handleBar.frame = ResizeHandle.barRect(in: rect)
+        ResizeHandle.place(handleBar, on: rect)
         handleBar.alphaValue = handleAlpha
         handleBar.isHidden = false
     }

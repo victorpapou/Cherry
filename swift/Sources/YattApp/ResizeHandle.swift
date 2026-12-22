@@ -27,10 +27,59 @@ enum ResizeHandle {
         return NSRect(x: rect.maxX - 10, y: rect.midY - height / 2, width: 5, height: height)
     }
 
-    /// The bar itself: it takes its look from what is under it, inverted and
-    /// without colour, as the iPhone's home bar does (owner 2026-12-23), so
-    /// it reads on a light, a dark and a motley picture alike, and needs no
-    /// outline. Takes no clicks.
+    /// What the bar looks at: a patch of the picture around it, far wider
+    /// than the bar, so the blur averages its neighbourhood instead of the
+    /// bar's own five points.
+    static let lookWidth: CGFloat = 34
+    static let lookMargin: CGFloat = 12
+    /// The bar's left edge inside that patch (its right edge is 10 pt from
+    /// the picture's edge, the patch ends 2 pt from it).
+    private static let barOffset: CGFloat = lookWidth - 8
+
+    static func lookRect(in rect: NSRect) -> NSRect {
+        let bar = barRect(in: rect)
+        return NSRect(
+            x: rect.maxX - 2 - lookWidth, y: bar.minY - lookMargin,
+            width: lookWidth, height: bar.height + 2 * lookMargin
+        )
+    }
+
+    /// The filters that give the bar its tone, in the iPhone home bar's
+    /// order (owner 2026-12-23): the backdrop is first blurred hard — far
+    /// wider than the bar, edges held by clamping so the edge of the patch
+    /// does not darken or lighten it — then drained of colour, inverted and
+    /// pushed to either a light or a dark tone. The mapping is one ramp in
+    /// linear light: backdrops under `pivot` give the light tone, over it
+    /// the dark one, with a narrow smooth turn between, so the tone follows
+    /// a playing video without blinking, and a grey backdrop never gets a
+    /// bar of its own grey (the ramp crosses the backdrop only at `pivot`).
+    static func toneFilters() -> [CIFilter] {
+        let light: CGFloat = 0.95, dark: CGFloat = 0.02
+        let pivot: CGFloat = 0.18, steepness: CGFloat = 3
+        let clamp = CIFilter(name: "CIAffineClamp")
+        clamp?.setValue(NSAffineTransform(), forKey: kCIInputTransformKey)
+        let blur = CIFilter(name: "CIGaussianBlur")
+        blur?.setValue(24, forKey: kCIInputRadiusKey)
+        // tone = light - (light - dark) * (steepness * (luma - pivot) + 0.5)
+        let span = light - dark
+        let weights: [CGFloat] = [0.2126, 0.7152, 0.0722]
+        func row(_ k: CGFloat) -> CIVector {
+            CIVector(x: -steepness * span * weights[0], y: -steepness * span * weights[1], z: -steepness * span * weights[2], w: 0)
+        }
+        let matrix = CIFilter(name: "CIColorMatrix")
+        matrix?.setValue(row(0), forKey: "inputRVector")
+        matrix?.setValue(row(0), forKey: "inputGVector")
+        matrix?.setValue(row(0), forKey: "inputBVector")
+        matrix?.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
+        let bias = light - 0.5 * span + steepness * span * pivot
+        matrix?.setValue(CIVector(x: bias, y: bias, z: bias, w: 0), forKey: "inputBiasVector")
+        let hold = CIFilter(name: "CIColorClamp")
+        hold?.setValue(CIVector(x: dark, y: dark, z: dark, w: 0), forKey: "inputMinComponents")
+        hold?.setValue(CIVector(x: light, y: light, z: light, w: 1), forKey: "inputMaxComponents")
+        return [clamp, blur, matrix, hold].compactMap { $0 }
+    }
+
+    /// The bar itself. Takes no clicks.
     // CUSTOM-VIEW: AppKit has no resize handle for a picture; the look is a
     // backdrop filter, which no control offers.
     // DESIGN-TODO: not in Sketch.
@@ -38,19 +87,29 @@ enum ResizeHandle {
         let bar = BarView()
         bar.wantsLayer = true
         bar.layerUsesCoreImageFilters = true
-        bar.layer?.cornerRadius = 2.5
-        bar.layer?.cornerCurve = .continuous
-        bar.layer?.masksToBounds = true
-        let grey = CIFilter(name: "CIColorControls")
-        grey?.setValue(0, forKey: kCIInputSaturationKey)
-        grey?.setValue(2.4, forKey: kCIInputContrastKey)
-        let invert = CIFilter(name: "CIColorInvert")
-        bar.layer?.backgroundFilters = [grey, invert].compactMap { $0 }
+        bar.layer?.backgroundFilters = toneFilters()
         bar.isHidden = true
         return bar
     }
 
+    /// Stands the bar on a picture: the view is the patch the filters look
+    /// at, a pill cut out of it is all that shows.
+    static func place(_ bar: NSView, on rect: NSRect) {
+        bar.frame = lookRect(in: rect)
+        (bar as? BarView)?.pillHeight = barRect(in: rect).height
+    }
+
     private final class BarView: NSView {
+        var pillHeight: CGFloat = 0 { didSet { needsLayout = true } }
+        private let cut = CAShapeLayer()
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func layout() {
+            super.layout()
+            let pill = CGRect(
+                x: ResizeHandle.barOffset, y: (bounds.height - pillHeight) / 2, width: 5, height: pillHeight
+            )
+            cut.path = TaskImages.continuous(pill, 2.5).cgPath
+            layer?.mask = cut
+        }
     }
 }
