@@ -772,6 +772,19 @@ extension MainWindowFactory.Scene {
         }
     }
 
+    /// In the archive its button has nowhere to lead: it fades out and keeps
+    /// its place, so nothing in the bar moves (owner 2026-12-23).
+    func dressArchiveButton() {
+        guard let button = archiveButton else { return }
+        let inside = archivePopup != nil || board.library != nil
+        if !inside { button.isHidden = false }
+        Glide.alpha(button, to: inside ? 0 : 1, law: Motion.fast.eased) { [weak self, weak button] in
+            guard let self else { return }
+            // Unseen, it takes no clicks.
+            button?.isHidden = archivePopup != nil || board.library != nil
+        }
+    }
+
     /// The bar's button. Its own press already shut an open window by taking
     /// the keys: that press must not open it again.
     func pressArchive() {
@@ -826,7 +839,10 @@ extension MainWindowFactory.Scene {
         split.insertSplitViewItem(item, at: 0)
 
         list.archiveShown = board.library != nil
-        board.onLibraryShown = { [weak list] shown in list?.archiveShown = shown }
+        board.onLibraryShown = { [weak self, weak list] shown in
+            list?.archiveShown = shown
+            self?.dressArchiveButton()
+        }
         board.onSpaceSign = { [weak list] in list?.reload() }
         sidebarWatches.append(NotificationCenter.default.addObserver(
             forName: BoardStore.spaceChanged, object: nil, queue: .main

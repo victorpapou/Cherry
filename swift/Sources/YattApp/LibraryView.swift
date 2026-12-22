@@ -45,8 +45,10 @@ private enum Card {
     /// words of them all start at one edge (owner 2026-12-23).
     static let signGap: CGFloat = 5
     static let lead = bearing + box + signGap
-    /// How deep the page's ends melt.
+    /// How deep the window's foot melts, and the head of both: low and light,
+    /// the bar above it is empty already (owner 2026-12-23).
     static let melt: CGFloat = 32
+    static let headMelt: CGFloat = 14
 
     /// The card's one way to set words.
     static func style() -> NSMutableParagraphStyle {
@@ -126,7 +128,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         // bar above, over the window's footer below (owner 2026-12-22).
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets.bottom = Layout.columnFooterHeight
-        scroll.fadeTop = Card.melt
+        scroll.fadeTop = Card.headMelt
         scroll.growsTop = true
         scroll.fadeBottom = Layout.columnFooterHeight + 16
         scroll.clearBottom = Layout.columnFooterHeight * 0.25 / scroll.fadeBottom

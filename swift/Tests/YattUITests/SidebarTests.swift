@@ -463,6 +463,38 @@ final class SidebarTests: XCTestCase {
         }
     }
 
+    /// In the archive its own button had nowhere to lead.
+    func test_the_archive_button_leaves_while_the_archive_is_open() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        let button = try XCTUnwrap(scene.archiveButton)
+        func wait() { RunLoop.main.run(until: Date().addingTimeInterval(0.8)) }
+        let place = button.convert(button.bounds, to: nil)
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        for (open, close) in [
+            ({ scene.showArchivePage() }, { scene.board.showLibrary(false) }),
+            ({ scene.showArchiveWindow() }, { scene.closeArchive() }),
+        ] as [(() -> Void, () -> Void)] {
+            XCTAssertFalse(button.isHidden)
+            open()
+            wait()
+            XCTAssertTrue(button.isHidden)
+            close()
+            wait()
+            XCTAssertFalse(button.isHidden)
+            XCTAssertEqual(button.alphaValue, 1, accuracy: 0.01)
+            XCTAssertEqual(button.convert(button.bounds, to: nil), place)
+        }
+        // Shut before it had faded: it comes back whole.
+        scene.showArchivePage()
+        scene.board.showLibrary(false)
+        wait()
+        XCTAssertFalse(button.isHidden)
+        XCTAssertEqual(button.alphaValue, 1, accuracy: 0.01)
+    }
+
     /// The line a long note was cut at stood 2 pt left of the others: its
     /// words are found by their leftmost ink, line by line.
     func test_the_cut_line_of_a_card_stands_under_the_others() throws {

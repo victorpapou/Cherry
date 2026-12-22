@@ -51,7 +51,8 @@ final class MainWindowFactory {
         var sidebarWatches: [Any] = []
         var sidebarStore: BoardStore?
         /// The archive over the board, when the sidebar is away.
-        var archivePopup: ArchiveWindow?
+        var archivePopup: ArchiveWindow? { didSet { dressArchiveButton() } }
+        weak var archiveButton: NSView?
         var archiveShutAt: TimeInterval = 0
 
         /// The scene's own callback (the AppDelegate wires it to the
@@ -519,6 +520,8 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
+        scene.archiveButton = archive
+        board.onLibraryShown = { [weak scene] _ in scene?.dressArchiveButton() }
         if let ask = delegate.control(BoardToolbarDelegate.archiveID),
            let toggle = delegate.control(BoardToolbarDelegate.paneToggleID),
            let check = delegate.control(BoardToolbarDelegate.paneCheckID),

@@ -137,6 +137,9 @@ final class DetailPaneView: NSView {
     }
 
     private static let fadeRamp: CGFloat = 32
+    /// How much further down the page the fade smears once it has gone up:
+    /// lines showed through right under the folded title (owner 2026-12-23).
+    private static let fadeSmear: CGFloat = 32
 
     private func fadeHead() {
         guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
@@ -165,6 +168,8 @@ final class DetailPaneView: NSView {
         let solid = bleeds ? fadeTop : min(fadeTop, inset + up)
         // In the main window it is gone before it reaches the bar's words.
         let clear = max(0, solid - (bleeds ? Self.fadeRamp / 2 : Self.fadeRamp))
+        // At rest none of it, so the page's own head stays whole.
+        let whole = solid + min(Self.fadeSmear, up)
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
@@ -174,7 +179,7 @@ final class DetailPaneView: NSView {
         let steps = (0...8).map { CGFloat($0) / 8 }
         topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
             + [NSColor.black.cgColor]
-        topFade.locations = steps.map { NSNumber(value: Double((clear + (solid - clear) * $0) / height)) } + [1]
+        topFade.locations = steps.map { NSNumber(value: Double((clear + (whole - clear) * $0) / height)) } + [1]
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }
