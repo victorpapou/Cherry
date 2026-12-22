@@ -323,7 +323,6 @@ public enum L10n {
         public static var icon: String { L10n.text("settings-icon") }
         public static var iconYellow: String { L10n.text("settings-icon-yellow") }
         public static var iconBasket: String { L10n.text("settings-icon-basket") }
-        public static var iconBasketDark: String { L10n.text("settings-icon-basket-dark") }
         public static var spaceAccent: String { L10n.text("settings-space-accent") }
         public static var sectionNested: String { L10n.text("settings-section-nested") }
         public static var sectionProps: String { L10n.text("settings-section-props") }

@@ -295,16 +295,16 @@ final class TreeTile: ChoiceTile {
 final class IconTile: ChoiceTile {
     let icon: AppIcon
 
-    /// Soft colour behind the icon: blues in the icon's own tone under the
-    /// light one, soft yellows under the yellow, the wicker's tones under the baskets, a deep warm one under the dark (owner 2026-12-22).
+    /// Soft colour behind the icon, always of another tone than its plate, so
+    /// the plate stands off it: deep blue under the white one, light lilac
+    /// under the black, apricot under the pink, straw under the blue (owner 2026-12-22).
     // DESIGN-TODO: the mesh's colours are mine; there is no Sketch frame.
     private static let meshes: [AppIcon: NSImage] = Dictionary(uniqueKeysWithValues: AppIcon.allCases.compactMap { icon in
         let hex: [UInt32] = switch icon {
-        case .light: [0xD3EBFF, 0xBFDBFF, 0xCBC8FA, 0xBCE4F8, 0xA9CCFB, 0xBFB4F5, 0xD6F1F7, 0xAFDAF6, 0xA3B4F5]
-        case .yellow: [0xFFF3C9, 0xFFE9B0, 0xFFE0B8, 0xFDEBB8, 0xFFDC94, 0xFFD0A0, 0xF6F1C8, 0xFFE3A0, 0xFFCB8C]
-        case .basket: [0xFFF1DC, 0xFBE3C0, 0xFFD9C4, 0xF6E6CC, 0xF3D2A2, 0xFFC4AC, 0xEFE9CF, 0xF0D6A8, 0xF7B79C]
-        case .basketDark: [0x4A2E22, 0x6B3A20, 0x8A3A26, 0x35241F, 0x5A3522, 0x7A2F22, 0x231A1A, 0x3D2A20, 0x54261E]
-        case .dark: [0x3A2A5E, 0x5B2A55, 0x8A2F45, 0x23264F, 0x4A2450, 0x6E2A3E, 0x161C38, 0x2A2148, 0x43203F]
+        case .light: [0x86B6F7, 0x6FA3F2, 0x8F92EE, 0x69A8F0, 0x5B8EEA, 0x7F7CE4, 0x7CC3EE, 0x5F9DEB, 0x6A78DE]
+        case .dark: [0xDCD3F2, 0xCDBFEA, 0xE6BFD6, 0xC3C2EC, 0xBBA9DE, 0xDDA9C4, 0xB4BCE6, 0xAFA0D8, 0xCB9CC4]
+        case .yellow: [0xFFC48E, 0xFFB27F, 0xFF9F86, 0xFFC27A, 0xFFA873, 0xF98F7C, 0xFFD08A, 0xFFB070, 0xF5937A]
+        case .basket: [0xFFF1D2, 0xFBE3B4, 0xFFD9B0, 0xF8E8C2, 0xF5D79C, 0xFBC79A, 0xF3E9C6, 0xF2D9A0, 0xF4BF92]
         }
         let mesh = MeshGradient(
             width: 3, height: 3,
@@ -332,6 +332,27 @@ final class IconTile: ChoiceTile {
         icon.apply()
     }
 
+    /// Two shadows under the plate, as ⌘P has, only simpler: a soft one that
+    /// falls down and a tight one that holds the edge (owner 2026-12-22).
+    private func castShadows(of picture: NSRect, plate: CGFloat) {
+        // A hair inside the icon's own plate, so only the shadows show.
+        let shape = TaskImages.continuous(
+            NSRect(x: picture.midX - plate / 2, y: picture.midY - plate / 2, width: plate, height: plate)
+                .insetBy(dx: 0.5, dy: 0.5), plate * 0.225
+        )
+        for (opacity, blur, drop) in [(0.30, 9, 4), (0.28, 1.5, 0.75)] as [(CGFloat, CGFloat, CGFloat)] {
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = .black.withAlphaComponent(opacity)
+            shadow.shadowBlurRadius = blur
+            shadow.shadowOffset = NSSize(width: 0, height: -drop)
+            shadow.set()
+            NSColor.black.setFill()
+            shape.fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
     override func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {
         Self.meshes[icon]?.draw(
             in: picture, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
@@ -339,6 +360,7 @@ final class IconTile: ChoiceTile {
         // The icon's own plate is 40 pt: the image has its shadow's air round
         // it. It swells once on the way to being picked, and rests the same.
         let side: CGFloat = 50 * (chosen ? 1 + 0.24 * fill * (1 - fill) : 1)
+        castShadows(of: picture, plate: side * 0.8)
         icon.image.draw(
             in: NSRect(x: picture.midX - side / 2, y: picture.midY - side / 2, width: side, height: side),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,

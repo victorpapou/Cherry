@@ -10,7 +10,7 @@ import YattUI
 /// draws itself (Finder, notifications), stay with the bundle's: a custom
 /// icon written into the bundle would break its signature.
 enum AppIcon: String, CaseIterable {
-    case light, dark, yellow, basket, basketDark
+    case light, dark, yellow, basket
 
     static let key = "cherry.appIcon"
     static var current: AppIcon {
@@ -23,7 +23,6 @@ enum AppIcon: String, CaseIterable {
         case .dark: L10n.Theme.dark
         case .yellow: L10n.Settings.iconYellow
         case .basket: L10n.Settings.iconBasket
-        case .basketDark: L10n.Settings.iconBasketDark
         }
     }
 
@@ -33,7 +32,6 @@ enum AppIcon: String, CaseIterable {
         case .dark: "AppIconDark"
         case .yellow: "AppIconYellow"
         case .basket: "AppIconBasket"
-        case .basketDark: "AppIconBasketDark"
         }
     }
 
