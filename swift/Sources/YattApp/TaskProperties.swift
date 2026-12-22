@@ -298,6 +298,8 @@ struct PropIconPicker: View {
 struct TaskPropsView: View {
     let props: TaskProps
     let textStep: CGFloat
+    /// Where the task's title starts; folded, the heading stands on it.
+    let titleStep: CGFloat
     let move: (ColumnId) -> Void
     let setDue: (Date?) -> Void
     let openParent: (String) -> Void
@@ -332,9 +334,15 @@ struct TaskPropsView: View {
         .onHover { now in withAnimation(.smooth(duration: Motion.Time.faster)) { over = now } }
     }
 
+    private static let sign: CGFloat = 12
+    private static let signGap: CGFloat = 5
+
     private var heading: some View {
         Button { layout.folded.toggle() } label: {
-            PropertyCell(inset: TaskProps.bleed) {
+            PropertyCell(inset: TaskProps.bleed, gap: Self.signGap) {
+                // It hangs before the word and stands on no line itself
+                // (owner 2026-12-23).
+                Image(systemName: "slider.horizontal.3").frame(width: Self.sign)
                 Text(L10n.Props.title)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -345,8 +353,10 @@ struct TaskPropsView: View {
         }
         .buttonStyle(.plain)
         .frame(height: TaskProps.row)
-        // Its words start where the title's do.
-        .padding(.leading, textStep)
+        // Folded, the word starts where the title's words do; unfolded, on the
+        // note's own line (owner 2026-12-23). It glides between the two.
+        .padding(.leading, (layout.folded ? titleStep : textStep) - Self.sign - Self.signGap)
+        .animation(.smooth(duration: Motion.Time.normal), value: layout.folded)
         .accessibilityValue(layout.folded ? "0" : "1")
     }
 

@@ -1718,7 +1718,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func font(_ index: Int) -> NSFont {
         isTitleRow(index)
-            ? .systemFont(ofSize: Typography.detailTitleSize)
+            ? .systemFont(ofSize: Typography.detailTitleSize, weight: .medium)
             : .systemFont(ofSize: Typography.taskSize)
     }
 

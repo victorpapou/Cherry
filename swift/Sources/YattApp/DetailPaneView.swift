@@ -243,6 +243,7 @@ final class DetailPaneView: NSView {
         return TaskPropsView(
             props: props,
             textStep: textStep,
+            titleStep: titleStep ?? textStep,
             move: { column in send { .move(ids: [$0], to: column, after: nil) } },
             setDue: { date in send { .setDue(id: $0, due: date.map(TaskProps.day.string(from:))) } },
             openParent: { [weak self] id in
