@@ -2,7 +2,7 @@ import AppKit
 import YattUI
 
 /// The app's own icon (owner 2026-12-22): the light one ships as the
-/// bundle's. The app's own pictures of both are the system's renders saved
+/// bundle's. The app's own pictures of them are the system's renders saved
 /// as they are: taken from `Assets.car`, an icon comes out in macOS 26's
 /// look on macOS 27 too, with lights on two opposite corners.
 ///
@@ -10,7 +10,7 @@ import YattUI
 /// draws itself (Finder, notifications), stay with the bundle's: a custom
 /// icon written into the bundle would break its signature.
 enum AppIcon: String, CaseIterable {
-    case light, dark
+    case light, dark, yellow
 
     static let key = "cherry.appIcon"
     static var current: AppIcon {
@@ -21,6 +21,7 @@ enum AppIcon: String, CaseIterable {
         switch self {
         case .light: L10n.Theme.light
         case .dark: L10n.Theme.dark
+        case .yellow: L10n.Settings.iconYellow
         }
     }
 
@@ -28,6 +29,7 @@ enum AppIcon: String, CaseIterable {
         switch self {
         case .light: "AppIconLight"
         case .dark: "AppIconDark"
+        case .yellow: "AppIconYellow"
         }
     }
 

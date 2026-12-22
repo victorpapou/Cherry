@@ -203,6 +203,7 @@ settings-section-appearance = Оформление
 settings-theme = Тема
 settings-accent = Акцент
 settings-icon = Иконка приложения
+settings-icon-yellow = Жёлтая
 settings-space-accent = Акцент цветом спейса
 settings-section-nested = Вложенные
 settings-section-props = Свойства задачи

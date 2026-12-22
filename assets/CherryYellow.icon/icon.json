@@ -1,0 +1,132 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.97255,0.98431,0.99608,1.00000",
+      "srgb:0.68627,0.82353,0.96471,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "name": "greens",
+      "layers": [
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "stem.svg",
+          "name": "stem"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "leaves.svg",
+          "name": "leaves"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "lighting": "combined",
+      "specular": false
+    },
+    {
+      "name": "body",
+      "layers": [
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "line.svg",
+          "name": "line"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "edge.svg",
+          "name": "edge"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "shade-stem.svg",
+          "name": "shade-stem"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "shade-leaves.svg",
+          "name": "shade-leaves"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "light-sharp.svg",
+          "name": "light-sharp",
+          "blend-mode": "screen"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "light-soft.svg",
+          "name": "light-soft",
+          "blend-mode": "screen"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "inner-glow.svg",
+          "name": "inner-glow",
+          "blend-mode": "screen"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "inner-rim.svg",
+          "name": "inner-rim",
+          "blend-mode": "plus-lighter"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "body.svg",
+          "name": "body"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    },
+    {
+      "name": "tile",
+      "layers": [
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "shadow.svg",
+          "name": "shadow"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

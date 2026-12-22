@@ -205,6 +205,7 @@ settings-section-appearance = Appearance
 settings-theme = Theme
 settings-accent = Accent
 settings-icon = App icon
+settings-icon-yellow = Yellow
 settings-space-accent = Accent from the space's colour
 settings-section-nested = Nested
 settings-section-props = Task properties
