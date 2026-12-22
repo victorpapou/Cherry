@@ -16,6 +16,29 @@ final class PaletteCardsTests: XCTestCase {
         }
     }
 
+    /// The cards stand as far from the field's rule as from the plate's side.
+    func testCardsStandEvenlyFromTheTopAndTheSide() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let palette = CommandPalette()
+        palette.show(items(), over: window)
+        defer { palette.close() }
+        let root = try XCTUnwrap(palette.field.superview)
+        root.layoutSubtreeIfNeeded()
+        func buttons(_ view: NSView) -> [NSButton] {
+            (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+        }
+        let card = try XCTUnwrap(buttons(root).first)
+        card.superview?.layoutSubtreeIfNeeded()
+        let box = card.convert(card.bounds, to: root)
+        let scroll = try XCTUnwrap(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        XCTAssertEqual(box.minX, CommandPalette.inset, accuracy: 0.5, "\(box)")
+        XCTAssertEqual(scroll.frame.maxY - box.maxY, CommandPalette.inset, accuracy: 0.5, "\(box)")
+    }
+
     func testCardsAreWalkedSidewaysAndRunFromTheKeys() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],

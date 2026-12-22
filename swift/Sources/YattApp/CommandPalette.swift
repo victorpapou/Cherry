@@ -108,7 +108,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private static let fieldHeight: CGFloat = 56
     private static let rowHeight: CGFloat = 36
     private static let headerHeight: CGFloat = 28
-    private static let cardsHeight: CGFloat = 80
+    private static let cardsHeight: CGFloat = 72
     private static let rowGap: CGFloat = 2
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
