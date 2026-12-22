@@ -96,6 +96,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     static let maxHeight: CGFloat = 440
     static let radius: CGFloat = 24
     static let inset: CGFloat = 8
+    /// Where the scroller's track ends over the foot (its knob stops 3 pt
+    /// higher): just past the corner's curve.
+    static let scrollFoot: CGFloat = 7
     private static let fieldHeight: CGFloat = 56
     private static let rowHeight: CGFloat = 36
     private static let headerHeight: CGFloat = 28
@@ -103,7 +106,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
     /// Room round the plate for its shadow.
-    private static let margin: CGFloat = 64
+    private static let margin: CGFloat = 128
 
     private let panel: GlassMenu.KeyPanel
     /// Shadow, glass and everything on it: it grows and shrinks with the list.
@@ -113,7 +116,6 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private let table = NSTableView()
     private let scroll = NSScrollView()
     private let empty = NSTextField(labelWithString: L10n.text("palette-empty"))
-    private let plate = PalettePlate(frame: .zero)
     /// On the way into the capsule: the keys may go, the plate stays.
     private var morphing = false
     private var items: [PaletteItem] = []
@@ -157,12 +159,15 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         root.layer?.masksToBounds = true
         material.contentView = root
         card.addSubview(material)
-        panel.contentView?.addSubview(card)
-
-        // The thin edge.
-        plate.frame = full
+        // The hairline and the rim stand over the glass, outside its mask.
+        let plate = PalettePlate(frame: full.insetBy(dx: -PalettePlate.line, dy: -PalettePlate.line))
         plate.autoresizingMask = [.width, .height]
-        root.addSubview(plate)
+        card.addSubview(plate)
+        panel.contentView?.addSubview(card)
+        // The shadow's room is wide: a click there is a click outside.
+        let outside = NSClickGestureRecognizer(target: self, action: #selector(clickedAround(_:)))
+        outside.delaysPrimaryMouseButtonEvents = false
+        panel.contentView?.addGestureRecognizer(outside)
 
         // Everything hangs from the top; only the list's height changes.
         let top = height - Self.fieldHeight
@@ -214,9 +219,6 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        // The scroller stops short of the round corners (these add to the
-        // content's insets).
-        scroll.scrollerInsets = NSEdgeInsets(top: Self.inset - edge, left: 0, bottom: Self.radius - edge, right: 0)
         scroll.autoresizingMask = .height
         root.addSubview(scroll)
 
@@ -273,6 +275,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.level = .popUpMenu
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
+        placeScroller()
         // The caret after the words, not all of them taken.
         field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
         if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }
@@ -375,6 +378,17 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         }
     }
 
+    /// The system holds scrollers away from round corners on its own, and
+    /// much farther than wanted: what it does is measured and taken back.
+    private func placeScroller() {
+        scroll.scrollerInsets = NSEdgeInsetsZero
+        scroll.tile()
+        guard let bar = scroll.verticalScroller, let plate = scroll.superview else { return }
+        let box = scroll.convert(bar.frame, to: plate)
+        scroll.scrollerInsets = NSEdgeInsets(top: 1, left: 0, bottom: Self.scrollFoot - box.minY, right: 0)
+        scroll.tile()
+    }
+
     private func isItem(_ row: Int) -> Bool {
         guard rows.indices.contains(row), case .item = rows[row] else { return false }
         return true
@@ -400,6 +414,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         if let found = item.found { return found(field.stringValue) }
         close()
         item.run()
+    }
+
+    @objc private func clickedAround(_ click: NSClickGestureRecognizer) {
+        if !card.frame.contains(click.location(in: panel.contentView)) { close() }
     }
 
     @objc private func clicked() {
@@ -480,6 +498,8 @@ final class PaletteMaterial: NSGlassEffectView {
         tone()
     }
 
+    override var contentView: NSView? { didSet { tone() } }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         tone()
@@ -489,8 +509,13 @@ final class PaletteMaterial: NSGlassEffectView {
     /// picked here.
     private func tone() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let shade = NSColor.controlBackgroundColor.usingColorSpace(.sRGB) ?? .white
             tintColor = shade.withAlphaComponent(0.65)
+            // Light glass burns out to pure white; the reference is an
+            // off-white (247), so a veil of it lies on the glass.
+            contentView?.wantsLayer = true
+            contentView?.layer?.backgroundColor = dark ? nil : NSColor(white: 0.955, alpha: 0.7).cgColor
         }
     }
 
@@ -498,20 +523,25 @@ final class PaletteMaterial: NSGlassEffectView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The soft shadow under the plate, cut out beneath it so it does not show
-/// through.
+/// The reference's layered shadow, cut out under the plate so it does not show
+/// through. The figures are fitted to its pixels: a wide soft one that falls
+/// down and a faint one all round.
 final class PaletteShadow: NSView {
+    private static let layers: [(opacity: Float, blur: CGFloat, drop: CGFloat)] = [(0.22, 38, 20), (0.03, 8, 2)]
+    private let casts = PaletteShadow.layers.map { _ in CALayer() }
     private let cut = CAShapeLayer()
     var radius = CommandPalette.radius { didSet { needsLayout = true } }
+    /// A small plate throws a shorter shadow.
+    var scale: CGFloat = 1 { didSet { needsLayout = true } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = false
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.22
-        layer?.shadowRadius = 28
-        layer?.shadowOffset = CGSize(width: 0, height: -12)
+        for cast in casts {
+            cast.shadowColor = NSColor.black.cgColor
+            layer?.addSublayer(cast)
+        }
         cut.fillRule = .evenOdd
         layer?.mask = cut
     }
@@ -528,18 +558,26 @@ final class PaletteShadow: NSView {
         super.layout()
         let shape = NSBezierPath.smooth(bounds, radius: radius).cgPath
         let hole = CGMutablePath()
-        hole.addRect(bounds.insetBy(dx: -100, dy: -100))
+        hole.addRect(bounds.insetBy(dx: -200, dy: -200))
         hole.addPath(shape)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.shadowPath = shape
+        for (cast, look) in zip(casts, Self.layers) {
+            cast.frame = bounds
+            cast.shadowPath = shape
+            cast.shadowOpacity = look.opacity
+            cast.shadowRadius = look.blur * scale
+            cast.shadowOffset = CGSize(width: 0, height: -look.drop * scale)
+        }
         cut.path = hole
         CATransaction.commit()
     }
 }
 
-/// The plate's hairline edge; the material under it is the glass.
+/// The plate's edge as the reference's: a dark hairline outside and a light
+/// rim of one point inside. The material under it is the glass.
 final class PalettePlate: NSView {
+    static let line: CGFloat = 0.5
     var radius = CommandPalette.radius { didSet { needsDisplay = true } }
 
     override init(frame: NSRect) {
@@ -550,11 +588,19 @@ final class PalettePlate: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func draw(_ dirtyRect: NSRect) {
-        let edge = NSBezierPath.smooth(bounds.insetBy(dx: 0.25, dy: 0.25), radius: radius - 0.25)
-        edge.lineWidth = 0.5
-        NSColor.separatorColor.setStroke()
-        edge.stroke()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let glass = bounds.insetBy(dx: Self.line, dy: Self.line)
+        func ring(_ inset: CGFloat, _ width: CGFloat, _ color: NSColor) {
+            let path = NSBezierPath.smooth(glass.insetBy(dx: inset, dy: inset), radius: radius - inset)
+            path.lineWidth = width
+            color.setStroke()
+            path.stroke()
+        }
+        ring(-Self.line / 2, Self.line, .black.withAlphaComponent(dark ? 0.6 : 0.4))
+        ring(0.5, 1, .white.withAlphaComponent(dark ? 0.1 : 0.55))
     }
 }
 
@@ -566,7 +612,7 @@ private final class PaletteRow: NSTableRowView {
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        NSColor.labelColor.withAlphaComponent(0.06).setFill()
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
         NSBezierPath.smooth(
             bounds.insetBy(dx: CommandPalette.inset, dy: 0), radius: CommandPalette.radius - CommandPalette.inset
         ).fill()
