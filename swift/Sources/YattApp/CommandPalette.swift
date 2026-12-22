@@ -547,10 +547,13 @@ final class PaletteMaterial: NSGlassEffectView {
             let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             let shade = NSColor.controlBackgroundColor.usingColorSpace(.sRGB) ?? .white
             tintColor = shade.withAlphaComponent(0.65)
-            // Light glass burns out to pure white; the reference is an
-            // off-white (247), so a veil of it lies on the glass.
+            // Bare glass burns out to pure white in light and sinks to near
+            // black in dark; the references are 247 and 36, so a veil of each
+            // lies on the glass.
             contentView?.wantsLayer = true
-            contentView?.layer?.backgroundColor = dark ? nil : NSColor(white: 0.955, alpha: 0.7).cgColor
+            let veil = dark ? NSColor(srgbRed: 42 / 255, green: 42 / 255, blue: 42 / 255, alpha: 0.7)
+                : NSColor(white: 0.955, alpha: 0.7)
+            contentView?.layer?.backgroundColor = veil.cgColor
         }
     }
 
