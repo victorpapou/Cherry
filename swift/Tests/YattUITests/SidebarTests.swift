@@ -463,6 +463,81 @@ final class SidebarTests: XCTestCase {
         }
     }
 
+    /// After another space or a changed set of columns the names stood 4 pt
+    /// above the bar's middle and the columns' lines stuck 8 pt out over the
+    /// header's (owner 2026-12-23): new columns came with the low row's height.
+    func test_the_headers_keep_the_bars_middle_whatever_changes() throws {
+        let store = SharedBoardFixture.store
+        let home = store.currentSpace
+        let columns = store.columns.map(\.id)
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        let chrome = try XCTUnwrap(scene.window.delegate as? FullScreenChrome)
+        defer {
+            chrome.set(full: false)
+            scene.window.orderOut(nil)
+            store.selectSpace(home)
+            store.spaces.filter { $0.name == "Line" }.forEach { try? store.deleteSpace($0.id) }
+            store.columns.filter { !columns.contains($0.id) }.forEach { try? store.deleteColumn($0.id, moveTo: columns[0]) }
+        }
+        func all<T: NSView>(_ kind: T.Type, in view: NSView) -> [T] {
+            ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(kind, in: $0) }
+        }
+        func check(raised: Bool, _ state: String) throws {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            scene.window.layoutIfNeeded()
+            let board = scene.board
+            let row = raised ? Layout.titlebarHeight : Layout.columnHeaderHeight
+            if raised { XCTAssertEqual(board.headerLine, Layout.titlebarHeight, accuracy: 0.5, state) }
+            let views = all(ColumnView.self, in: board)
+            XCTAssertEqual(views.count, store.columns.count, state)
+            for view in views {
+                let lines = try XCTUnwrap(view.superview as? ColumnsContainerView)
+                XCTAssertEqual(
+                    lines.convert(NSPoint(x: 0, y: lines.headHeight), to: board).y, board.headerLine, accuracy: 0.5,
+                    "the columns' lines miss the header's: \(state)")
+                for name in all(HeaderControl.self, in: view) {
+                    XCTAssertEqual(
+                        name.convert(NSPoint(x: 0, y: name.bounds.midY), to: board).y, board.headerLine - row / 2,
+                        accuracy: 0.5, "a name off the middle: \(state)")
+                }
+            }
+        }
+        try check(raised: false, "at rest")
+        try store.createSpace(name: "Line")
+        try check(raised: false, "another space, tabs")
+        scene.setSidebar(true)
+        try check(raised: true, "sidebar")
+        store.selectSpace(home)
+        try check(raised: true, "another space")
+        try store.addColumn(name: "Line")
+        try check(raised: true, "a new column")
+        try store.deleteColumn(try XCTUnwrap(store.columns.first { !columns.contains($0.id) }).id, moveTo: columns[0])
+        try check(raised: true, "a column gone")
+        scene.inspectorItem.isCollapsed = false
+        try check(raised: true, "pane")
+        scene.window.setContentSize(NSSize(width: 800, height: 600))
+        try check(raised: true, "narrow")
+        scene.showArchivePage()
+        scene.board.showLibrary(false)
+        try check(raised: true, "after the archive")
+        chrome.set(full: true)
+        try check(raised: true, "full screen")
+        store.selectSpace(try XCTUnwrap(store.spaces.first { $0.name == "Line" }).id)
+        try check(raised: true, "another space, full screen")
+        chrome.set(full: false)
+        try check(raised: true, "out of full screen")
+        scene.inspectorItem.isCollapsed = true
+        try check(raised: true, "pane shut")
+        // Another space while the headers are still on their way.
+        scene.setSidebar(false)
+        store.selectSpace(home)
+        try check(raised: false, "sidebar shut and another space at once")
+        scene.setSidebar(true)
+        store.selectSpace(try XCTUnwrap(store.spaces.first { $0.name == "Line" }).id)
+        try check(raised: true, "sidebar and another space at once")
+    }
+
     /// The archive stood in the sidebar and in the bar at once (owner
     /// 2026-12-23): its button is there only with the sidebar away and the
     /// archive shut, whatever the pane, the window's width and full screen.

@@ -163,7 +163,6 @@ final class BoardView: NSView {
             guard let self else { return }
             lift = now
             top.constant = low * (1 - now)
-            columnsContainer.headHeight = headHeight
             needsLayout = true
         }
         /// Down again, the headers go back to following the bar.
@@ -622,6 +621,9 @@ final class BoardView: NSView {
         // Traffic lights (96), help and the gaps (88), and the search as
         // wide as it now is.
         tabScroller.room = safeAreaRect.width - 168 + headRoom
+        // Told on every pass: another space or set of columns brings new
+        // ones, which know nothing of the raised row.
+        columnsContainer.headHeight = headHeight
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 
@@ -705,7 +707,7 @@ final class WindowFooter: NSView {
 
 /// Flipped container inside the horizontal scroll view: lays out the four
 /// columns and draws the column dividers.
-private final class ColumnsContainerView: NSView {
+final class ColumnsContainerView: NSView {
     private let store: BoardStore
     private var columnViews: [ColumnView] = []
     let spaceId: String
