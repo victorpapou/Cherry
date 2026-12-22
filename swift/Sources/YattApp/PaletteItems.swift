@@ -16,27 +16,38 @@ extension AppDelegate {
     }
 
     /// Opens a note found by its words and turns the palette into the capsule
-    /// at the foot of its page.
+    /// at the foot of the window.
     func paletteFind(_ query: String, taskId: String, space: String, column: ColumnId) {
         guard let scene else { return }
         palette.hold()
-        // A shut panel slides in first: the capsule needs its final place.
-        let slides = !FocusMode.isOn && !scene.isInspectorShown
+        let plate = palette.plateRect
         paletteOpen(taskId, space: space, column: column)
-        DispatchQueue.main.asyncAfter(deadline: .now() + (slides ? 0.35 : 0.02)) { [weak self] in
-            guard let self, let scene = self.scene else { return }
-            let pane = FocusMode.isOn ? noteWindows?.pane(of: taskId) : scene.pane.detail
-            guard let pane, let window = pane.window else { return palette.close() }
-            window.layoutIfNeeded()
-            let target = window.convertToScreen(pane.convert(pane.findFrame, to: nil))
-            palette.morph(to: target) { [weak pane, weak window] in
-                guard let pane, let window, let find = pane.startFind(query) else { return }
-                window.makeKeyAndOrderFront(nil)
-                window.makeFirstResponder(find.field)
-                // The caret after the words, not all of them taken.
-                find.field.currentEditor()?.selectedRange = NSRange(location: find.field.stringValue.utf16.count, length: 0)
-                find.reveal()
-            }
+        let pane = FocusMode.isOn ? noteWindows?.pane(of: taskId) : scene.pane.detail
+        guard let pane, let window = pane.window, let find = pane.startFind(query, from: plate)
+        else { return palette.close() }
+        find.onClose = { [weak self, weak pane, weak find] query in
+            if let pane, let find { self?.paletteReturn(query, from: find, of: pane) }
+        }
+        palette.leave()
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(find.field)
+        // The caret after the words, not all of them taken.
+        find.field.currentEditor()?.selectedRange = NSRange(location: find.field.stringValue.utf16.count, length: 0)
+        DispatchQueue.main.async { [weak find] in find?.reveal() }
+    }
+
+    /// Esc or the cross on the capsule: it grows back into the palette, the
+    /// words still in its field.
+    private func paletteReturn(_ query: String, from find: NoteFind, of pane: DetailPaneView) {
+        guard let window = find.window else { return pane.endFind() }
+        noteWindows?.flush()
+        pane.bodyEditor?.flush()
+        let items = paletteCommands() + paletteTasks()
+        let plate = palette.plateRect(items, query: query, over: window)
+        find.leave(to: plate) { [weak self, weak pane, weak window] in
+            guard let self, let window else { return }
+            pane?.endFind()
+            palette.show(items, over: window, query: query)
         }
     }
 

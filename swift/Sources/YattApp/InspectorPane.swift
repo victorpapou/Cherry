@@ -54,6 +54,7 @@ final class InspectorViewController: NSViewController {
 
     /// The pane is shut: playing videos close.
     func closeVideos() {
+        content.endFind()
         content.bodyEditor?.closeVideos()
     }
 

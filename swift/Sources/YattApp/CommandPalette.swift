@@ -81,7 +81,7 @@ enum PaletteSearch {
     }
 }
 
-/// The ⌘P palette: a glass plate over the window, a field and what it finds.
+/// The ⌘P palette: a plate of the menus' material over the window, a field and what it finds.
 /// DESIGN-TODO: there is no mock of the palette in Sketch.
 @MainActor
 final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
@@ -114,14 +114,14 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private let scroll = NSScrollView()
     private let empty = NSTextField(labelWithString: L10n.text("palette-empty"))
     private let plate = PalettePlate(frame: .zero)
-    private let shadow = PaletteShadow(frame: .zero)
-    private let glass = NSGlassEffectView()
     /// On the way into the capsule: the keys may go, the plate stays.
     private var morphing = false
     private var items: [PaletteItem] = []
     private var rows: [Row] = []
     /// What to show once the window is back from the Dock.
     private var waiting: [PaletteItem] = []
+    /// What stands in the field when it shows: empty, or the capsule's words.
+    private var query = ""
 
     var isOpen: Bool { panel.isVisible }
 
@@ -143,23 +143,20 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
         let full = NSRect(x: 0, y: 0, width: width, height: height)
         card.frame = full.offsetBy(dx: margin, dy: margin)
-        shadow.frame = full
+        let shadow = PaletteShadow(frame: full)
         shadow.autoresizingMask = [.width, .height]
         card.addSubview(shadow)
-        glass.frame = full
-        glass.cornerRadius = Self.radius
-        // As the reference: the back melts into soft spots under a light
-        // tone, not under a flat fill.
-        glass.style = .regular
-        glass.tintColor = .windowBackgroundColor.withAlphaComponent(0.6)
-        glass.autoresizingMask = [.width, .height]
+        let material = PaletteMaterial(frame: full)
+        material.radius = Self.radius
+        material.autoresizingMask = [.width, .height]
         root.frame = full
+        root.autoresizingMask = [.width, .height]
         root.wantsLayer = true
         root.layer?.cornerRadius = Self.radius
         root.layer?.cornerCurve = .continuous
         root.layer?.masksToBounds = true
-        glass.contentView = root
-        card.addSubview(glass)
+        material.addSubview(root)
+        card.addSubview(material)
         panel.contentView?.addSubview(card)
 
         // The thin edge.
@@ -234,7 +231,8 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// Only a window in the Dock is brought back first, and the palette waits
     /// for it: `deminiaturize` answers later by taking the keys, on a window
     /// that stood open too, and the palette shut itself a moment after ⌘P.
-    func show(_ items: [PaletteItem], over window: NSWindow) {
+    func show(_ items: [PaletteItem], over window: NSWindow, query: String = "") {
+        self.query = query
         guard window.isMiniaturized else { return present(items, over: window) }
         waiting = items
         NotificationCenter.default.addObserver(
@@ -258,14 +256,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     private func present(_ items: [PaletteItem], over window: NSWindow) {
         self.items = items
-        restore()
-        field.stringValue = ""
+        morphing = false
+        field.stringValue = query
         refresh()
-        let frame = window.frame
-        panel.setFrameOrigin(NSPoint(
-            x: (frame.midX - Self.width / 2 - Self.margin).rounded(),
-            y: (frame.maxY - min(120, frame.height * 0.15) - Self.maxHeight - Self.margin).rounded()
-        ))
+        panel.setFrameOrigin(origin(over: window))
         size(animated: false)
         panel.appearance = window.appearance
         panel.contentView?.alphaValue = 0
@@ -275,71 +269,53 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.level = .popUpMenu
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
+        // The caret after the words, not all of them taken.
+        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
         if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }
     }
 
-    // MARK: - Into the capsule
+    private func origin(over window: NSWindow) -> NSPoint {
+        let frame = window.frame
+        return NSPoint(
+            x: (frame.midX - Self.width / 2 - Self.margin).rounded(),
+            y: (frame.maxY - min(120, frame.height * 0.15) - Self.maxHeight - Self.margin).rounded()
+        )
+    }
+
+    // MARK: - Into the capsule and back
+
+    /// The plate, on screen.
+    var plateRect: NSRect { panel.convertToScreen(card.convert(card.bounds, to: nil)) }
+
+    /// Where the plate would stand with these words, before it shows.
+    func plateRect(_ items: [PaletteItem], query: String, over window: NSWindow) -> NSRect {
+        self.items = items
+        field.stringValue = query
+        refresh()
+        return card.frame.offsetBy(dx: origin(over: window).x, dy: origin(over: window).y)
+    }
 
     /// Keeps the plate up while its note opens, whoever takes the keys.
     func hold() { morphing = true }
 
-    /// The same plate shrinks into the capsule at `target` (on screen), its
-    /// words melting away; `done` puts the live capsule in its place.
-    func morph(to target: NSRect, done: @escaping () -> Void) {
-        morphing = true
-        guard panel.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            done()
-            return vanish()
+    /// Melts away over the capsule that starts in its place. The plate itself
+    /// is never reshaped: it comes back whole.
+    func leave() {
+        guard panel.isVisible, let content = panel.contentView else { return vanish() }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return vanish() }
+        panel.ignoresMouseEvents = true
+        Glide.alpha(content, to: 0, law: Motion.faster.eased) { [weak self] in
+            guard let self, morphing else { return }
+            vanish()
         }
-        let now = panel.convertToScreen(card.convert(card.bounds, to: nil))
-        let room = now.union(target).insetBy(dx: -Self.margin, dy: -Self.margin)
-        root.autoresizesSubviews = false
-        panel.setFrame(room, display: false)
-        let from = now.offsetBy(dx: -room.minX, dy: -room.minY)
-        let to = target.offsetBy(dx: -room.minX, dy: -room.minY)
-        card.frame = from
-        plate.frame = root.bounds
-        round(target.height / 2)
-        for view in root.subviews where view !== plate {
-            Glide.alpha(view, to: 0, law: Motion.faster.eased)
-        }
-        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
-        Glide.value(self, "capsule", from: 0, to: 1, law: Motion.normal.eased, apply: { [weak self] t in
-            guard let self else { return }
-            card.frame = NSRect(
-                x: mix(from.minX, to.minX, t), y: mix(from.minY, to.minY, t),
-                width: mix(from.width, to.width, t), height: mix(from.height, to.height, t)
-            )
-            plate.frame = root.bounds
-        }, done: { [weak self] in
-            done()
-            self?.vanish()
-        })
     }
 
     private func vanish() {
         let parent = panel.parent
         parent?.removeChildWindow(panel)
         panel.orderOut(nil)
+        panel.ignoresMouseEvents = false
         morphing = false
-    }
-
-    private func round(_ radius: CGFloat) {
-        glass.cornerRadius = radius
-        root.layer?.cornerRadius = radius
-        plate.radius = radius
-        shadow.radius = radius
-    }
-
-    /// Undoes what the last morph did to the plate.
-    private func restore() {
-        morphing = false
-        panel.setContentSize(NSSize(width: Self.width + Self.margin * 2, height: Self.maxHeight + Self.margin * 2))
-        card.frame = NSRect(x: Self.margin, y: Self.margin, width: Self.width, height: Self.maxHeight)
-        plate.frame = root.bounds
-        root.autoresizesSubviews = true
-        for view in root.subviews { view.alphaValue = 1 }
-        round(Self.radius)
     }
 
     func close() {
@@ -453,6 +429,19 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { isItem(row) }
 
+    /// A command's keys as the app's own key plates; anything else in words.
+    private static func detail(_ item: PaletteItem) -> NSView {
+        if item.kind == .command, !item.detail.isEmpty {
+            let keys = NSStackView(views: item.detail.map { KeycapView(String($0)) })
+            keys.spacing = 3
+            return keys
+        }
+        let detail = NSTextField(labelWithString: item.detail)
+        detail.font = .systemFont(ofSize: 11)
+        detail.textColor = .secondaryLabelColor
+        return detail
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         switch rows[row] {
         case let .header(title):
@@ -467,10 +456,37 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
             let title = NSTextField(labelWithString: item.title)
             title.font = .systemFont(ofSize: 14)
             title.textColor = .labelColor
-            let detail = NSTextField(labelWithString: item.detail)
-            detail.font = .systemFont(ofSize: 11)
-            detail.textColor = .secondaryLabelColor
-            return PaletteCell(leading: icon, title: title, detail: detail)
+            return PaletteCell(leading: icon, title: title, detail: Self.detail(item))
+        }
+    }
+}
+
+/// The system menus' material, cut to continuous corners.
+final class PaletteMaterial: NSVisualEffectView {
+    var radius = CommandPalette.radius { didSet { cut() } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        material = .menu
+        state = .active
+        blendingMode = .behindWindow
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        cut()
+    }
+
+    private func cut() {
+        let size = bounds.size, radius = radius
+        guard size.width > 0, size.height > 0 else { return }
+        maskImage = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath.smooth(rect, radius: radius).fill()
+            return true
         }
     }
 }
@@ -551,14 +567,14 @@ private final class PaletteRow: NSTableRowView {
 /// Icon on the magnifier's axis, title, and the detail at the far end; both
 /// lines cut at the tail.
 private final class PaletteCell: NSTableCellView {
-    init(leading: NSImageView?, title: NSTextField, detail: NSTextField?) {
+    init(leading: NSImageView?, title: NSTextField, detail: NSView?) {
         super.init(frame: .zero)
         for view in [leading, title, detail].compactMap({ $0 as NSView? }) {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
             view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
-        for label in [title, detail].compactMap({ $0 }) {
+        for label in [title, detail as? NSTextField].compactMap({ $0 }) {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
@@ -576,12 +592,15 @@ private final class PaletteCell: NSTableCellView {
             title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12).isActive = true
             return
         }
+        NSLayoutConstraint.activate([
+            detail.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
+            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+        ])
+        guard let detail = detail as? NSTextField else { return }
         detail.alignment = .right
         // The title keeps its words longer than the detail does.
         title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         NSLayoutConstraint.activate([
-            detail.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
-            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             detail.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
             detail.widthAnchor.constraint(greaterThanOrEqualToConstant: detail.stringValue.isEmpty ? 0 : 120),
         ])

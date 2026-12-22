@@ -299,7 +299,6 @@ final class DetailPaneView: NSView {
             scrollView.contentInsets.bottom = bottomRoom
         }
         super.layout()
-        finder?.frame = findFrame
         placeCheck()
         fadeHead()
     }
@@ -481,12 +480,12 @@ final class DetailPaneView: NSView {
             editor.setSelectedRange(NSRange(location: end, length: 0))
         }
 
-        host.editor.onEscape = { [weak self] in self?.onEscape?() }
+        host.editor.onEscape = { [weak self] in self?.escape() }
         host.editor.onTick = { [weak self] taskId, change in
             guard let onTick = self?.onTick else { return change() }
             onTick(taskId, change)
         }
-        bodyHost.text.onEscape = { [weak self] in self?.onEscape?() }
+        bodyHost.text.onEscape = { [weak self] in self?.escape() }
         if !sameTask { scrollToTop() }
         layoutSubtreeIfNeeded()
         scrolledPage()
@@ -520,27 +519,26 @@ final class DetailPaneView: NSView {
 
     private(set) var finder: NoteFind?
 
-    /// Where the capsule stands: the middle of the page's foot, clear of the timer.
-    var findFrame: NSRect {
-        let width = min(NoteFind.width, bounds.width - 32)
-        let gap = max(16, bottomRoom)
-        let y = isFlipped ? bounds.height - gap - NoteFind.height : gap
-        return NSRect(x: ((bounds.width - width) / 2).rounded(), y: y, width: width, height: NoteFind.height)
-    }
-
+    /// The capsule stands at the middle of the whole window's foot; `from` is
+    /// the palette's plate on screen, which it shrinks out of.
     @discardableResult
-    func startFind(_ query: String) -> NoteFind? {
+    func startFind(_ query: String, from: NSRect? = nil) -> NoteFind? {
         endFind()
-        guard let text = body?.text else { return nil }
+        guard let text = body?.text, let host = window?.contentView?.superview else { return nil }
         let view = NoteFind(text: text, query: query)
-        view.onClose = { [weak self] in
+        view.onClose = { [weak self] _ in
             self?.endFind()
             self?.window?.makeFirstResponder(self?.body?.text)
         }
-        addSubview(view)
-        view.frame = findFrame
+        view.stand(in: host, from: from)
         finder = view
         return view
+    }
+
+    /// Esc in the page: the capsule first, then what the page does with it.
+    private func escape() {
+        if let finder { return finder.shut() }
+        onEscape?()
     }
 
     func endFind() {

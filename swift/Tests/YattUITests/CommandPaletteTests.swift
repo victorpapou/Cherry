@@ -106,11 +106,11 @@ final class NoteFindTests: XCTestCase {
     }
 }
 
-/// ⌘P on a found note: the palette shrinks into the capsule and comes back
-/// whole the next time.
+/// ⌘P on a found note: the palette leaves for the capsule and comes back
+/// whole; its field was gone after the way back.
 @MainActor
 final class PaletteCapsuleTests: XCTestCase {
-    func testPaletteLeavesForTheCapsuleAndReturnsFull() throws {
+    func testPaletteLeavesForTheCapsuleAndReturnsWhole() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
             backing: .buffered, defer: false
@@ -120,15 +120,21 @@ final class PaletteCapsuleTests: XCTestCase {
         let items = (1 ... 30).map { PaletteItem(kind: .command, title: "\($0)") }
         palette.show(items, over: window)
         defer { palette.close() }
-        var arrived = false
-        palette.morph(to: NSRect(x: 100, y: 100, width: 360, height: 40)) { arrived = true }
+        /// The field's room from the top of the plate.
+        let gap = { (palette.field.superview?.bounds.maxY ?? 0) - palette.field.frame.maxY }
+        let field = gap()
+        palette.hold()
+        palette.leave()
         let end = Date().addingTimeInterval(3)
-        while !arrived || palette.isOpen, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-        XCTAssertTrue(arrived)
+        while palette.isOpen, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertFalse(palette.isOpen)
-        palette.show(items, over: window)
-        let card = try XCTUnwrap(palette.field.window?.contentView?.subviews.first)
-        XCTAssertEqual(card.frame.size, NSSize(width: CommandPalette.width, height: CommandPalette.maxHeight))
+        let plate = palette.plateRect(items, query: "1", over: window)
+        palette.show(items, over: window, query: "1")
+        XCTAssertEqual(palette.plateRect, plate)
+        XCTAssertEqual(palette.field.stringValue, "1")
+        XCTAssertEqual(gap(), field)
+        let root = try XCTUnwrap(palette.field.superview)
+        XCTAssertEqual(root.frame.size, plate.size)
         XCTAssertEqual(palette.field.superview?.subviews.map(\.alphaValue).min(), 1)
     }
 }

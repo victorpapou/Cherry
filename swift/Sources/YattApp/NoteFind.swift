@@ -2,7 +2,8 @@ import AppKit
 import YattUI
 
 /// The capsule ⌘P turns into over a found note: each word of the query is lit
-/// in the note, ↵ and ⇧↵ walk the places, esc puts it away.
+/// in the note, ↵ and ⇧↵ walk the places, esc and the cross turn it back into
+/// the palette. It stands at the middle of the window's foot.
 /// DESIGN-TODO: there is no mock of the capsule in Sketch.
 @MainActor
 final class NoteFind: NSView, NSTextFieldDelegate {
@@ -14,13 +15,14 @@ final class NoteFind: NSView, NSTextFieldDelegate {
     private let icon = NSImageView()
     private var buttons: [NSButton] = []
     private let under = PaletteShadow(frame: .zero)
-    private let glass = NSGlassEffectView()
+    private let material = PaletteMaterial(frame: .zero)
     private let root = NSView()
     private let plate = PalettePlate(frame: .zero)
     private weak var text: PageBodyTextView?
     private(set) var hits: [NSRange] = []
     private(set) var at = 0
-    var onClose: (() -> Void)?
+    /// Esc or the cross, with the words in the field.
+    var onClose: ((String) -> Void)?
 
     /// Every place any of the words stands, in reading order, overlaps joined.
     nonisolated static func hits(in text: String, query: String) -> [NSRange] {
@@ -50,16 +52,13 @@ final class NoteFind: NSView, NSTextFieldDelegate {
     init(text: PageBodyTextView, query: String) {
         self.text = text
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.height))
-        let radius = Self.height / 2
-        under.radius = radius
         addSubview(under)
-        glass.cornerRadius = radius
-        glass.style = .regular
-        glass.tintColor = .windowBackgroundColor.withAlphaComponent(0.6)
-        glass.contentView = root
-        addSubview(glass)
-        plate.radius = radius
+        // In the window, over the board and the page.
+        material.blendingMode = .withinWindow
+        material.addSubview(root)
+        addSubview(material)
         root.addSubview(plate)
+        round(Self.height / 2)
 
         icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
         icon.contentTintColor = .secondaryLabelColor
@@ -101,7 +100,7 @@ final class NoteFind: NSView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        for view in [under, glass, root, plate] as [NSView] { view.frame = bounds }
+        for view in [under, material, root, plate] as [NSView] { view.frame = bounds }
         let mid = bounds.height / 2
         icon.frame = NSRect(x: 14, y: mid - 8, width: 16, height: 16)
         var right = bounds.width - 8
@@ -111,6 +110,59 @@ final class NoteFind: NSView, NSTextFieldDelegate {
         }
         count.frame = NSRect(x: right - 52, y: mid - 7, width: 48, height: 14)
         field.frame = NSRect(x: 36, y: mid - 8.5, width: max(0, right - 56 - 36), height: 17)
+    }
+
+    private func round(_ radius: CGFloat) {
+        under.radius = radius
+        material.radius = radius
+        plate.radius = radius
+    }
+
+    /// The middle of the foot of `host`, a window's frame view.
+    static func rest(in host: NSView) -> NSRect {
+        let width = min(Self.width, host.bounds.width - 32)
+        let y = host.isFlipped ? host.bounds.height - 16 - height : 16
+        return NSRect(x: ((host.bounds.width - width) / 2).rounded(), y: y, width: width, height: height)
+    }
+
+    /// Stands in `host` and, from the palette's plate at `screen`, shrinks
+    /// into place.
+    func stand(in host: NSView, from screen: NSRect?) {
+        let rest = Self.rest(in: host)
+        frame = rest
+        autoresizingMask = [.minXMargin, .maxXMargin, host.isFlipped ? .minYMargin : .maxYMargin]
+        host.addSubview(self)
+        guard let screen, let window = host.window else { return }
+        morph(from: host.convert(window.convertFromScreen(screen), from: nil), to: rest, arriving: true)
+    }
+
+    /// Grows into the palette's plate at `screen`, its own words melting.
+    func leave(to screen: NSRect, done: @escaping () -> Void) {
+        guard let host = superview, let window else { return done() }
+        morph(from: frame, to: host.convert(window.convertFromScreen(screen), from: nil), arriving: false, done: done)
+    }
+
+    private func morph(from: NSRect, to: NSRect, arriving: Bool, done: (() -> Void)? = nil) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            done?()
+            return
+        }
+        let small = Self.height / 2, big = CommandPalette.radius
+        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+        let step = { [weak self] (t: CGFloat) in
+            guard let self else { return }
+            frame = NSRect(
+                x: mix(from.minX, to.minX, t), y: mix(from.minY, to.minY, t),
+                width: mix(from.width, to.width, t), height: mix(from.height, to.height, t)
+            )
+            round(arriving ? mix(big, small, t) : mix(small, big, t))
+            for view in root.subviews where view !== plate {
+                view.alphaValue = min(max(arriving ? t : 1 - t * 2, 0), 1)
+            }
+            layoutSubtreeIfNeeded()
+        }
+        step(0)
+        Glide.value(self, "morph", from: 0, to: 1, law: Motion.normal.eased, apply: step, done: done)
     }
 
     /// Lights the words anew and goes to the first place.
@@ -145,7 +197,7 @@ final class NoteFind: NSView, NSTextFieldDelegate {
     @objc private func next(_ sender: Any?) { step(1) }
     @objc func shut() {
         text?.find = nil
-        onClose?()
+        onClose?(field.stringValue)
     }
 
     @objc private func edited() { collect() }
