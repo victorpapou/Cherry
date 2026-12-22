@@ -111,7 +111,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private static let fieldHeight: CGFloat = 56
     private static let rowHeight = SpaceTabs.height
     private static let headerHeight: CGFloat = 28
-    private static let cardsHeight = SpaceTabs.height
+    private static let cardsHeight: CGFloat = 72
     private static let rowGap: CGFloat = 2
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
@@ -877,35 +877,27 @@ private final class PaletteCards: NSView {
 }
 
 private final class PaletteCard: NSButton {
-    static let height = SpaceTabs.height
+    static let height: CGFloat = 72
     var chosen = false { didSet { needsDisplay = true } }
     private let press: () -> Void
-    /// The sign and the name, side by side in the middle.
-    private let line = NSStackView()
 
     init(_ item: PaletteItem, press: @escaping () -> Void) {
         self.press = press
-        super.init(frame: NSRect(x: 0, y: 0, width: 130, height: Self.height))
+        super.init(frame: NSRect(x: 0, y: 0, width: 148, height: Self.height))
         title = ""
         isBordered = false
-        let icon = NSImageView()
+        let icon = NSImageView(frame: NSRect(x: 0, y: 30, width: frame.width, height: 28))
+        icon.autoresizingMask = .width
         icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+            .withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
         icon.contentTintColor = .labelColor
+        addSubview(icon)
         let name = NSTextField(labelWithString: item.card)
-        name.font = .systemFont(ofSize: 12)
-        name.lineBreakMode = .byTruncatingTail
-        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        line.addArrangedSubview(icon)
-        line.addArrangedSubview(name)
-        line.spacing = 6
-        line.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(line)
-        NSLayoutConstraint.activate([
-            line.centerXAnchor.constraint(equalTo: centerXAnchor),
-            line.centerYAnchor.constraint(equalTo: centerYAnchor),
-            line.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -12),
-        ])
+        name.font = .systemFont(ofSize: 11)
+        name.alignment = .center
+        name.frame = NSRect(x: 4, y: 12, width: frame.width - 8, height: 14)
+        name.autoresizingMask = .width
+        addSubview(name)
         toolTip = item.detail.isEmpty ? item.title : "\(item.title)  \(item.detail)"
         setAccessibilityLabel(item.title)
         refusesFirstResponder = true
@@ -913,7 +905,9 @@ private final class PaletteCard: NSButton {
         action = #selector(pressed)
     }
 
-    /// The sign and the name pass their clicks to the card.
+    /// The button is not flipped for its sign and name, and takes their clicks.
+    override var isFlipped: Bool { false }
+
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     @available(*, unavailable)
