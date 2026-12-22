@@ -336,12 +336,13 @@ struct TaskPropsView: View {
 
     private static let sign: CGFloat = 12
     private static let signGap: CGFloat = 5
+    private static let rowSign: CGFloat = 16
+    private static let rowSignGap = signGap - (rowSign - sign) / 2
 
     private var heading: some View {
         Button { layout.folded.toggle() } label: {
             PropertyCell(inset: TaskProps.bleed, gap: Self.signGap) {
-                // It hangs before the word and stands on no line itself
-                // (owner 2026-12-23).
+                // The sign goes with its word (owner 2026-12-23).
                 Image(systemName: "slider.horizontal.3").frame(width: Self.sign)
                 Text(L10n.Props.title)
                 Image(systemName: "chevron.down")
@@ -353,8 +354,8 @@ struct TaskPropsView: View {
         }
         .buttonStyle(.plain)
         .frame(height: TaskProps.row)
-        // The word starts where the title's words do, folded or not.
-        .padding(.leading, titleStep - Self.sign - Self.signGap)
+        // Sign and word together start where the title's words do.
+        .padding(.leading, titleStep)
         .accessibilityValue(layout.folded ? "0" : "1")
     }
 
@@ -430,7 +431,7 @@ struct TaskPropsView: View {
         let held = carry?.kind == item.kind
         return HStack(spacing: 2) {
             // A click dresses the property, a pull carries it, as in Notion.
-            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: titleStep - Layout.checkboxSize, pull: PullArea(
+            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: Self.rowSignGap, pull: PullArea(
                 click: { dressing = item.kind },
                 pull: { way in
                     var now = carry ?? RowCarry(kind: item.kind, from: index, way: 0)
@@ -439,17 +440,20 @@ struct TaskPropsView: View {
                 },
                 end: { withAnimation(.smooth(duration: Motion.Time.normal)) { carry = nil } }
             )) {
-                Image(systemName: item.symbol).frame(width: 16, height: 16)
+                Image(systemName: item.symbol).frame(width: Self.rowSign, height: Self.rowSign)
                 Text(item.kind.title)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
-            .frame(width: 104 + titleStep)
+            .frame(width: 104 + Self.rowSign + Self.rowSignGap)
             .popover(isPresented: Binding(
                 get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
             ), arrowEdge: .bottom) {
                 PropIconPicker(item: item) { dressing = nil }
             }
+            // The sign and its name start on the title's words, their signs'
+            // middles with the heading's (owner 2026-12-23).
+            .padding(.leading, titleStep - (Self.rowSign - Self.sign) / 2)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { dressing = item.kind }
             value(item.kind)
