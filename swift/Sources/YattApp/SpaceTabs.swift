@@ -160,10 +160,37 @@ final class SpaceTabs: NSView {
     /// What runs in a space, shown on its plate.
     func timer(_ look: PlateTimer?, on space: String?) {
         clock = look.flatMap { look in space.map { (space: $0, look: look) } }
-        for tab in tabs {
-            let own = tab.id == clock?.space ? clock?.look : nil
-            tab.face.timer(own)
+        for id in tabs.map(\.id) {
+            faces(of: id).forEach { $0.timer(id == clock?.space ? clock?.look : nil) }
         }
+    }
+
+    // MARK: Faces standing elsewhere
+
+    /// The sidebar's rows wear the tabs' own face, so whatever happens to a
+    /// space on its tab happens on its row (owner 2026-12-22).
+    private var mirrored: [(id: String, face: Mirror)] = []
+    private struct Mirror { weak var face: TabFace? }
+    /// The rows' own answer for a task carried over them.
+    var rowAt: ((NSPoint) -> (id: String, frame: NSRect)?)?
+    var rowMark: ((String?) -> Void)?
+
+    func mirror(_ face: TabFace, of id: String) {
+        mirrored.removeAll { $0.face.face == nil }
+        mirrored.append((id, Mirror(face: face)))
+        face.timer(id == clock?.space ? clock?.look : nil)
+        if let index = tabs.firstIndex(where: { $0.id == id }) { face.plateNumber(numbered ? index + 1 : nil) }
+        if thinking[id] != nil { face.think(true) }
+        face.menuOpen = dropdownSpace == id && dropdown?.isOpen == true
+        if let doom = doomed[id] { face.doom(for: max(0, doom.end.timeIntervalSinceNow), of: Self.grace) }
+    }
+
+    /// The name as the tab says it: another space's carries the running time.
+    func title(of space: SpaceInfo) -> String {
+        guard note?.space == space.id, space.id != current else { return space.name }
+        // A nameless space shows the note alone, no leading «·».
+        let text = note?.text ?? ""
+        return space.name.isEmpty ? text : "\(space.name) · \(text)"
     }
     private var note: (text: String, space: String)?
 
@@ -173,6 +200,10 @@ final class SpaceTabs: NSView {
         guard new?.text != note?.text || new?.space != note?.space else { return }
         note = new
         show(shown, current: current)
+        for space in shown {
+            let title = title(of: space)
+            for one in mirrored where one.id == space.id { one.face.face?.rename(title) }
+        }
     }
 
     func isDoomed(_ id: String) -> Bool { doomed[id] != nil }
@@ -254,7 +285,8 @@ final class SpaceTabs: NSView {
     }
 
     private func faces(of id: String) -> [TabFace] {
-        tabs.first { $0.id == id }.map { [$0.face] } ?? []
+        (tabs.first { $0.id == id }.map { [$0.face] } ?? [])
+            + mirrored.filter { $0.id == id }.compactMap(\.face.face)
     }
 
     func show(_ spaces: [SpaceInfo], current: String) {
@@ -279,15 +311,7 @@ final class SpaceTabs: NSView {
         }
         for (index, space) in spaces.enumerated() {
             let tab = tabs[index]
-            let name: String
-            if note?.space == space.id, space.id != current {
-                // A nameless space shows the note alone, no leading «·».
-                let text = note?.text ?? ""
-                name = space.name.isEmpty ? text : "\(space.name) · \(text)"
-            } else {
-                name = space.name
-            }
-            tab.face.show(name, space.id == current ? Palette.textPrimary : Palette.textSecondary)
+            tab.face.show(title(of: space), space.id == current ? Palette.textPrimary : Palette.textSecondary)
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
             colors[space.id] = space.color
@@ -369,6 +393,9 @@ final class SpaceTabs: NSView {
 
     /// Another space's tab under the point, with its frame in the window.
     func tab(at point: NSPoint) -> (id: String, frame: NSRect)? {
+        if let row = rowAt?(point), row.id != current { return row }
+        // With the sidebar out the header's tabs are not there to be hit.
+        guard !isHiddenOrHasHiddenAncestor else { return nil }
         let local = convert(point, from: nil)
         guard let tab = tabs.first(where: { $0.id != current && $0.button.frame.contains(local) })
         else { return nil }
@@ -378,6 +405,7 @@ final class SpaceTabs: NSView {
     /// Marks the tab a dragged task would be dropped on: a ring in the
     /// hovered space's own colour (owner 2026-12-17).
     func highlight(_ id: String?) {
+        rowMark?(id)
         for tab in tabs {
             tab.button.ring.color = ringColor(for: tab.id)
             tab.button.ring.show(tab.id == id)
@@ -569,7 +597,7 @@ final class SpaceTabs: NSView {
 
     private func applyNumbers() {
         for (index, tab) in tabs.enumerated() {
-            tab.face.plateNumber(numbered ? index + 1 : nil)
+            faces(of: tab.id).forEach { $0.plateNumber(numbered ? index + 1 : nil) }
         }
     }
 
@@ -1005,6 +1033,15 @@ final class TabFace: NSView {
     private let fade = CAGradientLayer()
 
     private static let leading: CGFloat = 8
+    /// In a list's row: the sign's middle from the row's left edge; the name
+    /// runs to the row's end and the dots sit there. `nil` is a header tab.
+    var rowSign: CGFloat? { didSet { if rowSign != oldValue { needsLayout = true } } }
+    /// The row's plate from the row's edges.
+    var rowInset: CGFloat = 0
+    private var badgeLeft: CGFloat { rowSign.map { $0 - Self.badgeSize.width / 2 } ?? Self.leading }
+    private var dotsSide: CGFloat { 22 }
+    private var dotsInset: CGFloat { rowInset + (bounds.height - 2 * Self.rowGap - dotsSide) / 2 }
+    private static var rowGap: CGFloat { SidebarPreference.gap / 2 }
     private static let height: CGFloat = 30
     private static let badgeSize = NSSize(width: 21, height: 17)
 
@@ -1069,7 +1106,12 @@ final class TabFace: NSView {
 
     private var fullWidth: CGFloat { ceil(label.attributedStringValue.size().width) }
     /// A long name stops here and melts away; the whole of it is in «Переименовать».
-    private var textWidth: CGFloat { min(fullWidth, 150) }
+    private var textWidth: CGFloat { min(fullWidth, roomForText) }
+    private var roomForText: CGFloat {
+        guard rowSign != nil else { return 150 }
+        let start = badgeLeft + Self.badgeSize.width + 2 * Self.labelPad
+        return max(0, bounds.width - start - rowInset - Self.badgePad - Self.tail)
+    }
     /// The label's own box: a 4 pt breath before the words and after them,
     /// plus the tail slack — the increase lives in the text, not the plate
     /// (owner 2026-12-18). The plate keeps its plain 8 on both ends.
@@ -1175,7 +1217,7 @@ final class TabFace: NSView {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 shape.strokeColor = Palette.textPrimary.withAlphaComponent(strength).cgColor
             }
-            shape.position = CGPoint(x: Self.leading + Self.badgeSize.width / 2, y: Self.height / 2)
+            shape.position = CGPoint(x: badgeLeft + Self.badgeSize.width / 2, y: bounds.height / 2)
             layer?.addSublayer(shape)
             return shape
         }
@@ -1350,6 +1392,15 @@ final class TabFace: NSView {
     /// A nameless tab has no mask: while the dots stand over it the badge
     /// steps aside — dims to a whisper and blurs 2 pt, both ways eased
     /// (owner 2026-12-18).
+    /// The open space's ink, or a resting one's.
+    func inked(_ open: Bool) {
+        rest = open ? Palette.textPrimary : Palette.textSecondary
+        tint()
+    }
+
+    /// A new name, the ink as it was.
+    func rename(_ name: String) { show(name, rest) }
+
     private func stepAside() {
         let dots = dotsShown
         // The dots' fade is every tab's own; the badge steps aside only on
@@ -1385,7 +1436,7 @@ final class TabFace: NSView {
         super.layout()
         let height = label.fittingSize.height
         badge.frame = NSRect(
-            x: Self.leading, y: (bounds.height - Self.badgeSize.height) / 2,
+            x: badgeLeft, y: (bounds.height - Self.badgeSize.height) / 2,
             width: Self.badgeSize.width, height: Self.badgeSize.height
         )
         label.frame = NSRect(
@@ -1402,6 +1453,13 @@ final class TabFace: NSView {
             ? bounds.insetBy(dx: inset, dy: inset)
             : NSRect(x: bounds.width - inset - side, y: inset, width: side, height: side)
         more.showsFill = !label.stringValue.isEmpty
+        if rowSign != nil {
+            more.frame = NSRect(
+                x: bounds.width - dotsInset - dotsSide, y: (bounds.height - dotsSide) / 2,
+                width: dotsSide, height: dotsSide
+            )
+            more.showsFill = true
+        }
         slideFade()
     }
 
@@ -1420,7 +1478,7 @@ final class TabFace: NSView {
         let room = max(0, more.frame.minX - label.frame.minX)
         // The name makes room for the dots only when they stand: during the
         // dwell the mask keeps its parked seat (owner 2026-12-18).
-        let end = dotsShown && textWidth > room + 2 ? room : fullWidth > textWidth ? textWidth : wide
+        let end = dotsShown && textWidth > room + 2 ? room : fullWidth > textWidth + 0.5 ? textWidth : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
@@ -1439,7 +1497,7 @@ final class TabFace: NSView {
     /// Where the dots take clicks: their own seat, and on a nameless tab the
     /// pill's middle — the edges stay the tab's, a click there picks it.
     private var dotsZone: NSRect {
-        guard label.stringValue.isEmpty else { return more.frame }
+        guard label.stringValue.isEmpty, rowSign == nil else { return more.frame }
         let side: CGFloat = 22
         return NSRect(x: (bounds.width - side) / 2, y: 0, width: side, height: bounds.height)
     }
@@ -1451,6 +1509,8 @@ final class TabFace: NSView {
         // can lag behind a row scrolled under a still hand, and then an
         // invisible «⋯» would steal the tab's click.
         guard dotsShown, hit === more, let window else { return nil }
+        // A list's row gets no hit under a still hand that it did not scroll.
+        if rowSign != nil { return hit }
         let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         return dotsZone.contains(pointer) ? hit : nil
     }

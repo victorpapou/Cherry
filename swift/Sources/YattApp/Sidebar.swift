@@ -114,6 +114,34 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     var onArchive: (() -> Void)?
     var onSpace: ((String) -> Void)?
     var onAddSpace: (() -> Void)?
+    func followSpaces() {
+        let shown = items.compactMap { item -> String? in if case let .space(id) = item { id } else { nil } }
+        if shown != store.spaces.map(\.id) { reload() }
+    }
+
+    /// The header's tabs, which the rows mirror.
+    weak var tabs: SpaceTabs?
+    /// The space row under a point of the window, with its frame there.
+    func spaceRow(at point: NSPoint) -> (id: String, frame: NSRect)? {
+        guard isViewLoaded, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        let local = table.convert(point, from: nil)
+        let row = table.row(at: local)
+        guard table.visibleRect.contains(local), items.indices.contains(row), case let .space(id) = items[row],
+              !isDoomed(id) else { return nil }
+        return (id, table.convert(table.rect(ofRow: row), to: nil))
+    }
+
+    /// The ring a carried task paints round the row it would land in.
+    func mark(_ id: String?) {
+        guard isViewLoaded else { return }
+        for (row, item) in items.enumerated() {
+            guard case let .space(own) = item,
+                  let view = table.rowView(atRow: row, makeIfNecessary: false) as? SidebarRow else { continue }
+            view.ring.color = tabs?.ringColor(for: own) ?? Palette.accent
+            view.ring.show(own == id)
+        }
+    }
+
     /// A space carried to another place in the list.
     var onMoveSpace: ((String, Int) -> Void)?
     /// A right click on a space: its own menu, hung on the row.
@@ -212,11 +240,10 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     func preview(_ id: String, color: UInt8?, icon: String?) {
         guard color != nil || icon != nil else { return reload() }
         guard let row = items.firstIndex(of: .space(id: id)),
-              let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCell,
-              let badge = cell.sign as? BadgeView
+              let face = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCell)?.face
         else { return }
-        if let color { badge.tint = SpacePalette.color(color) }
-        if let icon { badge.icon = icon }
+        if let color { face.tintPlate(color) }
+        if let icon { face.plateIcon(icon) }
     }
 
     // MARK: - Table
@@ -273,18 +300,18 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             return SidebarCell(L10n.Space.new, symbol: "plus")
         case let .space(id):
             guard let space = store.spaces.first(where: { $0.id == id }) else { return nil }
-            let badge = BadgeView()
-            badge.icon = SpaceIcons.of(id)
-            badge.tint = SpacePalette.color(space.color)
-            let cell = SidebarCell(space.name, sign: badge)
-            // On its way out: a click takes it back, as on its tab.
-            cell.alphaValue = isDoomed(id) ? 0.35 : 1
-            if !isDoomed(id) {
-                cell.onMore = { [weak self, weak cell] in
-                    guard let self, let cell else { return }
-                    self.openMenu(self.table.row(for: cell))
-                }
+            let face = TabFace()
+            let cell = SidebarCell(face: face)
+            face.show(tabs?.title(of: space) ?? space.name, Palette.textSecondary)
+            face.tintPlate(space.color)
+            face.plateIcon(SpaceIcons.of(id))
+            face.onMore = { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                self.openMenu(self.table.row(for: cell))
             }
+            cell.setAccessibilityLabel(space.name)
+            // A click on a row on its way out takes it back, as on its tab.
+            tabs?.mirror(face, of: id)
             return cell
         }
     }
@@ -520,106 +547,60 @@ private final class SidebarTable: NSTableView {
 /// A header tab laid flat: the sign in the плашка's seat, the name at 13 pt,
 /// quiet until it is chosen or under the mouse.
 private final class SidebarCell: NSTableCellView {
-    let sign: NSView
-    private let title: NSTextField
+    /// «Архив», «Новый спейс», «Настройки»: a sign and a name.
+    private let sign: NSView?
+    private let title: NSTextField?
+    /// A space's row is its header tab's face: the plate with its timer and
+    /// number, the «⋯», the countdown to deletion (owner 2026-12-22).
+    let face: TabFace?
 
     var lit = false { didSet { paint() } }
-
-    /// The header tab's «⋯», on a space's row: after the same pause under the
-    /// mouse, opening the same menu (owner 2026-12-22).
-    private(set) var more: DotsButton?
-    var onMore: (() -> Void)? { didSet { addMore() } }
-    var hovered = false { didSet { if hovered != oldValue { hoverChanged() } } }
-    private var dotsShown = false
-    private var dwell: DispatchWorkItem?
-    private var room: NSLayoutConstraint?
-
-    private func addMore() {
-        guard more == nil, onMore != nil else { return }
-        let dots = DotsButton()
-        dots.target = self
-        dots.action = #selector(showMore)
-        dots.alphaValue = 0
-        dots.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(dots)
-        more = dots
-        // Concentric with the plate's round end.
-        let side: CGFloat = 22
-        let inset = SidebarPreference.plateInset + (SidebarPreference.row - side) / 2
-        NSLayoutConstraint.activate([
-            dots.widthAnchor.constraint(equalToConstant: side),
-            dots.heightAnchor.constraint(equalToConstant: side),
-            dots.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
-            dots.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
-        room = title.trailingAnchor.constraint(lessThanOrEqualTo: dots.leadingAnchor)
-    }
-
-    @objc private func showMore() { onMore?() }
-
-    private func hoverChanged() {
-        dwell?.cancel()
-        dwell = nil
-        guard hovered else {
-            more?.dropFill()
-            return showDots(false)
-        }
-        guard more != nil else { return }
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.showDots(true) }
-        }
-        dwell = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + DotsButton.dwell, execute: work)
-    }
-
-    private func showDots(_ on: Bool) {
-        guard let more, on != dotsShown else { return }
-        dotsShown = on
-        room?.isActive = on
-        Glide.alpha(more, to: on ? 1 : 0, law: Motion.faster.eased)
-    }
-
-    /// Unseen dots take no click: it is the row's.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        return hit === more && !dotsShown ? self : hit
-    }
+    var hovered = false { didSet { face?.isHovered = hovered } }
     /// The sign's middle from the row's left edge.
     private var middle: NSLayoutConstraint?
+    private var signAt = SidebarPreference.plateInset + 18
 
-    init(_ name: String, sign: NSView) {
-        self.sign = sign
-        title = NSTextField(labelWithString: name)
+    init(_ name: String, symbol: String) {
+        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        image.contentTintColor = Palette.textPrimary
+        image.imageScaling = .scaleNone
+        let label = NSTextField(labelWithString: name)
+        sign = image
+        title = label
+        face = nil
         super.init(frame: .zero)
-        title.font = .systemFont(ofSize: 13)
-        title.textColor = Palette.textPrimary
-        title.lineBreakMode = .byTruncatingTail
-        for view in [sign, title] {
+        label.font = .systemFont(ofSize: 13)
+        label.textColor = Palette.textPrimary
+        label.lineBreakMode = .byTruncatingTail
+        for view in [image, label] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        textField = title
-        let edge = SidebarPreference.plateInset + 8
-        let middle = sign.centerXAnchor.constraint(equalTo: leadingAnchor, constant: edge + 10)
+        textField = label
+        let middle = image.centerXAnchor.constraint(equalTo: leadingAnchor, constant: signAt)
         self.middle = middle
         NSLayoutConstraint.activate([
             middle,
-            sign.centerYAnchor.constraint(equalTo: centerYAnchor),
-            sign.widthAnchor.constraint(equalToConstant: 21),
-            sign.heightAnchor.constraint(equalToConstant: 17),
+            image.centerYAnchor.constraint(equalTo: centerYAnchor),
+            image.widthAnchor.constraint(equalToConstant: 21),
+            image.heightAnchor.constraint(equalToConstant: 17),
             // The label's own 2 pt make it the tab's 6 from the sign.
-            title.leadingAnchor.constraint(equalTo: sign.trailingAnchor, constant: 6),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -edge),
-            title.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -1),
+            label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -(SidebarPreference.plateInset + 8)),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -1),
         ])
         paint()
     }
 
-    convenience init(_ name: String, symbol: String) {
-        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-        image.contentTintColor = Palette.textPrimary
-        image.imageScaling = .scaleNone
-        self.init(name, sign: image)
+    init(face: TabFace) {
+        sign = nil
+        title = nil
+        self.face = face
+        super.init(frame: .zero)
+        face.rowSign = signAt
+        face.rowInset = SidebarPreference.plateInset
+        addSubview(face)
+        setAccessibilityElement(true)
     }
 
     @available(*, unavailable)
@@ -630,14 +611,18 @@ private final class SidebarCell: NSTableCellView {
         if let button = window?.standardWindowButton(.closeButton), !button.isHiddenOrHasHiddenAncestor {
             let x = convert(button.bounds, from: button).midX
             // In full screen the light is elsewhere; the sign stays put.
-            if (20 ... 34).contains(x), middle?.constant != x { middle?.constant = x }
+            if (20 ... 34).contains(x) { signAt = x }
         }
+        if middle?.constant != signAt { middle?.constant = signAt }
+        face?.rowSign = signAt
+        face?.frame = bounds
         super.layout()
     }
 
     private func paint() {
-        title.alphaValue = lit ? 1 : 0.6
-        sign.alphaValue = lit ? 1 : (sign is BadgeView ? 0.9 : 0.6)
+        title?.alphaValue = lit ? 1 : 0.6
+        sign?.alphaValue = lit ? 1 : 0.6
+        face?.inked(lit)
     }
 }
 
@@ -645,6 +630,7 @@ private final class SidebarCell: NSTableCellView {
 private final class SidebarRow: NSTableRowView {
     private let hovers: Bool
     private let fill = HoverFill(alpha: 0.07)
+    let ring = DropRing()
     private var hovered = false { didSet { paint() } }
 
     init(hovers: Bool) {
@@ -662,6 +648,8 @@ private final class SidebarRow: NSTableRowView {
     override func layout() {
         super.layout()
         fill.frame = bounds.insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
+        if ring.superview == nil { addSubview(ring, positioned: .above, relativeTo: nil) }
+        ring.frame = fill.frame
     }
 
     override func mouseEntered(with event: NSEvent) { hovered = hovers }
@@ -793,6 +781,11 @@ extension MainWindowFactory.Scene {
             self?.board.selectSpace(id)
         }
         list.onAddSpace = { [weak self] in self?.board.spaceTabs.onAdd?() }
+        list.tabs = board.spaceTabs
+        board.spaceTabs.rowAt = { [weak self, weak list] point in
+            self?.sidebarShown == true ? list?.spaceRow(at: point) : nil
+        }
+        board.spaceTabs.rowMark = { [weak list] in list?.mark($0) }
         // One order for the header's tabs and these rows, whoever moved.
         let keep = board.spaceTabs.onMove
         board.spaceTabs.onMove = { [weak list] id, index in
@@ -811,7 +804,8 @@ extension MainWindowFactory.Scene {
         }
         list.isDoomed = { [weak self] id in self?.board.spaceTabs.isDoomed(id) ?? false }
         list.onRevive = { [weak self] id in self?.board.spaceTabs.revive(id) }
-        board.spaceTabs.onDoom = { [weak list] in list?.reload() }
+        // The row plays the countdown itself; only a space gone is a new list.
+        board.spaceTabs.onDoom = { [weak list] in list?.followSpaces() }
         list.onSettings = {
             NSApp.sendAction(#selector(AppDelegate.showSettingsAction(_:)), to: nil, from: nil)
         }

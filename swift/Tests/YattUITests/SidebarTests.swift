@@ -315,6 +315,43 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(scene.board.spaceTabs.spaceIds, moved)
     }
 
+    /// What a tab shows, its row shows: numbers, the countdown, a task over it.
+    func test_a_space_row_mirrors_its_header_tab() throws {
+        let store = SharedBoardFixture.store
+        let before = store.spaces.map(\.id)
+        try store.createSpace(name: "Mirrored")
+        defer {
+            for space in store.spaces where !before.contains(space.id) { try? store.deleteSpace(space.id) }
+        }
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        let list = try XCTUnwrap(scene.sidebar?.list)
+        let tabs = scene.board.spaceTabs
+        tabs.show(store.spaces, current: store.currentSpace)
+        list.reload()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        let other = try XCTUnwrap(store.spaces.map(\.id).first { $0 != store.currentSpace })
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let table = try XCTUnwrap(all(list.view).compactMap { $0 as? NSTableView }.first)
+        let row = try XCTUnwrap(list.items.firstIndex(of: .space(id: other)))
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+        let face = try XCTUnwrap(all(cell).compactMap { $0 as? TabFace }.first)
+        // A task carried over the row is dropped into that space.
+        let rect = table.rect(ofRow: row)
+        let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        XCTAssertEqual(tabs.tab(at: point)?.id, other)
+        // The countdown to deletion runs on the row too.
+        tabs.doom(other) {}
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertNil(tabs.tab(at: point), "a row on its way out takes no task")
+        XCTAssertGreaterThan(face.layer?.sublayers?.filter { $0 is CAShapeLayer }.count ?? 0, 1, "no ring on the row")
+        tabs.revive(other)
+        XCTAssertEqual(face.layer?.sublayers?.filter { $0 is CAShapeLayer }.count ?? 0, 0)
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.
