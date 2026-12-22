@@ -96,7 +96,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     /// The owner's reference (2026-12-22), in points: one 8 pt inset round
     /// the list, icons on the magnifier's axis, rows concentric to the plate.
-    static let width: CGFloat = 632
+    static let width: CGFloat = 560
+    /// The archive stands in the same plate, wider for its cards.
+    static let archiveWidth: CGFloat = 632
     static let maxHeight: CGFloat = 440
     static let radius: CGFloat = 24
     static let inset: CGFloat = 8
@@ -779,71 +781,50 @@ private final class PaletteCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// The main actions as cards in a row that scrolls sideways.
+/// The main actions as cards in one row, sharing its width.
 private final class PaletteCards: NSView {
-    private let scroll = SidewaysScroll()
     private var cards: [PaletteCard] = []
 
     init(_ items: [PaletteItem], run: @escaping (PaletteItem) -> Void) {
         super.init(frame: .zero)
         cards = items.map { item in PaletteCard(item) { run(item) } }
-        // Laid by hand: the strip is its cards and an inset at each end.
-        let step = PaletteCard.size.width + 8
-        let row = NSView(frame: NSRect(
-            x: 0, y: 0, width: CGFloat(cards.count) * step - 8 + CommandPalette.inset * 2, height: PaletteCard.size.height
-        ))
-        for (at, card) in cards.enumerated() {
-            card.frame.origin = NSPoint(x: CommandPalette.inset + CGFloat(at) * step, y: 0)
-            row.addSubview(card)
-        }
-        scroll.drawsBackground = false
-        scroll.automaticallyAdjustsContentInsets = false
-        scroll.horizontalScrollElasticity = .allowed
-        scroll.verticalScrollElasticity = .none
-        scroll.documentView = row
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(scroll)
-        NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.centerYAnchor.constraint(equalTo: centerYAnchor),
-            scroll.heightAnchor.constraint(equalToConstant: PaletteCard.size.height),
-        ])
+        cards.forEach(addSubview)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layout() {
+        super.layout()
+        let gap: CGFloat = 8
+        let count = CGFloat(cards.count)
+        let wide = (bounds.width - CommandPalette.inset * 2 - gap * (count - 1)) / count
+        for (at, card) in cards.enumerated() {
+            card.frame = NSRect(
+                x: CommandPalette.inset + CGFloat(at) * (wide + gap),
+                y: ((bounds.height - PaletteCard.height) / 2).rounded(),
+                width: wide, height: PaletteCard.height
+            )
+        }
+    }
+
     func pick(_ index: Int?) {
         for (at, card) in cards.enumerated() { card.chosen = at == index }
-        guard let index, cards.indices.contains(index) else { return }
-        layoutSubtreeIfNeeded()
-        cards[index].scrollToVisible(cards[index].bounds.insetBy(dx: -CommandPalette.inset, dy: 0))
-    }
-}
-
-/// Up and down go on to the list; only sideways scrolls the cards.
-private final class SidewaysScroll: NSScrollView {
-    override func scrollWheel(with event: NSEvent) {
-        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
-            nextResponder?.scrollWheel(with: event)
-        } else {
-            super.scrollWheel(with: event)
-        }
     }
 }
 
 private final class PaletteCard: NSButton {
-    static let size = NSSize(width: 104, height: 72)
+    static let height: CGFloat = 72
     var chosen = false { didSet { needsDisplay = true } }
     private let press: () -> Void
 
     init(_ item: PaletteItem, press: @escaping () -> Void) {
         self.press = press
-        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        super.init(frame: NSRect(x: 0, y: 0, width: 148, height: Self.height))
         title = ""
         isBordered = false
-        let icon = NSImageView(frame: NSRect(x: 0, y: 30, width: Self.size.width, height: 28))
+        let icon = NSImageView(frame: NSRect(x: 0, y: 30, width: frame.width, height: 28))
+        icon.autoresizingMask = .width
         icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
         icon.contentTintColor = .labelColor
@@ -851,7 +832,8 @@ private final class PaletteCard: NSButton {
         let name = NSTextField(labelWithString: item.card)
         name.font = .systemFont(ofSize: 11)
         name.alignment = .center
-        name.frame = NSRect(x: 4, y: 12, width: Self.size.width - 8, height: 14)
+        name.frame = NSRect(x: 4, y: 12, width: frame.width - 8, height: 14)
+        name.autoresizingMask = .width
         addSubview(name)
         toolTip = item.detail.isEmpty ? item.title : "\(item.title)  \(item.detail)"
         setAccessibilityLabel(item.title)

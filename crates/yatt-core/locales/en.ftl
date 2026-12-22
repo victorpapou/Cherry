@@ -450,13 +450,10 @@ palette-stop-timer = Stop Timer
 palette-new-space = New Space
 palette-go-space = Open Space “{ $name }”
 palette-untitled = Untitled
-palette-card-new = New Task
 palette-card-stopwatch = Stopwatch
 palette-card-pomodoro = Pomodoro
 palette-card-stop = Stop
 palette-card-log = Time Log
-palette-card-archive = Archive
-palette-card-panel = Panel
 
 # Notion
 notion-send = Send to Notion

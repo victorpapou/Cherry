@@ -365,7 +365,7 @@ private final class CardView: NSView {
 final class ArchiveWindow {
     let library: LibraryView
     var onClose: (() -> Void)?
-    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.width, height: CommandPalette.maxHeight))
+    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.archiveWidth, height: CommandPalette.maxHeight))
 
     init(store: BoardStore) {
         library = LibraryView(store: store)
