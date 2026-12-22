@@ -92,6 +92,7 @@ final class SpaceTabs: NSView {
         plate.wantsLayer = true
         strip.wantsLayer = true
         addSubview(glassMelt)
+        strip.glass = plate
         addSubview(strip)
         // The «+» stands above the strip, past the melt's mask: it sticks
         // at the right edge and never melts (owner 2026-12-16).
@@ -2875,6 +2876,9 @@ private final class MeltView: NSView {
 final class StripView: NSView {
     override var isFlipped: Bool { true }
 
+    /// The plate under the open tab, in the strip's own coordinates.
+    weak var glass: NSView?
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         // The open tab's every view lies over the glass and took its press,
@@ -2884,7 +2888,10 @@ final class StripView: NSView {
         var view = hit
         while let next = view, !(next is TabButton) { view = next.superview }
         guard let button = view as? TabButton else { return hit === self ? nil : hit }
-        if button.isCurrent { return nil }
+        // Only while the glass is there to take it: a tab just picked waits
+        // for its plate, and a press let through fell on bare views, which
+        // drag the window by the tabs (owner 2026-12-22).
+        if button.isCurrent, glass?.frame.contains(point) ?? false { return nil }
         // On another tab the button answers whole: its own views (the icon's
         // hosting view, the name) would eat the click, and the pick would
         // never land.

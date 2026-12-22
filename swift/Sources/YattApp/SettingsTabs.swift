@@ -31,6 +31,7 @@ final class SettingsTabs: NSView, TabStrip {
         addSubview(plate)
         plate.wantsLayer = true
         strip.wantsLayer = true
+        strip.glass = plate
         addSubview(strip)
         // The pill takes the tab's own corners, not a capsule's.
         plate.pillRadius = Metrics.tabRadius
