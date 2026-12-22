@@ -12,7 +12,6 @@ extension AppDelegate {
         scene.closeArchivePopup()
         scene.board.flushPendingEdits()
         showMainWindow()
-        scene.window.deminiaturize(nil)
         palette.show(paletteCommands() + paletteTasks(), over: scene.window)
     }
 

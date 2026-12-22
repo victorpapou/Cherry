@@ -98,6 +98,8 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private let empty = NSTextField(labelWithString: L10n.text("palette-empty"))
     private var items: [PaletteItem] = []
     private var rows: [Row] = []
+    /// What to show once the window is back from the Dock.
+    private var waiting: [PaletteItem] = []
 
     var isOpen: Bool { panel.isVisible }
 
@@ -173,7 +175,33 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     }
 
     /// Shows the palette over `window`, the field empty and focused.
+    ///
+    /// Only a window in the Dock is brought back first, and the palette waits
+    /// for it: `deminiaturize` answers later by taking the keys, on a window
+    /// that stood open too, and the palette shut itself a moment after ⌘P.
     func show(_ items: [PaletteItem], over window: NSWindow) {
+        guard window.isMiniaturized else { return present(items, over: window) }
+        waiting = items
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(restored(_:)),
+            name: NSWindow.didDeminiaturizeNotification, object: window
+        )
+        window.deminiaturize(nil)
+    }
+
+    @objc private func restored(_ note: Notification) {
+        guard let window = note.object as? NSWindow else { return }
+        NotificationCenter.default.removeObserver(
+            self, name: NSWindow.didDeminiaturizeNotification, object: window
+        )
+        // After the system's own «make key» for the restored window.
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window else { return }
+            present(waiting, over: window)
+        }
+    }
+
+    private func present(_ items: [PaletteItem], over window: NSWindow) {
         self.items = items
         field.stringValue = ""
         refresh()

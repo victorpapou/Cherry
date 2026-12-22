@@ -29,6 +29,24 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertTrue(palette.field.superview?.subviews.first is GlassMenu.ConcentricView)
     }
 
+    /// ⌘P flashed and shut: `deminiaturize` on an open window made it key late.
+    @MainActor
+    func testOpenWindowIsNotRestoredFromTheDock() {
+        final class Spy: NSWindow {
+            var restores = 0
+            override func deminiaturize(_ sender: Any?) { restores += 1 }
+        }
+        let window = Spy(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled, .miniaturizable],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let palette = CommandPalette()
+        palette.show(items, over: window)
+        defer { palette.close() }
+        XCTAssertEqual(window.restores, 0)
+    }
+
     func testEmptyQueryShowsCommandsOnly() {
         XCTAssertEqual(titles("  "), ["Настройки…"])
     }
