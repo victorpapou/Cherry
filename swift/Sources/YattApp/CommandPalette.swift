@@ -140,14 +140,17 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         card.addSubview(shadow)
         let glass = NSGlassEffectView(frame: full)
         glass.cornerRadius = Self.radius
+        // As the reference: the back melts into soft spots under a light
+        // tone, not under a flat fill.
+        glass.style = .regular
+        glass.tintColor = .windowBackgroundColor.withAlphaComponent(0.6)
         glass.autoresizingMask = [.width, .height]
         root.frame = full
         glass.contentView = root
         card.addSubview(glass)
         panel.contentView?.addSubview(card)
 
-        // Clear glass let the board's words through the list: a plate, a
-        // little see-through, with the thin edge.
+        // The thin edge.
         let plate = PalettePlate(frame: full)
         plate.autoresizingMask = [.width, .height]
         root.addSubview(plate)
@@ -427,7 +430,7 @@ private final class PaletteShadow: NSView {
     }
 }
 
-/// The plate's fill, a little see-through, and its hairline edge.
+/// The plate's hairline edge; the material under it is the glass.
 final class PalettePlate: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -438,8 +441,6 @@ final class PalettePlate: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.withAlphaComponent(0.9).setFill()
-        NSBezierPath.smooth(bounds, radius: CommandPalette.radius).fill()
         let edge = NSBezierPath.smooth(bounds.insetBy(dx: 0.25, dy: 0.25), radius: CommandPalette.radius - 0.25)
         edge.lineWidth = 0.5
         NSColor.separatorColor.setStroke()
