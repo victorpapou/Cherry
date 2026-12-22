@@ -2,10 +2,54 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
+/// An app that throws dropped text away and is written to another way.
+@MainActor
+struct DropTarget {
+    /// Tried in turn as the tasks are let go outside the window.
+    static let all = [NotionSend.target]
+
+    /// The card has left the window.
+    var wake: @MainActor () -> Void
+    /// The rows' ids, the columns and the mouse on the screen; `true` if the
+    /// tasks were taken.
+    var take: @MainActor (_ ids: [String], _ editors: [ColumnTextView], _ screen: NSPoint) -> Bool
+}
+
+/// The system's own drag, under way while the card is out of the window: the
+/// tasks travel as text and any app that takes text gets them (owner
+/// 2026-12-22). Within Cherry the drag offers nothing: there the board's own
+/// card is dropped.
+@MainActor
+final class TextCarrier: NSObject, NSDraggingSource {
+    private let moved: () -> Void
+    private let ended: () -> Void
+
+    init(moved: @escaping () -> Void, ended: @escaping () -> Void) {
+        self.moved = moved
+        self.ended = ended
+    }
+
+    func begin(_ text: String, from view: NSView, event: NSEvent) {
+        let item = NSDraggingItem(pasteboardWriter: text as NSString)
+        // Nothing to see: `DragOut` draws the card.
+        let at = view.convert(event.locationInWindow, from: nil)
+        item.setDraggingFrame(NSRect(origin: at, size: NSSize(width: 1, height: 1)), contents: NSImage(size: NSSize(width: 1, height: 1)))
+        let session = view.beginDraggingSession(with: [item], event: event, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = false
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { moved() }
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { ended() }
+}
+
 /// The card past the window's edge: its picture, see-through, in a small
-/// window of its own that rides under the mouse. Nothing is carried to other
-/// apps and nothing is copied (owner 2026-12-20); let go out there, the tasks
-/// go home.
+/// window of its own that rides under the mouse. The tasks go home on the
+/// board; what is dropped is a copy.
 @MainActor
 final class DragOut {
     private static let see: CGFloat = 0.7

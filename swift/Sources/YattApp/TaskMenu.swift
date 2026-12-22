@@ -132,6 +132,11 @@ enum TaskMenu {
         return item
     }
 
+    /// «Отправить в Notion»: the picked tasks, to the end of the open page.
+    static func makeNotionItem(target: AnyObject?) -> NSMenuItem {
+        item(L10n.Notion.send, action: #selector(ColumnTextView.menuSendToNotion(_:)), key: "", mask: [], target: target)
+    }
+
     /// The settings checkbox for the target that owns `toggleAutoMoveDone`
     /// (the app delegate in the main menu, the same delegate from the context
     /// menu). Validation keeps the checkmark in sync with the setting.

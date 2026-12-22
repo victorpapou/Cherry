@@ -97,6 +97,13 @@ final class AccessibilityEnforcer: BlockEnforcer {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
+    /// Asks, and opens the system's own page for it.
+    static func open() {
+        ask()
+        let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
+    }
+
     func enforce(apps: [String], siteBlocked: (String) -> Bool) -> Bool {
         guard Date() > quietUntil, let app = NSWorkspace.shared.frontmostApplication,
               let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier else { return false }

@@ -160,35 +160,23 @@ final class TaskDrag {
         NSEvent.startPeriodicEvents(afterDelay: 0.05, withPeriod: 1.0 / 60)
         var mouse = event.locationInWindow
         var cancelled = false
-        // Past the window's edge the card rides in a window of its own.
-        var out: DragOut?
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .periodic, .keyDown]) {
             if next.type == .keyDown {
                 guard next.keyCode == 53 else { continue }
                 cancelled = true
                 break
             }
-            if next.type != .periodic {
-                let screen = window.convertPoint(toScreen: next.locationInWindow)
-                if !window.frame.contains(screen) {
-                    mouse = next.locationInWindow
-                    if out == nil, let view = window.contentView {
-                        carry(out: true)
-                        out = DragOut(face: face, card: view.convert(card.bounds, from: card), at: screen, in: view)
-                    }
-                    out?.move(to: screen)
-                    if next.type == .leftMouseUp {
-                        // Let go out there: home.
-                        cancelled = true
-                        break
-                    }
-                    continue
+            // Past the window's edge the system's drag takes over.
+            if next.type != .periodic, !window.frame.contains(window.convertPoint(toScreen: next.locationInWindow)) {
+                mouse = next.locationInWindow
+                if next.type == .leftMouseDragged, let view = window.contentView {
+                    NSEvent.stopPeriodicEvents()
+                    NSCursor.pop()
+                    handOver(next, from: view, root: root)
+                    return
                 }
-                if out != nil {
-                    out?.close()
-                    out = nil
-                    carry(out: false)
-                }
+                cancelled = true
+                break
             }
             if copying, next.type == .leftMouseDragged { NSCursor.dragCopy.set() }
             if next.type == .leftMouseUp {
@@ -197,18 +185,11 @@ final class TaskDrag {
                 break
             }
             if next.type == .leftMouseDragged { mouse = next.locationInWindow }
-            if out == nil {
-                autoscroll(mouse)
-                follow(mouse, root: root)
-            }
+            autoscroll(mouse)
+            follow(mouse, root: root)
         }
         NSEvent.stopPeriodicEvents()
         NSCursor.pop()
-        if out != nil {
-            out?.close()
-            place(mouse, root: root)
-            carry(out: false)
-        }
         if cancelled {
             target = nil
             tab = nil
@@ -217,6 +198,73 @@ final class TaskDrag {
     }
 
     // MARK: - Out of the window
+
+    private var carrier: TextCarrier?
+    /// The card in its own window, while it is out of the board's.
+    private var out: DragOut?
+
+    /// The tasks go on as text in the system's drag, which reports back here:
+    /// over the window the board's card is in hand again.
+    private func handOver(_ event: NSEvent, from view: NSView, root: NSView) {
+        guard let window = view.window else { return }
+        @MainActor func mouse() -> NSPoint { window.convertPoint(fromScreen: NSEvent.mouseLocation) }
+        let step: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            let screen = NSEvent.mouseLocation
+            if window.frame.contains(screen) {
+                if out != nil {
+                    out?.close()
+                    out = nil
+                    carry(out: false)
+                }
+                autoscroll(mouse())
+                follow(mouse(), root: root)
+            } else {
+                if out == nil {
+                    carry(out: true)
+                    DropTarget.all.forEach { $0.wake() }
+                    out = DragOut(face: face, card: view.convert(card.bounds, from: card), at: screen, in: view)
+                }
+                out?.move(to: screen)
+            }
+        }
+        // Held still at a column's edge it scrolls on.
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { _ in MainActor.assumeIsolated { step() } }
+        let carrier = TextCarrier(moved: step) { [weak self] in
+            timer.invalidate()
+            guard let self else { return }
+            // Escape ends the system's drag too, and only the key tells.
+            let escaped = CGEventSource.keyState(.combinedSessionState, key: 53)
+            let screen = NSEvent.mouseLocation
+            let outside = !window.frame.contains(screen)
+            out?.close()
+            out = nil
+            if outside, !escaped {
+                _ = DropTarget.all.contains { $0.take(self.carried, self.editors.map(\.1), screen) }
+            }
+            if outside { place(mouse(), root: root) } else { follow(mouse(), root: root) }
+            carry(out: false)
+            if outside || escaped {
+                target = nil
+                tab = nil
+            }
+            self.carrier = nil
+            drop(root: root)
+        }
+        self.carrier = carrier
+        RunLoop.main.add(timer, forMode: .common)
+        step()
+        carrier.begin(text, from: view, event: event)
+    }
+
+    /// The carried tasks as ⌘C writes them.
+    private var text: String {
+        carried.flatMap { id -> [String] in
+            guard let editor = editors.first(where: { $0.1.rows.contains { $0.id == id } })?.1,
+                  let at = editor.rows.firstIndex(where: { $0.id == id }) else { return [] }
+            return editor.rows[at..<editor.subtreeEnd(at)].map { DragOut.line($0, under: editor.rows[at]) }
+        }.joined(separator: "\n")
+    }
 
     /// The board's card steps aside while the other one is out.
     private func carry(out: Bool) {

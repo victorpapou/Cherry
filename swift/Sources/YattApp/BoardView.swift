@@ -125,6 +125,7 @@ final class BoardView: NSView {
 
     /// Over the columns, in the middle of the footer (owner 2026-12-12).
     private func configureTimerBar() {
+        NotionSend.toasts = toasts
         timerBar.onPlay = { [weak self] in self?.onPlay?() }
         timerBar.onPomodoro = { [weak self] in self?.onPomodoro?() }
         timerBar.onStop = { [weak self] in self?.onStop?() }

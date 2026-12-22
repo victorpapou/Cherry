@@ -1,4 +1,5 @@
 import AppKit
+import NotionDrop
 import SwiftUI
 import UniformTypeIdentifiers
 import YattFFIBindings
@@ -645,11 +646,7 @@ private struct BlockingSettings: View {
         withAnimation(Self.grow) { blocker.change(edit) }
     }
 
-    private func ask() {
-        AccessibilityEnforcer.ask()
-        let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
-    }
+    private func ask() { AccessibilityEnforcer.open() }
 
     private func row(_ title: String, @ViewBuilder _ tail: () -> some View) -> some View {
         HStack {
@@ -686,6 +683,47 @@ private struct BlockingSettings: View {
     private static func name(_ id: String) -> String {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?
             .deletingPathExtension().lastPathComponent ?? id
+    }
+}
+
+/// The token the tasks go to Notion with, and the access that tells where.
+private struct NotionSettings: View {
+    @State private var draft = ""
+    @State private var saved = NotionToken.read() != nil
+    @State private var trusted = AccessibilityEnforcer.trusted
+    private let look = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Card {
+            Row(L10n.Notion.token) {
+                if saved {
+                    Button(L10n.Notion.forget) { if NotionToken.save("") { saved = false } }.buttonStyle(Plate())
+                } else {
+                    SecureField(L10n.Notion.tokenHint, text: $draft)
+                        .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                        .onSubmit {
+                            let token = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !token.isEmpty else { return }
+                            guard NotionToken.save(token) else { return NSSound.beep() }
+                            draft = ""
+                            saved = true
+                        }
+                }
+            }
+            if !saved {
+                Row(L10n.Notion.where_) {
+                    Button(L10n.Notion.create) {
+                        NSWorkspace.shared.open(URL(string: "https://www.notion.so/developers/tokens")!)
+                    }.buttonStyle(Plate())
+                }
+            }
+            if !trusted {
+                Row(L10n.Settings.blockerAccess) {
+                    Button(L10n.Settings.blockerOpenSettings) { AccessibilityEnforcer.open() }.buttonStyle(Plate())
+                }
+            }
+        }
+        .onReceive(look) { _ in trusted = AccessibilityEnforcer.trusted }
     }
 }
 
@@ -997,6 +1035,8 @@ private struct SettingsView: View {
                     }
                 }
             }
+            // DESIGN-TODO: no Notion settings in Sketch; the page's own rows.
+            Titled("Notion") { NotionSettings() }
             Titled(L10n.Settings.sectionApp) {
                 Card {
                     Row(L10n.Settings.version) {

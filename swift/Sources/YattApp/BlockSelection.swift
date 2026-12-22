@@ -218,6 +218,12 @@ extension ColumnTextView {
 
     @objc func menuDuplicate(_ sender: Any?) { duplicatePicked() }
 
+    @objc func menuSendToNotion(_ sender: Any?) {
+        flushPendingRename()
+        let roots = picksRows ? allRoots : caretRow.map { [rows[$0]] } ?? []
+        NotionSend.append(NotionSend.tasks(roots.map(\.id), in: group))
+    }
+
     /// ⌘D: copies of the picked tasks, or of the one with the caret, right
     /// below them, each in its own column.
     func duplicatePicked() {

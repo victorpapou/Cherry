@@ -447,3 +447,18 @@ palette-stop-timer = Stop Timer
 palette-new-space = New Space
 palette-go-space = Open Space “{ $name }”
 palette-untitled = Untitled
+
+# Notion
+notion-send = Send to Notion
+notion-sent = Sent to Notion
+notion-token = Token
+notion-token-hint = paste and ↩
+notion-forget = Forget
+notion-where = Where to get a token
+notion-create = Open Notion
+notion-no-token = Add a Notion token in Settings
+notion-bad-token = Notion did not accept the token
+notion-no-access = Cherry needs Accessibility access
+notion-no-page = No open Notion page found
+notion-closed-page = No access to this Notion page
+notion-failed = Could not send to Notion
