@@ -20,7 +20,14 @@
           "hidden": false,
           "image-name": "pail-shade.svg",
           "name": "pail-shade",
-          "blend-mode": "multiply"
+          "blend-mode": "plus-darker"
+        },
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "twig-shade.svg",
+          "name": "twig-shade",
+          "blend-mode": "plus-darker"
         },
         {
           "glass": false,
