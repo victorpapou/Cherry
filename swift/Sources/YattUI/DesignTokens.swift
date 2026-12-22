@@ -183,7 +183,6 @@ public enum Layout {
     /// The page title's box and its gap: a board row's 16 and 10 at 15 pt,
     /// grown to the title's 22 (owner 2026-12-22).
     public static let titleCheckboxSize: CGFloat = 24
-    public static let titleCheckboxGap: CGFloat = 14
     public static let checkboxRadius: CGFloat = 5
     /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
     public static let checkboxBorderWidth: CGFloat = 0.5
@@ -273,9 +272,15 @@ public enum Layout {
     public static let cardRadius: CGFloat = 14
 
     /// Detail pane, pane-local (the pane starts at window x = width − 400).
-    public static let paneContentX: CGFloat = 24
+    /// The page stands on two upright lines, taken from the bar's column sign
+    /// and name (owner 2026-12-22): the middle of every sign — checkbox,
+    /// property, bullet — and, a step on, the first letter of every line.
+    /// Here is the left edge of a 16 pt sign; plain text starts there too.
+    public static let paneContentX: CGFloat = 17
+    public static let paneTextStep: CGFloat = 26
     public static let paneContentTop: CGFloat = 12
-    /// The page column: at most this wide, centred in a wider pane.
+    /// The page column: at most this wide, centred in a wider note window; in
+    /// the pane it stays under the bar's sign.
     public static let paneContentMaxWidth: CGFloat = 480
     /// Gap between the pane titlebar buttons (8…44) and the detail content
     /// (64): derived from the mock, independent of the native titlebar height.

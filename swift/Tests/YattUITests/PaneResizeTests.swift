@@ -16,9 +16,10 @@ final class PaneResizeTests: XCTestCase {
         scene.window.layoutIfNeeded()
         scene.window.layoutIfNeeded()
         let split = scene.split.splitView
-        let pane = split.arrangedSubviews[1]
+        // The last one: the sidebar, when it is on, stands first.
+        let pane = try XCTUnwrap(split.arrangedSubviews.last)
         let start = pane.frame.width
-        split.setPosition(split.bounds.width - 520, ofDividerAt: 0)
+        split.setPosition(split.bounds.width - 520, ofDividerAt: split.arrangedSubviews.count - 2)
         scene.window.layoutIfNeeded()
         XCTAssertEqual(start, Layout.paneMinWidth, accuracy: 2)
         XCTAssertEqual(pane.frame.width, 520, accuracy: 2)

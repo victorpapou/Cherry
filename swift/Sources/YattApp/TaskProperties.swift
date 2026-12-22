@@ -417,7 +417,7 @@ struct TaskPropsView: View {
         let held = carry?.kind == item.kind
         return HStack(spacing: 2) {
             // A click dresses the property, a pull carries it, as in Notion.
-            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, pull: PullArea(
+            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: Layout.paneTextStep - Layout.checkboxSize, pull: PullArea(
                 click: { dressing = item.kind },
                 pull: { way in
                     var now = carry ?? RowCarry(kind: item.kind, from: index, way: 0)
@@ -431,7 +431,7 @@ struct TaskPropsView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
-            .frame(width: 124)
+            .frame(width: 130)
             .popover(isPresented: Binding(
                 get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
             ), arrowEdge: .bottom) {
@@ -515,6 +515,7 @@ struct PropertyCell<Content: View>: View {
     var inset: CGFloat = 6
     var height: CGFloat = 22
     var lit = false
+    var gap: CGFloat = 6
     var pull: PullArea?
     @ViewBuilder let content: Content
     @State private var hovered = false
@@ -525,7 +526,7 @@ struct PropertyCell<Content: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) { content }
+        HStack(spacing: gap) { content }
             .padding(.horizontal, inset)
             .frame(height: height)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill))

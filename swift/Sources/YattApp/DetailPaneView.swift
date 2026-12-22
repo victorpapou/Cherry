@@ -40,15 +40,21 @@ final class DetailPaneView: NSView {
     /// lights (owner 2026-12-14).
     var sideInset = Layout.paneContentX {
         didSet {
-            sides[0].constant = -2 * sideInset
-            sides[1].constant = -2 * sideInset
+            for side in sides { side.constant = -2 * (sideInset - ColumnTextView.pageEdge) }
         }
     }
     private var sides: [NSLayoutConstraint] = []
     /// The top of a note window: the page melts away under the lights.
     var fadeTop: CGFloat = 0
     /// The fade stands above the page's own top, `fadeTop` high and still.
-    var bleeds = false
+    var bleeds = false {
+        didSet {
+            centred?.isActive = !bleeds
+            pinnedLeft?.isActive = bleeds
+        }
+    }
+    private var centred: NSLayoutConstraint?
+    private var pinnedLeft: NSLayoutConstraint?
     private let topFade = CAGradientLayer()
 
     private let pinned = PinnedCheck()
@@ -572,16 +578,22 @@ final class DetailPaneView: NSView {
         }
         // As wide as the pane allows, up to the cap.
         let fill = contentStack.widthAnchor.constraint(
-            equalTo: document.widthAnchor, constant: -2 * Layout.paneContentX
+            equalTo: document.widthAnchor, constant: -2 * (Layout.paneContentX - ColumnTextView.pageEdge)
         )
-        // Below the window's own "stay put" (500), or the window would shrink
-        // to the cap.
-        fill.priority = NSLayoutConstraint.Priority(490)
+        // Below the window's own "stay put" (500) and the split's hold on its
+        // panes (250), or the window, or a dragged pane, would shrink to the cap.
+        fill.priority = NSLayoutConstraint.Priority(240)
         let cap = contentStack.widthAnchor.constraint(
-            lessThanOrEqualTo: document.widthAnchor, constant: -2 * Layout.paneContentX
+            lessThanOrEqualTo: document.widthAnchor, constant: -2 * (Layout.paneContentX - ColumnTextView.pageEdge)
         )
         sides = [fill, cap]
         contentStack.topAnchor.constraint(equalTo: document.topAnchor).isActive = true
+        centred = contentStack.centerXAnchor.constraint(equalTo: document.centerXAnchor)
+        pinnedLeft = contentStack.leadingAnchor.constraint(
+            equalTo: document.leadingAnchor, constant: Layout.paneContentX - ColumnTextView.pageEdge
+        )
+        centred?.isActive = !bleeds
+        pinnedLeft?.isActive = bleeds
         NSLayoutConstraint.activate([
             emptyHint.centerYAnchor.constraint(equalTo: centerYAnchor),
             emptyHint.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Layout.paneContentX),
@@ -595,8 +607,9 @@ final class DetailPaneView: NSView {
             document.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
             // Right under the titlebar, which the scroll view's own inset
             // already clears (owner 2026-12-13: it sat too low).
-            contentStack.centerXAnchor.constraint(equalTo: document.centerXAnchor),
-            contentStack.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.paneContentMaxWidth),
+            contentStack.widthAnchor.constraint(
+                lessThanOrEqualToConstant: Layout.paneContentMaxWidth + 2 * ColumnTextView.pageEdge
+            ),
             cap,
             fill,
             contentStack.bottomAnchor.constraint(
@@ -3799,10 +3812,11 @@ private final class PageEditorHost: NSView {
         editor.updateSize(width: bounds.width, viewportHeight: 1)
         if let note, bounds.width > 1 {
             // Width first: the height depends on where the lines wrap.
-            note.frame.size.width = bounds.width
+            let edge = ColumnTextView.pageEdge, width = bounds.width - 2 * edge
+            note.frame.size.width = width
             let height = note.textHeight
             editor.noteHeight = height
-            note.frame = NSRect(x: 0, y: editor.noteTop(), width: bounds.width, height: height)
+            note.frame = NSRect(x: edge, y: editor.noteTop(), width: width, height: height)
         }
         invalidateIntrinsicContentSize()
     }

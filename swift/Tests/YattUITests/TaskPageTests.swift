@@ -33,11 +33,13 @@ final class TaskPageTests: XCTestCase {
         defer { SharedBoardFixture.clearBoard() }
         let view = try page()
         let box = try XCTUnwrap(view.titleCheckRect())
+        // On the small signs' own middle, and the words on the lists' line.
         XCTAssertEqual(box.minX, 0, accuracy: 0.5)
+        XCTAssertEqual(box.midX, view.textContainerOrigin.x + Layout.checkboxSize / 2, accuracy: 0.5)
         XCTAssertEqual(box.midY, view.textContainerOrigin.y + Typography.detailTitleLineHeight / 2, accuracy: 0.5)
         let style = try XCTUnwrap(view.textStorage?.attribute(
             .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        XCTAssertEqual(style.firstLineHeadIndent, box.maxX + Layout.titleCheckboxGap, accuracy: 0.5)
+        XCTAssertEqual(style.firstLineHeadIndent, PageLists.indentStep, accuracy: 0.5)
         XCTAssertEqual(style.headIndent, style.firstLineHeadIndent)
         // The board's 16 at 15 pt, at the title's size.
         XCTAssertEqual(

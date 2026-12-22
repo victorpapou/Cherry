@@ -9,7 +9,7 @@ enum PageLists {
     static let bullet = "•  "
     static let bulletInset: CGFloat = 4.4
     /// Width of one level of nesting; shown as a tab, stored as two spaces.
-    static let indentStep: CGFloat = 24
+    static let indentStep = Layout.paneTextStep
 
     /// The box standing for `- [ ] ` / `- [x] `.
     final class CheckAttachment: NSTextAttachment {

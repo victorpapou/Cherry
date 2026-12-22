@@ -1483,7 +1483,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // checkbox x = 8 + 24·depth, task text x = 32 + 24·depth.
     // The pane's rows start at the title's edge; subtasks stand one step in,
     // under the tree that hangs from the «Подзадачи» header.
-    private var checkboxLead: CGFloat { isPage ? 0 : 8 }
+    private var checkboxLead: CGFloat { isPage ? Layout.paneTextStep - Layout.nestingStep : 8 }
     private var textLead: CGFloat {
         checkboxLead + Layout.checkboxSize + Layout.iconTextGap
     }
@@ -1664,8 +1664,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// Where the «Подзадачи» line lies, in the editor's own space.
     var subtasksLine: NSRect {
         NSRect(
-            x: 0, y: noteTop() + noteHeight + Self.subtasksLabelTop,
-            width: bounds.width, height: Typography.taskLineHeight
+            x: Self.pageEdge, y: noteTop() + noteHeight + Self.subtasksLabelTop,
+            width: bounds.width - 2 * Self.pageEdge, height: Typography.taskLineHeight
         )
     }
 
@@ -1783,7 +1783,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard isPage, !rows.isEmpty else { return }
         let side = Typography.taskLineHeight
         addButton.frame = NSRect(
-            x: bounds.width - side, y: noteTop() + noteHeight + Self.subtasksLabelTop,
+            x: bounds.width - Self.pageEdge - side, y: noteTop() + noteHeight + Self.subtasksLabelTop,
             width: side, height: side
         )
     }
@@ -1843,7 +1843,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         props.frame = NSRect(
             x: textContainerOrigin.x - TaskProps.bleed,
             y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + TaskProps.lead,
-            width: bounds.width - textContainerOrigin.x + TaskProps.bleed,
+            width: bounds.width - 2 * textContainerOrigin.x + TaskProps.bleed,
             height: max(propsHeight - TaskProps.lead - 2, 0)
         )
     }
@@ -3223,7 +3223,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // The page's box: left of the title, on its first line.
         if isTitleRow(index) {
             return CGRect(
-                x: originX, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
+                x: originX - Self.pageEdge, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
                 width: Self.iconSize, height: Self.iconSize
             )
         }
@@ -3243,7 +3243,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let y = top + Self.subtasksRuleTop + 0.5
         let path = NSBezierPath()
         path.move(to: NSPoint(x: originX, y: y))
-        path.line(to: NSPoint(x: bounds.width, y: y))
+        path.line(to: NSPoint(x: bounds.width - Self.pageEdge, y: y))
         path.lineWidth = 1
         path.lineCapStyle = .round
         path.setLineDash([4, 4], count: 2, phase: 0)
@@ -3578,7 +3578,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// from `startY` down to `centerY`, then right to the checkbox — round
     /// only on the branch's last row. Or, as lines alone, just the way down.
     func treePath(depth: CGFloat, startY: CGFloat, centerY: CGFloat, originX: CGFloat, last: Bool) -> CGPath? {
-        let parentX = originX + Layout.treeLineXFromRow - Layout.listInnerPadX + checkboxLead - 8
+        let parentX = originX + Layout.treeLineXFromRow - Layout.listInnerPadX - (isPage ? 8 : 0)
             + (depth - 1) * Layout.nestingStep
         let endX = originX + checkboxLead + depth * Layout.nestingStep - 8
         // On whole pixels: the segments lie over one another, and soft edges
@@ -4158,12 +4158,15 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// A page's checkbox stands left of its title, as on the board and in
     /// the title's proportion (owner 2026-12-22).
     static let iconSize = Layout.titleCheckboxSize
-    private static let titleLead = iconSize + Layout.titleCheckboxGap
+    private static let titleLead = Layout.paneTextStep
+    /// The big checkbox shares the small signs' middle, so it stands this far
+    /// out of their left edge; the page is as much wider on both sides.
+    static let pageEdge = (iconSize - Layout.checkboxSize) / 2
     /// The air above the title.
     private static let pageTop: CGFloat = 12
 
     override var textContainerOrigin: NSPoint {
-        isPage ? NSPoint(x: 0, y: Self.pageTop) : super.textContainerOrigin
+        isPage ? NSPoint(x: Self.pageEdge, y: Self.pageTop) : super.textContainerOrigin
     }
 
     /// Where the big checkbox stands on the page, in the editor's own space.
