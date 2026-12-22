@@ -171,13 +171,17 @@ final class DetailPaneLayoutTests: XCTestCase {
             editor.convert(editor.textContainerOrigin, to: nil).x + Layout.checkboxSize / 2,
             red.convert(red.bounds, to: nil).midX, accuracy: 0.25
         )
-        // And the words start where the second one ends.
+        // The title starts where the second one ends, the other words at its edge.
         let middle = try XCTUnwrap(window.standardWindowButton(.miniaturizeButton))
         let style = try XCTUnwrap(editor.textStorage?.attribute(
             .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         XCTAssertEqual(
             editor.convert(editor.textContainerOrigin, to: nil).x + style.headIndent + Layout.letterBearing,
             middle.convert(middle.bounds, to: nil).maxX, accuracy: 0.25
+        )
+        XCTAssertEqual(
+            editor.convert(editor.textContainerOrigin, to: nil).x + editor.textStep + Layout.letterBearing,
+            middle.convert(middle.bounds, to: nil).minX, accuracy: 0.25
         )
         scroll(pane, to: 90)
 

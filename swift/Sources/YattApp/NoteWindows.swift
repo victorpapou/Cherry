@@ -112,9 +112,11 @@ final class NoteWindows: NSObject, NSWindowDelegate {
             pane.boxLead = red.convert(red.bounds, to: nil).minX - pane.sideInset
         }
         if let middle = window.standardWindowButton(.miniaturizeButton) {
-            // The words start where the second light ends: at its middle they
-            // stood 6 pt off the big checkbox, too tight.
-            pane.textStep = middle.convert(middle.bounds, to: nil).maxX - pane.sideInset - Layout.letterBearing
+            // The words start at the second light's left edge; the title alone
+            // starts where it ends, clear of the big checkbox (owner 2026-12-22).
+            let light = middle.convert(middle.bounds, to: nil)
+            pane.textStep = light.minX - pane.sideInset - Layout.letterBearing
+            pane.titleStep = light.maxX - pane.sideInset - Layout.letterBearing
         }
         pane.show(taskId: taskId, column: column, store: store)
         window.makeKeyAndOrderFront(nil)

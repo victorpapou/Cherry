@@ -48,6 +48,9 @@ final class DetailPaneView: NSView {
     /// note window stands its left edge under the first light's (owner
     /// 2026-12-22). Set before the page is shown, as the next one.
     var boxLead = -ColumnTextView.pageEdge
+    /// From the signs' left edge to the title, where it leaves the line of
+    /// words: in a note window the box under the first light is too close to it.
+    var titleStep: CGFloat?
     /// From the signs' left edge to the words: a note window's words start at
     /// its second light.
     var textStep = Layout.paneTextStep
@@ -672,6 +675,7 @@ final class DetailPaneView: NSView {
         )
         page = host
         host.editor.textStep = textStep
+        host.editor.titleStep = titleStep
         host.editor.boxLead = boxLead
         if host.superview == nil {
             contentStack.insertArrangedSubview(host, at: 0)

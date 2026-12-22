@@ -4162,7 +4162,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// A page's checkbox stands left of its title, as on the board and in
     /// the title's proportion (owner 2026-12-22).
     static let iconSize = Layout.titleCheckboxSize
-    private var titleLead: CGFloat { textStep }
+    private var titleLead: CGFloat { titleStep ?? textStep }
+    /// The title alone may stand off the line of words (see `DetailPaneView.titleStep`).
+    var titleStep: CGFloat?
     /// The big checkbox from the signs' left edge (see `DetailPaneView.boxLead`).
     var boxLead = -pageEdge
     /// From a sign to its words (see `DetailPaneView.textStep`).
