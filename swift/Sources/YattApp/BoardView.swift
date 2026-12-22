@@ -60,6 +60,7 @@ final class BoardView: NSView {
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
     private let headerRule = HeaderRule()
+    private var columnsLead: CGFloat = 0
 
     // MARK: - Onboarding geometry
 
@@ -230,6 +231,41 @@ final class BoardView: NSView {
     /// 500-row column is expensive).
     func applySnapshots(columns: [ColumnId]) {
         columnsContainer.applySnapshots(columns: columns)
+        library?.reload()
+    }
+
+    // MARK: - Notes and archive
+
+    /// Stands over the columns while «Notes» or «Archive» is chosen.
+    private(set) var library: LibraryView?
+    var onLibraryShown: ((LibraryKind?) -> Void)?
+    /// A space's sign changed; the store has no word of it.
+    var onSpaceSign: (() -> Void)?
+
+    func showLibrary(_ kind: LibraryKind?, open: ((NoteEntry) -> Void)? = nil) {
+        guard kind != library?.kind else { return }
+        library?.removeFromSuperview()
+        library = nil
+        if let kind {
+            flushPendingEdits()
+            let view = LibraryView(store: store, kind: kind)
+            view.onOpen = open
+            view.onClose = { [weak self] in self?.showLibrary(nil) }
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
+                view.topAnchor.constraint(equalTo: columnsScroll.topAnchor),
+                view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
+            ])
+            view.reload()
+            library = view
+            view.focusList()
+        }
+        columnsScroll.isHidden = kind != nil
+        headerRule.isHidden = kind != nil
+        onLibraryShown?(kind)
     }
 
     // MARK: - Search-as-filter (v1 SetFilter)
@@ -318,7 +354,10 @@ final class BoardView: NSView {
         spaceTabs.onMove = { [weak self] id, index in
             do { try self?.store.moveSpace(id, to: index) } catch { NSSound.beep() }
         }
-        spaceTabs.onSelect = { [weak self] id in self?.selectSpace(id) }
+        spaceTabs.onSelect = { [weak self] id in
+            self?.showLibrary(nil)
+            self?.selectSpace(id)
+        }
         spaceTabs.onAdd = { [weak self] in
             guard let self, let window else { return }
             SpaceSheet.ask(
@@ -442,6 +481,7 @@ final class BoardView: NSView {
     private func setIcon(_ icon: String, for id: String) {
         SpaceIcons.set(icon, for: id)
         spaceTabs.showIcon(icon, for: id)
+        onSpaceSign?()
     }
 
     private func deleteSpace(_ id: String) {
@@ -466,6 +506,7 @@ final class BoardView: NSView {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            let number = event.charactersIgnoringModifiers.flatMap(Int.init),
            number >= 1, number <= store.spaces.count {
+            showLibrary(nil)
             selectSpace(store.spaces[number - 1].id)
             return true
         }
@@ -497,7 +538,8 @@ final class BoardView: NSView {
         addSubview(columnsScroll)
 
         NSLayoutConstraint.activate([
-            columnsScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            // And past the sidebar, when there is one.
+            columnsScroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
             columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Stop at the inspector: the pane floats over the background,
@@ -511,6 +553,13 @@ final class BoardView: NSView {
     override func layout() {
         super.layout()
         defer { layoutHeaderRule() }
+        // The sidebar came or went: the first column starts at its edge, not
+        // where the old offset left it.
+        if columnsScroll.frame.minX != columnsLead {
+            columnsLead = columnsScroll.frame.minX
+            columnsScroll.contentView.scroll(to: .zero)
+            columnsScroll.reflectScrolledClipView(columnsScroll.contentView)
+        }
         // Traffic lights, search and help keep their room.
         // The board runs under the pane: only what the pane leaves counts.
         // Traffic lights (96), help and the gaps (88), and the search as

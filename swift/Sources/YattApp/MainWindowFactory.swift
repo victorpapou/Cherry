@@ -46,10 +46,15 @@ final class MainWindowFactory {
         fileprivate var toolbarDelegate: BoardToolbarDelegate?
         fileprivate var toolbarObservation: NSKeyValueObservation?
         fileprivate var fullScreen: FullScreenChrome?
+        /// The optional sidebar (`Sidebar.swift`), made when first asked for.
+        var sidebar: (item: NSSplitViewItem, list: SidebarViewController)?
+        var sidebarWatches: [Any] = []
+        var sidebarStore: BoardStore?
 
         /// The scene's own callback (the AppDelegate wires it to the
         /// update check).
         var onCheckUpdates: (() -> Void)?
+        var onOpenNote: ((NoteEntry) -> Void)?
 
         init(
             window: NSWindow,
@@ -158,21 +163,25 @@ final class MainWindowFactory {
     /// with the width saved last run makes the restore exact while the item's
     /// real minimum stays 320 pt. AppKit keeps the entry up to date after
     /// that; the app only refreshes it on the next launch.
-    private static func seedSplitAutosave(width: CGFloat, collapsed: Bool) {
+    private static func seedSplitAutosave(width: CGFloat, collapsed: Bool, sidebar: Bool) {
         let total = Layout.windowWidth
         let height = Layout.windowHeight
-        let mainWidth = max(total - width, 0)
-        let frames: [String]
+        let lead = sidebar ? SidebarPreference.width : 0
+        let mainWidth = max(total - width - lead, 0)
+        var frames: [String]
         if collapsed {
             frames = [
-                String(format: "0.000000, 0.000000, %.6f, %.6f, NO, NO", total, height),
+                String(format: "%.6f, 0.000000, %.6f, %.6f, NO, NO", lead, total - lead, height),
                 String(format: "%.6f, 0.000000, %.6f, %.6f, YES, NO", total, width, height),
             ]
         } else {
             frames = [
-                String(format: "0.000000, 0.000000, %.6f, %.6f, NO, NO", mainWidth, height),
-                String(format: "%.6f, 0.000000, %.6f, %.6f, NO, NO", mainWidth, width, height),
+                String(format: "%.6f, 0.000000, %.6f, %.6f, NO, NO", lead, mainWidth, height),
+                String(format: "%.6f, 0.000000, %.6f, %.6f, NO, NO", lead + mainWidth, width, height),
             ]
+        }
+        if sidebar {
+            frames.insert(String(format: "0.000000, 0.000000, %.6f, %.6f, NO, NO", lead, height), at: 0)
         }
         UserDefaults.standard.set(
             frames,
@@ -198,7 +207,7 @@ final class MainWindowFactory {
         let paneCollapsed = requestedCollapsed
             ?? (UserDefaults.standard.object(forKey: collapsedKey) as? Bool == true)
         if autosave {
-            seedSplitAutosave(width: paneWidth, collapsed: paneCollapsed)
+            seedSplitAutosave(width: paneWidth, collapsed: paneCollapsed, sidebar: SidebarPreference.isOn)
         }
 
         let window = MainWindow(
@@ -465,7 +474,8 @@ final class MainWindowFactory {
             board.footer.translatesAutoresizingMaskIntoConstraints = false
             chrome.addSubview(board.footer, positioned: .above, relativeTo: nil)
             NSLayoutConstraint.activate([
-                board.footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                // Past the sidebar: its foot holds the settings.
+                board.footer.leadingAnchor.constraint(equalTo: board.safeAreaLayoutGuide.leadingAnchor),
                 board.footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
                 board.footer.topAnchor.constraint(equalTo: content.topAnchor),
                 board.footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -521,6 +531,8 @@ final class MainWindowFactory {
         }
 
         board.onHelp = { [weak scene] in scene?.showHelp() }
+        // Snapshot and test windows (no autosave) keep the plain window.
+        scene.installSidebar(store: store, restore: autosave)
 
         return scene
     }

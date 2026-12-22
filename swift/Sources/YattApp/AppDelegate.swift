@@ -201,6 +201,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.scene?.window.deminiaturize(nil)
             self.scene?.showInspector()
         }
+        // A note from the library: its space opens, its task stands in the pane.
+        scene.onOpenNote = { [weak self, weak scene] note in
+            scene?.board.selectSpace(note.spaceId)
+            self?.paneTaskId = note.taskId
+            self?.refreshPane()
+            scene?.showInspector()
+        }
         scene.board.onSpaceSwitch = { [weak self] in
             self?.paneTaskId = nil
             self?.refreshPane()
@@ -818,6 +825,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         inspector.keyEquivalentModifierMask = [.command, .option]
         viewMenu.addItem(inspector)
+        let sidebar = NSMenuItem(
+            title: L10n.Sidebar.title, action: #selector(toggleSidebarAction(_:)), keyEquivalent: "s"
+        )
+        sidebar.keyEquivalentModifierMask = [.command, .control]
+        sidebar.target = self
+        viewMenu.addItem(sidebar)
+        let archive = NSMenuItem(
+            title: L10n.Sidebar.archive, action: #selector(toggleArchiveAction(_:)), keyEquivalent: "a"
+        )
+        archive.keyEquivalentModifierMask = [.command, .shift]
+        archive.target = self
+        viewMenu.addItem(archive)
         let full = NSMenuItem(
             title: L10n.Menu.fullscreen, action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
         )
@@ -862,6 +881,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return mainMenu
     }
 
+    @objc func toggleSidebarAction(_ sender: Any?) {
+        guard !FocusMode.isOn, let scene else { return NSSound.beep() }
+        showMainWindow()
+        scene.toggleSidebar()
+    }
+
+    @objc func toggleArchiveAction(_ sender: Any?) {
+        guard !FocusMode.isOn, let scene else { return NSSound.beep() }
+        showMainWindow()
+        scene.toggleArchive()
+    }
+
     @objc func showTimeLog(_ sender: Any?) {
         guard let store, let dataURL else { return }
         timeLogWindow.show(store: store, dataDir: dataURL)
@@ -877,6 +908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyFocusMode() {
         guard let scene else { return }
         scene.board.applyFocusMode()
+        scene.followFocusMode()
         let window = scene.window
         let defaults = UserDefaults.standard
         if FocusMode.isOn {
