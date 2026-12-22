@@ -297,8 +297,8 @@ struct PropIconPicker: View {
 
 struct TaskPropsView: View {
     let props: TaskProps
-    let textStep: CGFloat
-    /// Where the task's title starts; folded, the heading stands on it.
+    /// Where the task's title starts: the heading and the names stand on it
+    /// (owner 2026-12-23).
     let titleStep: CGFloat
     let move: (ColumnId) -> Void
     let setDue: (Date?) -> Void
@@ -353,10 +353,8 @@ struct TaskPropsView: View {
         }
         .buttonStyle(.plain)
         .frame(height: TaskProps.row)
-        // Folded, the word starts where the title's words do; unfolded, on the
-        // note's own line (owner 2026-12-23). It glides between the two.
-        .padding(.leading, (layout.folded ? titleStep : textStep) - Self.sign - Self.signGap)
-        .animation(.smooth(duration: Motion.Time.normal), value: layout.folded)
+        // The word starts where the title's words do, folded or not.
+        .padding(.leading, titleStep - Self.sign - Self.signGap)
         .accessibilityValue(layout.folded ? "0" : "1")
     }
 
@@ -432,7 +430,7 @@ struct TaskPropsView: View {
         let held = carry?.kind == item.kind
         return HStack(spacing: 2) {
             // A click dresses the property, a pull carries it, as in Notion.
-            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: textStep - Layout.checkboxSize, pull: PullArea(
+            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: titleStep - Layout.checkboxSize, pull: PullArea(
                 click: { dressing = item.kind },
                 pull: { way in
                     var now = carry ?? RowCarry(kind: item.kind, from: index, way: 0)
@@ -446,7 +444,7 @@ struct TaskPropsView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
-            .frame(width: 104 + textStep)
+            .frame(width: 104 + titleStep)
             .popover(isPresented: Binding(
                 get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
             ), arrowEdge: .bottom) {
