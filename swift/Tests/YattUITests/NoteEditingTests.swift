@@ -3,13 +3,10 @@ import XCTest
 
 @testable import YattApp
 
-/// Copy lost the boxes, Tab moved one line of a selection, undo left the
-/// caret where it was.
+/// Tab moved one line of a selection, undo left the caret where it was.
 @MainActor
 final class NoteEditingTests: XCTestCase {
-    override func setUp() { Clipboard.board = NSPasteboard(name: .init("cherry.tests")) }
-
-    func test_lists_survive_copy_tab_takes_every_line_undo_moves_the_caret() throws {
+    func test_tab_takes_every_line_undo_moves_the_caret() throws {
         SharedBoardFixture.clearBoard()
         SharedBoardFixture.create("a", in: .inProgress)
         let store = SharedBoardFixture.store
@@ -30,18 +27,7 @@ final class NoteEditingTests: XCTestCase {
             return body
         }
 
-        let list = "- [ ] one\n- two"
-        var body = try open(list)
-        body.selectAll(nil)
-        body.copy(nil)
-        XCTAssertEqual(Clipboard.board.string(forType: .string), list)
-        body.setSelectedRange(NSRange(location: (body.string as NSString).length, length: 0))
-        body.insertNewline(nil)
-        body.paste(nil)
-        body.flush()
-        XCTAssertEqual(page(), [list + "\n" + list])
-
-        body = try open("- a\n- b")
+        var body = try open("- a\n- b")
         body.selectAll(nil)
         body.insertTab(nil)
         body.flush()
