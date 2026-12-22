@@ -409,6 +409,21 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(try ink(60), 1)
     }
 
+    /// In the smallest window beside the sidebar one card stretched over the
+    /// whole page, 532 wide.
+    func test_the_archive_never_stretches_one_card_over_a_small_window() {
+        for room in stride(from: CGFloat(300), through: 960, by: 1) {
+            let (count, width) = CardGrid.fit(room)
+            let row = CGFloat(count) * (width + 16) - 16
+            XCTAssertLessThanOrEqual(row, room)
+            XCTAssertLessThanOrEqual(width, count == 1 ? 360 : 428, "at \(room)")
+            if count > 1 { XCTAssertGreaterThanOrEqual(width, 240, "at \(room)") }
+        }
+        XCTAssertEqual(CardGrid.fit(800 - 220 - 48).count, 2)
+        XCTAssertEqual(CardGrid.fit(960).count, 3)
+        XCTAssertEqual(CardGrid.fit(960).width, 309)
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.

@@ -5,6 +5,10 @@ import YattUI
 private enum Card {
     /// Wide and low, never near a square (owner 2026-12-22).
     static let minWidth: CGFloat = 280
+    /// In a small window two narrower ones, sooner than one stretched over
+    /// the page; and a lone one stops here (owner 2026-12-22).
+    static let tightWidth: CGFloat = 240
+    static let loneWidth: CGFloat = 360
     /// Three at the most, in a page no wider than this: more was a wall
     /// (owner 2026-12-22).
     static let columns = 3
@@ -58,6 +62,16 @@ private enum Card {
     /// A label draws its words this far inside its frame: taken back, so they
     /// stand under the plate's edge.
     static let textInset: CGFloat = 2
+}
+
+/// How many cards stand in a row of the page's room, and how wide.
+enum CardGrid {
+    static func fit(_ room: CGFloat) -> (count: Int, width: CGFloat) {
+        func many(_ width: CGFloat) -> Int { Int((room + Card.spacing) / (width + Card.spacing)) }
+        let count = min(Card.columns, max(many(Card.minWidth), min(2, many(Card.tightWidth)), 1))
+        let width = ((room - CGFloat(count - 1) * Card.spacing) / CGFloat(count)).rounded(.down)
+        return (count, count == 1 ? min(width, Card.loneWidth) : width)
+    }
 }
 
 /// The archive: every task of every space as a card, as Notion's gallery
@@ -197,10 +211,9 @@ private final class Masonry: NSCollectionViewLayout {
         guard let collection = collectionView, collection.numberOfSections > 0 else { return }
         let inner = min(Card.page, outer - 2 * Card.inset)
         guard inner > 0 else { return }
-        let fit = Int((inner + Card.spacing) / (Card.minWidth + Card.spacing))
-        let count = max(1, min(Card.columns, fit))
-        let width = ((inner - CGFloat(count - 1) * Card.spacing) / CGFloat(count)).rounded(.down)
-        let left = ((outer - inner) / 2).rounded()
+        let (count, width) = CardGrid.fit(inner)
+        let row = CGFloat(count) * (width + Card.spacing) - Card.spacing
+        let left = ((outer - row) / 2).rounded()
         var tops = Array(repeating: Card.inset, count: count)
         for index in 0 ..< collection.numberOfItems(inSection: 0) {
             let column = tops.indices.min { tops[$0] < tops[$1] } ?? 0
