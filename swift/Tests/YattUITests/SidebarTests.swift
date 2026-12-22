@@ -240,6 +240,17 @@ final class SidebarTests: XCTestCase {
         XCTAssertNil(NotesIndex.checkItem("- one"))
     }
 
+    /// The card showed markdown and a tick glued to the title.
+    func test_a_card_draws_the_note_and_keeps_the_tick_in_its_foot() {
+        let preview = CardView.preview(NotesIndex.snippet(["## Head", "- [x] one", "- two", "| a | b |", "| --- | --- |"]))
+        let words = preview.string.replacingOccurrences(of: "\u{FFFC}", with: "□")
+        XCTAssertEqual(words, "Head\n□\tone\n•\ttwo\na · b")
+        var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: "T", snippet: "", place: "A · B")
+        XCTAssertEqual(CardView.foot(entry).string, "A · B")
+        entry.done = true
+        XCTAssertEqual(CardView.foot(entry).string, "\u{FFFC}  A · B")
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.

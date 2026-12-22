@@ -70,14 +70,16 @@ enum NotesIndex {
         return nil
     }
 
-    /// Prose runs on; a checklist item keeps a line of its own.
+    /// Prose runs on; a list item, a heading or a table's row keeps a line of
+    /// its own.
     static func snippet(_ blocks: [String]) -> String {
         var result = ""
         var listed = false
         for line in blocks.flatMap({ $0.components(separatedBy: .newlines) }) {
             let line = line.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { continue }
-            let item = checkItem(line) != nil
+            let item = ["- ", "## ", "|"].contains { line.hasPrefix($0) }
+                || line.range(of: "^[0-9]+\\. ", options: .regularExpression) != nil
             if !result.isEmpty { result += item || listed ? "\n" : " " }
             result += line
             listed = item

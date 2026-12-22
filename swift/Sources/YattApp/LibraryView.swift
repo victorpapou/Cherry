@@ -17,6 +17,8 @@ private enum Card {
     static let chip = Layout.titleCheckboxSize
     /// The cut the sign makes in the cover, round itself.
     static let ring: CGFloat = 3
+    /// Where a preview's words stand after their box or bullet.
+    static let mark: CGFloat = 20
 }
 
 /// The archive: every task of every space as a card, as Notion's gallery
@@ -211,7 +213,7 @@ private final class Surface: NSView {
 }
 
 /// Cover, the space's sign, the title, the words under it, where it lives.
-private final class CardView: NSView {
+final class CardView: NSView {
     var press: (() -> Void)?
     var chosen = false { didSet { plate.line = chosen ? .controlAccentColor : .separatorColor } }
 
@@ -239,12 +241,13 @@ private final class CardView: NSView {
         shade.radius = Card.radius
         // The cover is cut round the sign, so the card itself shows there.
         hole.fillRule = .evenOdd
+        words.font = .systemFont(ofSize: Typography.propSize)
         for label in [title, words] {
             label.isSelectable = false
-            label.font = .systemFont(ofSize: 15)
+            if label === title { label.font = .systemFont(ofSize: 15) }
             label.cell?.truncatesLastVisibleLine = true
         }
-        words.textColor = .secondaryLabelColor
+        words.textColor = Palette.textSecondary
         place.textColor = .tertiaryLabelColor
         place.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         place.lineBreakMode = .byTruncatingTail
@@ -271,7 +274,7 @@ private final class CardView: NSView {
         cover.layer?.contents = entry.cover.flatMap(TaskImages.thumbnail)
         chip.icon = symbol
         chip.tint = tint
-        setAccessibilityLabel("\(entry.title), \(entry.place)")
+        setAccessibilityLabel("\(entry.title), \(entry.place)\(entry.done ? ", " + L10n.Common.done : "")")
         needsLayout = true
     }
 
@@ -279,51 +282,105 @@ private final class CardView: NSView {
     private func fill(_ entry: NoteEntry) {
         covered = entry.cover != nil
         cover.isHidden = !covered
-        title.stringValue = entry.done ? "✓ \(entry.title)" : entry.title
+        title.stringValue = entry.title
         title.maximumNumberOfLines = 3
         words.attributedStringValue = Self.preview(entry.snippet)
         words.maximumNumberOfLines = 4
         words.isHidden = entry.snippet.isEmpty
-        place.stringValue = entry.place
+        place.attributedStringValue = Self.foot(entry)
     }
 
-    /// A note's «- [ ]» lines as small checkboxes, not as their markdown.
-    private static func preview(_ snippet: String) -> NSAttributedString {
-        let font = NSFont.systemFont(ofSize: 15)
+    /// The note as the app draws it, only to look at: our boxes and bullets
+    /// for the markdown's, at the properties' size in the quieter ink
+    /// (owner 2026-12-22).
+    static func preview(_ snippet: String) -> NSAttributedString {
+        let size = Typography.propSize
+        let font = NSFont.systemFont(ofSize: size)
         let result = NSMutableAttributedString()
-        for (index, line) in snippet.components(separatedBy: "\n").enumerated() {
+        for line in snippet.components(separatedBy: "\n") {
+            var text = line
+            var face = font
+            var mark: NSAttributedString?
+            if let item = NotesIndex.checkItem(line) {
+                mark = box(checked: item.done, font: font)
+                text = String(item.text)
+            } else if line.hasPrefix("- ") {
+                mark = NSAttributedString(string: "•")
+                text = String(line.dropFirst(2))
+            } else if line.hasPrefix("## ") {
+                face = .systemFont(ofSize: size, weight: .semibold)
+                text = String(line.dropFirst(3))
+            } else if line.hasPrefix("|") {
+                let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                // The rule under a table's head says nothing.
+                if cells.allSatisfy({ $0.allSatisfy { "-: ".contains($0) } }) { continue }
+                text = cells.filter { !$0.isEmpty }.joined(separator: " · ")
+            } else if line == "---" {
+                continue
+            }
+            for link in PageLinks.find(in: text).reversed() {
+                text = (text as NSString).replacingCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
+            }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byWordWrapping
-            var text = Substring(line)
             let row = NSMutableAttributedString()
-            if let item = NotesIndex.checkItem(line) {
-                let symbol = NSImage(
-                    systemSymbolName: item.done ? "checkmark.square.fill" : "square", accessibilityDescription: nil
-                )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-                    .applying(.init(hierarchicalColor: .secondaryLabelColor)))
-                let box = NSTextAttachment()
-                box.image = symbol
-                let size = symbol?.size ?? .zero
-                box.bounds = NSRect(x: 0, y: (font.capHeight - size.height) / 2, width: size.width, height: size.height)
-                row.append(NSAttributedString(attachment: box))
+            if let mark {
+                row.append(mark)
                 row.append(NSAttributedString(string: "\t"))
-                // Wrapped words keep under the words.
-                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: 22)]
-                paragraph.headIndent = 22
+                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: Card.mark)]
+                paragraph.headIndent = Card.mark
                 // One line each: a long word wrapped whole left its box alone.
                 paragraph.lineBreakMode = .byTruncatingTail
-                text = item.text
             }
-            row.append(NSAttributedString(string: String(text)))
-            if index > 0 { result.append(NSAttributedString(string: "\n")) }
+            row.append(NSAttributedString(string: text))
+            if result.length > 0 { result.append(NSAttributedString(string: "\n", attributes: [.font: font])) }
             row.addAttributes(
-                [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph],
+                [.font: face, .foregroundColor: Palette.textSecondary, .paragraphStyle: paragraph],
                 range: NSRange(location: 0, length: row.length)
             )
             result.append(row)
         }
-        result.addAttribute(.font, value: font, range: NSRange(location: 0, length: result.length))
         return result
+    }
+
+    /// Where the task lives, and before it the ticked box of one that is done
+    /// (owner 2026-12-22: the title is the name alone).
+    static func foot(_ entry: NoteEntry) -> NSAttributedString {
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let row = NSMutableAttributedString()
+        if entry.done {
+            row.append(box(checked: true, font: font))
+            row.append(NSAttributedString(string: "  "))
+        }
+        row.append(NSAttributedString(string: entry.place))
+        row.addAttributes(
+            [.font: font, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: paragraph],
+            range: NSRange(location: 0, length: row.length)
+        )
+        return row
+    }
+
+    /// The board's own box, shrunk with the words.
+    private static func box(checked: Bool, font: NSFont) -> NSAttributedString {
+        let side = (Layout.checkboxSize * font.pointSize / Typography.taskSize).rounded()
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+            MainActor.assumeIsolated {
+                guard let context = NSGraphicsContext.current?.cgContext else { return }
+                context.scaleBy(x: side / Layout.checkboxSize, y: side / Layout.checkboxSize)
+                CheckboxView.drawSquare(
+                    in: CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
+                    state: checked ? .checked : .unchecked, flipped: false,
+                    appearance: NSAppearance.currentDrawing(), in: context
+                )
+            }
+            return true
+        }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: side, height: side)
+        return NSAttributedString(attachment: attachment)
     }
 
     func height(of entry: NoteEntry, width: CGFloat) -> CGFloat {
