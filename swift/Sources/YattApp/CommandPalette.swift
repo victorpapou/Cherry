@@ -17,6 +17,9 @@ struct PaletteItem {
     /// A note found by its words: opens it and takes the palette along,
     /// with the query, in place of `run`.
     var found: ((String) -> Void)?
+    /// A card's short name: such a command stands in the row of cards while
+    /// the field is empty, and among the commands once something is typed.
+    var card = ""
 }
 
 /// Which lines answer the query. Pure, for the tests.
@@ -86,6 +89,7 @@ enum PaletteSearch {
 @MainActor
 final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {
+        case cards([PaletteItem])
         case header(String)
         case item(PaletteItem)
     }
@@ -102,6 +106,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private static let fieldHeight: CGFloat = 56
     private static let rowHeight: CGFloat = 36
     private static let headerHeight: CGFloat = 28
+    private static let cardsHeight: CGFloat = 80
     private static let rowGap: CGFloat = 2
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
@@ -117,6 +122,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private var morphing = false
     private var items: [PaletteItem] = []
     private var rows: [Row] = []
+    /// The card the keys stand on, and the row that shows them.
+    private var picked = 0
+    private weak var strip: PaletteCards?
     /// What to show once the window is back from the Dock.
     private var waiting: [PaletteItem] = []
     /// What stands in the field when it shows: empty, or the capsule's words.
@@ -279,19 +287,24 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     // MARK: - Rows
 
     private func refresh() {
-        rows = PaletteSearch.sections(items, query: field.stringValue).flatMap { section in
+        picked = 0
+        let empty = field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        let cards = empty ? items.filter { !$0.card.isEmpty } : []
+        rows = (cards.isEmpty ? [] : [Row.cards(cards)])
+            + PaletteSearch.sections(items, query: field.stringValue).flatMap { section in
+            let shown = section.items.filter { !empty || $0.card.isEmpty }
             let title = switch section.kind {
             case .command: L10n.text("palette-commands")
             case .task: L10n.text("palette-tasks")
             case .note: L10n.text("palette-notes")
             }
-            return [Row.header(title)] + section.items.map(Row.item)
+            return shown.isEmpty ? [] : [Row.header(title)] + shown.map(Row.item)
         }
         // A scroller that always shows takes its width off the rows.
         table.tableColumns.first?.width = Self.width - (NSScroller.preferredScrollerStyle == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0)
         table.reloadData()
-        empty.isHidden = !rows.isEmpty
+        self.empty.isHidden = !rows.isEmpty
         if let first = rows.indices.first(where: { isItem($0) }) { select(first) }
         size(animated: panel.isVisible)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
@@ -315,7 +328,8 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     }
 
     private func isItem(_ row: Int) -> Bool {
-        guard rows.indices.contains(row), case .item = rows[row] else { return false }
+        guard rows.indices.contains(row) else { return false }
+        if case .header = rows[row] { return false }
         return true
     }
 
@@ -333,9 +347,26 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         table.scrollRowToVisible(row == live.first ? 0 : row)
     }
 
+    /// Left or right along the cards, round the ends; only while the keys
+    /// stand on their row.
+    private func slide(_ delta: Int) -> Bool {
+        guard rows.indices.contains(table.selectedRow), case let .cards(cards) = rows[table.selectedRow]
+        else { return false }
+        picked = (picked + delta + cards.count) % cards.count
+        strip?.pick(picked)
+        return true
+    }
+
     func runSelected() {
-        guard rows.indices.contains(table.selectedRow), case let .item(item) = rows[table.selectedRow]
-        else { return }
+        guard rows.indices.contains(table.selectedRow) else { return }
+        switch rows[table.selectedRow] {
+        case .header: return
+        case let .cards(cards): run(cards[picked])
+        case let .item(item): run(item)
+        }
+    }
+
+    private func run(_ item: PaletteItem) {
         if let found = item.found { return found(field.stringValue) }
         close()
         item.run()
@@ -354,6 +385,8 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
+        case #selector(NSResponder.moveLeft(_:)): return slide(-1)
+        case #selector(NSResponder.moveRight(_:)): return slide(1)
         case #selector(NSResponder.moveUp(_:)): step(-1)
         case #selector(NSResponder.moveDown(_:)): step(1)
         case #selector(NSResponder.insertNewline(_:)): runSelected()
@@ -368,12 +401,23 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        isItem(row) ? Self.rowHeight : Self.headerHeight
+        switch rows[row] {
+        case .cards: Self.cardsHeight
+        case .header: Self.headerHeight
+        case .item: Self.rowHeight
+        }
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PaletteRow() }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { isItem(row) }
+
+    /// The keys' card shows only while their row is chosen.
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard rows.indices.contains(table.selectedRow), case .cards = rows[table.selectedRow]
+        else { strip?.pick(nil); return }
+        strip?.pick(picked)
+    }
 
     /// A command's keys as the app's own key plates; anything else in words.
     private static func detail(_ item: PaletteItem) -> NSView {
@@ -390,6 +434,11 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         switch rows[row] {
+        case let .cards(cards):
+            let view = PaletteCards(cards) { [weak self] in self?.run($0) }
+            view.pick(tableView.selectedRow == row ? picked : nil)
+            strip = view
+            return view
         case let .header(title):
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 11, weight: .semibold)
@@ -674,6 +723,8 @@ private final class PaletteRow: NSTableRowView {
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
+        // The cards show their own.
+        if subviews.contains(where: { $0 is PaletteCards }) { return }
         NSColor.labelColor.withAlphaComponent(0.05).setFill()
         NSBezierPath.smooth(
             bounds.insetBy(dx: CommandPalette.inset, dy: 0), radius: CommandPalette.radius - CommandPalette.inset
@@ -726,4 +777,102 @@ private final class PaletteCell: NSTableCellView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+}
+
+/// The main actions as cards in a row that scrolls sideways.
+private final class PaletteCards: NSView {
+    private let scroll = SidewaysScroll()
+    private var cards: [PaletteCard] = []
+
+    init(_ items: [PaletteItem], run: @escaping (PaletteItem) -> Void) {
+        super.init(frame: .zero)
+        cards = items.map { item in PaletteCard(item) { run(item) } }
+        // Laid by hand: the strip is its cards and an inset at each end.
+        let step = PaletteCard.size.width + 8
+        let row = NSView(frame: NSRect(
+            x: 0, y: 0, width: CGFloat(cards.count) * step - 8 + CommandPalette.inset * 2, height: PaletteCard.size.height
+        ))
+        for (at, card) in cards.enumerated() {
+            card.frame.origin = NSPoint(x: CommandPalette.inset + CGFloat(at) * step, y: 0)
+            row.addSubview(card)
+        }
+        scroll.drawsBackground = false
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.horizontalScrollElasticity = .allowed
+        scroll.verticalScrollElasticity = .none
+        scroll.documentView = row
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.centerYAnchor.constraint(equalTo: centerYAnchor),
+            scroll.heightAnchor.constraint(equalToConstant: PaletteCard.size.height),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func pick(_ index: Int?) {
+        for (at, card) in cards.enumerated() { card.chosen = at == index }
+        guard let index, cards.indices.contains(index) else { return }
+        layoutSubtreeIfNeeded()
+        cards[index].scrollToVisible(cards[index].bounds.insetBy(dx: -CommandPalette.inset, dy: 0))
+    }
+}
+
+/// Up and down go on to the list; only sideways scrolls the cards.
+private final class SidewaysScroll: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
+            nextResponder?.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+}
+
+private final class PaletteCard: NSButton {
+    static let size = NSSize(width: 104, height: 72)
+    var chosen = false { didSet { needsDisplay = true } }
+    private let press: () -> Void
+
+    init(_ item: PaletteItem, press: @escaping () -> Void) {
+        self.press = press
+        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        title = ""
+        isBordered = false
+        let icon = NSImageView(frame: NSRect(x: 0, y: 30, width: Self.size.width, height: 28))
+        icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
+        icon.contentTintColor = .labelColor
+        addSubview(icon)
+        let name = NSTextField(labelWithString: item.card)
+        name.font = .systemFont(ofSize: 11)
+        name.alignment = .center
+        name.frame = NSRect(x: 4, y: 12, width: Self.size.width - 8, height: 14)
+        addSubview(name)
+        toolTip = item.detail.isEmpty ? item.title : "\(item.title)  \(item.detail)"
+        setAccessibilityLabel(item.title)
+        refusesFirstResponder = true
+        target = self
+        action = #selector(pressed)
+    }
+
+    /// The button is not flipped for its sign and name, and takes their clicks.
+    override var isFlipped: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func pressed() { press() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(chosen ? 0.1 : 0.04).setFill()
+        NSBezierPath.smooth(bounds, radius: CommandPalette.radius - CommandPalette.inset).fill()
+        super.draw(dirtyRect)
+    }
 }

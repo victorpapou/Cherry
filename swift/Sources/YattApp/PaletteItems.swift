@@ -56,13 +56,24 @@ extension AppDelegate {
         func command(_ key: String, _ symbol: String, _ keys: String = "", _ run: @escaping () -> Void) -> PaletteItem {
             PaletteItem(kind: .command, title: L10n.text(key), detail: keys, symbol: symbol, run: run)
         }
+        func card(_ name: String, _ key: String, _ symbol: String, _ keys: String = "", _ run: @escaping () -> Void) -> PaletteItem {
+            var item = command(key, symbol, keys, run)
+            item.card = L10n.text(name)
+            return item
+        }
         var items = [
-            command("palette-new-task", "plus") { [weak self] in self?.paletteNewTask() },
-            command("menu-task-panel", "sidebar.right", "⌥⌘I") { [weak scene] in scene?.toggleInspector() },
-            command("palette-stopwatch", "stopwatch") { [weak scene] in scene?.board.onPlay?() },
-            command("palette-pomodoro", "timer") { [weak scene] in scene?.board.onPomodoro?() },
-            command("palette-stop-timer", "stop") { [weak scene] in scene?.board.onStop?() },
-            command("menu-time-log", "clock", "⌘L") { [weak self] in self?.showTimeLog(nil) },
+            // The cards: what is done often or has no button in sight.
+            card("palette-card-new", "palette-new-task", "plus") { [weak self] in self?.paletteNewTask() },
+            card("palette-card-stopwatch", "palette-stopwatch", "stopwatch") { [weak scene] in scene?.board.onPlay?() },
+            card("palette-card-pomodoro", "palette-pomodoro", "timer") { [weak scene] in scene?.board.onPomodoro?() },
+            card("palette-card-stop", "palette-stop-timer", "stop") { [weak scene] in scene?.board.onStop?() },
+            card("palette-card-log", "menu-time-log", "clock", "⌘L") { [weak self] in self?.showTimeLog(nil) },
+            card("palette-card-archive", "sidebar-archive", "archivebox", "⇧⌘A") { [weak self] in
+                self?.toggleArchiveAction(nil)
+            },
+            card("palette-card-panel", "menu-task-panel", "sidebar.right", "⌥⌘I") { [weak scene] in
+                scene?.toggleInspector()
+            },
             command("palette-new-space", "square.stack") { [weak scene] in scene?.board.spaceTabs.onAdd?() },
             command("menu-fullscreen", "arrow.up.left.and.arrow.down.right", "⌃⌘F") { [weak scene] in
                 scene?.window.toggleFullScreen(nil)

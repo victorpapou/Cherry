@@ -448,6 +448,13 @@ palette-stop-timer = Остановить таймер
 palette-new-space = Новый спейс
 palette-go-space = Открыть спейс «{ $name }»
 palette-untitled = Без названия
+palette-card-new = Новая задача
+palette-card-stopwatch = Секундомер
+palette-card-pomodoro = Помодоро
+palette-card-stop = Стоп
+palette-card-log = Лог времени
+palette-card-archive = Архив
+palette-card-panel = Панель
 
 # Notion
 notion-send = Отправить в Notion
