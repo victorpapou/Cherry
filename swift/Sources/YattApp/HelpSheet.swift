@@ -721,6 +721,14 @@ final class PanelSheet: NSObject {
     private weak var host: NSWindow?
 
     static var isFree: Bool { shown == nil }
+    private var closers: [() -> Void] = []
+
+    /// Runs `then` once the sheet that is up has gone, and after whatever it
+    /// was closed to do; at once, on the next turn, when none is up.
+    static func whenClosed(_ then: @escaping () -> Void) {
+        guard let shown else { return DispatchQueue.main.async(execute: then) }
+        shown.closers.append(then)
+    }
 
     /// `onScrimClick` answers a click outside the plate; `nil` (the space
     /// sheets) leaves those clicks to nothing.
@@ -730,8 +738,10 @@ final class PanelSheet: NSObject {
     }
 
     static func close() {
+        let closers = shown?.closers ?? []
         shown?.leave()
         shown = nil
+        closers.forEach { DispatchQueue.main.async(execute: $0) }
     }
 
     /// Puts the plate in front of its window again (a second «check for

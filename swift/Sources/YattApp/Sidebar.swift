@@ -157,7 +157,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         if let row = items.firstIndex(of: selected) {
             table.selectRowIndexes([row], byExtendingSelection: false)
         }
-        table.placePlate(animated: false)
+        // Lent to «New space», it stays put: a space just made stands there.
+        if !table.lent { table.placePlate(animated: false) }
     }
 
     private func openMenu(_ row: Int) {
@@ -200,10 +201,20 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         case .gap: return false
         case .archive, .space: return true
         case .addSpace:
-            // A command, not a place: the plate never moves here. It runs
-            // once the click is over, not inside the table's tracking of it.
+            // A command, not a place: the plate rides to it and comes back
+            // when its sheet goes (owner 2026-12-22). The sheet comes up once
+            // the click is over, not inside the table's tracking of it.
+            guard !self.table.lent else { return false }
+            self.table.lent = true
+            self.table.placePlate(animated: true)
             RunLoop.main.perform(inModes: [.default]) { [weak self] in
-                MainActor.assumeIsolated { self?.onAddSpace?() }
+                MainActor.assumeIsolated {
+                    self?.onAddSpace?()
+                    PanelSheet.whenClosed { [weak self] in
+                        self?.table.lent = false
+                        self?.table.placePlate(animated: true)
+                    }
+                }
             }
             return false
         }
@@ -254,12 +265,17 @@ private final class SidebarTable: NSTableView {
     var onRightClick: ((Int) -> Void)?
     private var plate: TabPlate?
 
+    /// The plate stands on the last row, «New space», while its sheet is up.
+    var lent = false
+
+    private var plateRow: Int { lent ? numberOfRows - 1 : selectedRow }
+
     func placePlate(animated: Bool) {
-        guard selectedRow >= 0 else {
+        guard plateRow >= 0 else {
             plate?.isHidden = true
             return
         }
-        let target = rect(ofRow: selectedRow)
+        let target = rect(ofRow: plateRow)
             .insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
         let glass = plate ?? {
             let glass = TabPlate()
@@ -272,6 +288,8 @@ private final class SidebarTable: NSTableView {
         let travel = animated && glass.superview === self && !glass.isHidden && from != target.minY
         addSubview(glass, positioned: .below, relativeTo: nil)
         glass.isHidden = false
+        // A ride still under way would carry it off again.
+        Glide.stop(glass, "y")
         glass.frame = target
         guard travel else { return }
         glass.frame.origin.y = from
@@ -282,7 +300,7 @@ private final class SidebarTable: NSTableView {
 
     override func layout() {
         super.layout()
-        if let plate, selectedRow >= 0 {
+        if let plate, plateRow >= 0 {
             plate.frame.size.width = bounds.width - 2 * SidebarPreference.plateInset
         }
     }

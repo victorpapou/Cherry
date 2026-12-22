@@ -103,28 +103,38 @@ final class SidebarTests: XCTestCase {
         scene.window.orderOut(nil)
     }
 
-    /// The plate once stayed on «New space» and the sheet came up in the
-    /// middle of the click (owner 2026-12-22).
-    func test_new_space_is_a_command_the_plate_never_moves_to() throws {
+    /// The plate rides to «New space», and once stayed there after the sheet
+    /// was closed (owner 2026-12-22).
+    func test_the_plate_rides_to_new_space_and_back_when_its_sheet_closes() throws {
         let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
         scene.setSidebar(true)
         scene.sidebar?.item.isCollapsed = false
         let list = try XCTUnwrap(scene.sidebar?.list)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         var asked = 0
-        list.onAddSpace = { asked += 1 }
+        let open = try XCTUnwrap(list.onAddSpace)
+        list.onAddSpace = { asked += 1; open() }
         func tables(_ view: NSView) -> [NSTableView] {
             (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
         }
         let table = try XCTUnwrap(tables(list.view).first)
         let row = try XCTUnwrap(list.items.firstIndex(of: .addSpace))
+        let chosen = table.selectedRow
         XCTAssertEqual(table.delegate?.tableView?(table, shouldSelectRow: row), false)
         XCTAssertEqual(asked, 0, "the sheet came up inside the click")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(asked, 1)
         let plate = try XCTUnwrap(table.subviews.first { $0 is TabPlate })
-        let middle = NSPoint(x: plate.frame.midX, y: plate.frame.midY)
-        XCTAssertNil(plate.hitTest(middle), "the plate takes the row's click")
+        func settles(on row: Int) {
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            XCTAssertEqual(plate.frame.midY, table.rect(ofRow: row).midY, accuracy: 1)
+        }
+        settles(on: row)
+        XCTAssertEqual(asked, 1)
+        XCTAssertFalse(PanelSheet.isFree)
+        XCTAssertNil(plate.hitTest(NSPoint(x: plate.frame.midX, y: plate.frame.midY)), "the plate takes the row's click")
+        PanelSheet.close()
+        settles(on: chosen)
     }
 
     func test_the_archive_lists_every_task_and_closes() throws {
