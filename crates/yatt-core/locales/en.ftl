@@ -95,6 +95,7 @@ columnmenu-remove-timer = The timer running here will stop; the time stays in th
 column-icon-column = Column icon
 column-sweep-done = Sweep done into “Done”
 subtasks = Subtasks
+add-subtask = Add subtask
 
 # The window's standard chrome.
 help-title = Help

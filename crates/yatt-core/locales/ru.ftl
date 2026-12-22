@@ -93,6 +93,7 @@ columnmenu-remove-timer = Идущий здесь таймер останови�
 column-icon-column = Значок колонки
 column-sweep-done = Убрать готовые в «Готово»
 subtasks = Подзадачи
+add-subtask = Добавить подзадачу
 
 # Стандартная шапка окна.
 help-title = Справка

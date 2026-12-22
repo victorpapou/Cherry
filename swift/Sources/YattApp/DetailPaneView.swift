@@ -6,7 +6,7 @@ import YattFFIBindings
 import YattUI
 
 /// Inspector content below the pane's own titlebar strip: the selected task
-/// as an editable page (title, subtasks) and its pictures below.
+/// as an editable page: title, the note with its pictures, then subtasks.
 ///
 /// The text is the column's own editor in page mode, so typing behaves the
 /// same in both places.
@@ -249,7 +249,8 @@ final class DetailPaneView: NSView {
 
     /// A click under the text goes on writing at its end.
     override func mouseDown(with event: NSEvent) {
-        guard let text = bodyEditor, text.convert(event.locationInWindow, from: nil).y > text.bounds.maxY
+        guard let text = bodyEditor, pageEditor?.rows.count ?? 0 <= 1,
+              text.convert(event.locationInWindow, from: nil).y > text.bounds.maxY
         else { return super.mouseDown(with: event) }
         window?.makeFirstResponder(text)
         text.setSelectedRange(NSRange(location: (text.string as NSString).length, length: 0))
@@ -393,7 +394,7 @@ final class DetailPaneView: NSView {
             body?.text.closeVideos()
             body?.text.flush()
         }
-        contentStack.arrangedSubviews.filter { !sameTask || ($0 !== page && $0 !== body) }.forEach {
+        contentStack.arrangedSubviews.filter { !sameTask || $0 !== page }.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
@@ -430,21 +431,26 @@ final class DetailPaneView: NSView {
         }
         lastPath = new
         placeCheck()
-        // The body is its own section after the subtasks.
-        contentStack.setCustomSpacing(24, after: host)
-
-        // The page body (text with pictures), under the subtasks.
+        // The page body (text with pictures), between title and subtasks.
         let bodyHost = body ?? PageBodyHost(store: store, taskId: taskId)
         body = bodyHost
-        if bodyHost.superview == nil {
-            contentStack.insertArrangedSubview(bodyHost, at: 1)
-            bodyHost.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
-        }
+        host.note = bodyHost
         bodyHost.reload()
         host.editor.onMoveDownPastEnd = { [weak bodyHost] x in
             guard let text = bodyHost?.text else { return }
             text.window?.makeFirstResponder(text)
             text.placeCaret(windowX: x, lastLine: false)
+        }
+        host.editor.onMoveUpIntoNote = { [weak bodyHost] x in
+            guard let text = bodyHost?.text else { return }
+            text.window?.makeFirstResponder(text)
+            text.placeCaret(windowX: x, lastLine: true)
+        }
+        bodyHost.text.onMoveDownPastEnd = { [weak host] x in
+            guard let editor = host?.editor, editor.rows.count > 1 else { return false }
+            editor.window?.makeFirstResponder(editor)
+            editor.placeCaretInFirstSubtask(windowX: x)
+            return true
         }
         bodyHost.text.onMoveUpPastStart = { [weak host] x in
             guard let editor = host?.editor else { return }
@@ -679,6 +685,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private var players: [String: NotePlayer] = [:]
     private var tables: [String: TableView] = [:]
     var onMoveUpPastStart: ((_ x: CGFloat) -> Void)?
+    /// ↓ on the last line; false when there is nothing below to go to.
+    var onMoveDownPastEnd: ((_ x: CGFloat) -> Bool)?
     /// ⌫ at the head of the text: the first line goes to the row above.
     var onMergeUp: ((_ words: String, _ rest: [PageItem]?) -> Void)?
     var onEscape: (() -> Void)?
@@ -1707,6 +1715,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     override func moveDown(_ sender: Any?) {
         let x = caretWindowX
+        if caretOnLine(last: true), onMoveDownPastEnd?(x) == true { return }
         super.moveDown(sender)
         enterTable(last: false, x: x)
     }
@@ -3371,7 +3380,7 @@ private final class PageBodyHost: NSView {
 
     override var isFlipped: Bool { true }
 
-    private var textHeight: CGFloat {
+    fileprivate var textHeight: CGFloat {
         guard let manager = text.textLayoutManager else { return Typography.taskLineHeight }
         manager.ensureLayout(for: manager.documentRange)
         // Where the last line ends (`usageBounds` never shrinks).
@@ -3395,6 +3404,8 @@ private final class PageBodyHost: NSView {
     @objc private func textChanged() {
         invalidateIntrinsicContentSize()
         needsLayout = true
+        // The editor makes room for the note anew.
+        superview?.needsLayout = true
     }
 
     override func layout() {
@@ -3439,13 +3450,32 @@ private final class PageEditorHost: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: max(editor.frame.height, Typography.detailTitleLineHeight))
     }
 
+    /// The note, laid over the room the editor leaves under its title. A
+    /// sibling of the editor, so none of the note's keys reach the task's.
+    var note: PageBodyHost? {
+        didSet {
+            guard let note, note.superview !== self else { return }
+            note.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(note)
+            needsLayout = true
+        }
+    }
+
     @objc private func editorResized() {
         invalidateIntrinsicContentSize()
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
         editor.updateSize(width: bounds.width, viewportHeight: 1)
+        if let note, bounds.width > 1 {
+            // Width first: the height depends on where the lines wrap.
+            note.frame.size.width = bounds.width
+            let height = note.textHeight
+            editor.noteHeight = height
+            note.frame = NSRect(x: 0, y: editor.noteTop(), width: bounds.width, height: height)
+        }
         invalidateIntrinsicContentSize()
     }
 

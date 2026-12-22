@@ -227,6 +227,7 @@ public enum L10n {
         public static var iconColumn: String { L10n.text("column-icon-column") }
         public static var sweepDone: String { L10n.text("column-sweep-done") }
         public static var subtasks: String { L10n.text("subtasks") }
+        public static var addSubtask: String { L10n.text("add-subtask") }
         public static var placeholder: String { L10n.text("column-placeholder") }
     }
 

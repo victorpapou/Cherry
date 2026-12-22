@@ -583,8 +583,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private(set) var column: ColumnId
     let store: BoardStore
     private var translator: EditTranslator
-    /// Page mode (the inspector): this task's title as the first line, its
-    /// subtasks below. `nil` for a board column.
+    /// Page mode (the inspector): this task's title as the first line, the
+    /// note's room under it, then the «Подзадачи» block (owner 2026-12-22). `nil` for a board column.
     let pageTaskId: String?
     var isPage: Bool { pageTaskId != nil }
 
@@ -685,15 +685,42 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         copyPicked(cut: true)
     }
 
-    /// Page mode: ↓ on the last line leaves the list for the text below.
+    /// Page mode: the note stands between the title and the subtasks, so
+    /// ↓ leaves the title for it and ↑ leaves the first subtask for it.
     var onMoveDownPastEnd: ((_ x: CGFloat) -> Void)?
+    var onMoveUpIntoNote: ((_ x: CGFloat) -> Void)?
 
     override func moveDown(_ sender: Any?) {
-        if isPage, caretOnLine(last: true), let leave = onMoveDownPastEnd {
+        if isPage, caretRow == 0, caretOnEdgeLine(row: 0, last: true), let leave = onMoveDownPastEnd {
             leave(caretWindowX)
             return
         }
         super.moveDown(sender)
+    }
+
+    override func moveUp(_ sender: Any?) {
+        if isPage, caretRow == 1, caretOnEdgeLine(row: 1, last: false), let leave = onMoveUpIntoNote {
+            leave(caretWindowX)
+            return
+        }
+        super.moveUp(sender)
+    }
+
+    /// The caret is on the first (or last) drawn line of a row's words.
+    private func caretOnEdgeLine(row: Int, last: Bool) -> Bool {
+        guard selectedRange().length == 0, let words = titleRange(row) else { return false }
+        let edge = NSRange(location: last ? NSMaxRange(words) : words.location, length: 0)
+        let here = firstRect(forCharacterRange: selectedRange(), actualRange: nil)
+        return abs(here.minY - firstRect(forCharacterRange: edge, actualRange: nil).minY) < 5
+    }
+
+    /// The caret under `windowX` on the first line of the page's first subtask.
+    func placeCaretInFirstSubtask(windowX: CGFloat) {
+        guard let window, let words = titleRange(1) else { return }
+        let start = NSRange(location: words.location, length: 0)
+        let line = window.convertFromScreen(firstRect(forCharacterRange: start, actualRange: nil))
+        let point = convert(NSPoint(x: windowX, y: line.midY), from: nil)
+        setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
     }
 
     /// Set by the board: animates several ticked tasks at once.
@@ -1449,8 +1476,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // Leading edges inside the text container. The container inset supplies
     // the list/row padding; these are relative to the container origin:
     // checkbox x = 8 + 24·depth, task text x = 32 + 24·depth.
-    // The pane's subtasks sit as in the Sketch sidebar: checkbox flush with
-    // the title and the header, text at 24.
+    // The pane's rows start at the title's edge; subtasks stand one step in,
+    // under the tree that hangs from the «Подзадачи» header.
     private var checkboxLead: CGFloat { isPage ? 0 : 8 }
     private var textLead: CGFloat {
         checkboxLead + Layout.checkboxSize + Layout.iconTextGap
@@ -1548,6 +1575,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             self, selector: #selector(openTaskMoved), name: Self.openTaskChanged, object: nil
         )
         addSubview(overlay)
+        if isPage { addSubview(addButton) }
     }
 
     // MARK: - TextKit 2 fragment factory
@@ -1590,10 +1618,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return []
     }
 
-    /// The indent level drawn: a page's direct subtasks sit flat under it.
+    /// The indent level drawn.
     private func visualDepth(_ index: Int) -> Int {
-        let depth = Int(rows[index].depth)
-        return isPage ? max(0, depth - 1) : depth
+        Int(rows[index].depth)
     }
 
     private func isTitleRow(_ index: Int) -> Bool { isPage && index == 0 }
@@ -1609,14 +1636,85 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     /// Room under a row: the common gap, its pictures, and under a page's
-    /// title the «Подзадачи» header.
+    /// title the properties, the note and the «Подзадачи» header.
     private func spacingAfter(_ index: Int, in list: [TaskRow]) -> CGFloat {
         // Subtasks in the pane read as a list in prose (owner 2026-12-12);
         // the column keeps its own gap.
         (isPage && index > 0 ? 8 : Layout.rowSpacing)
             + TaskImages.blockHeight(list[index].images)
-            + (isTitleRow(index) && list.count > 1 ? Self.subtasksHeaderHeight : 0)
-            + (isTitleRow(index) && props != nil ? propsHeight : 0)
+            + (isTitleRow(index) ? titleExtra : 0)
+    }
+
+    /// Everything that stands between a page's title and its first subtask.
+    private var titleExtra: CGFloat {
+        (props != nil ? propsHeight : 0) + Self.noteGap + noteHeight + Self.subtasksHeaderHeight
+    }
+
+    private static let noteGap: CGFloat = 16
+
+    /// The room the note takes; its view is laid over it by the pane.
+    var noteHeight: CGFloat = 0 {
+        didSet {
+            guard abs(oldValue - noteHeight) > 0.5 else { return }
+            roomForProps()
+            placeAddButton()
+            refreshHeight()
+        }
+    }
+
+    private var titleFragment: NSTextLayoutFragment? {
+        guard let manager = textLayoutManager, let content = manager.textContentManager else { return nil }
+        return manager.textLayoutFragment(for: content.documentRange.location)
+    }
+
+    /// Where the note's room starts, for a title laid out from `top`.
+    private func noteTop(titleTop top: CGFloat, textHeight: CGFloat) -> CGFloat {
+        top + max(textHeight, Typography.detailTitleLineHeight)
+            + (props != nil ? propsHeight : 0) + Self.noteGap
+    }
+
+    /// Where the note stands, in the editor's own space.
+    func noteTop() -> CGFloat {
+        let fragment = titleFragment
+        return noteTop(
+            titleTop: textContainerOrigin.y + (fragment?.layoutFragmentFrame.minY ?? 0),
+            textHeight: fragment?.textHeight ?? 0
+        )
+    }
+
+    /// The «+» at the end of the «Подзадачи» line.
+    private lazy var addButton: BareButton = {
+        let button = BareButton(symbol: "plus", hoverPadding: 0)
+        button.setAccessibilityLabel(L10n.Column.addSubtask)
+        button.toolTip = L10n.Column.addSubtask
+        button.press = { [weak self] in self?.addSubtask() }
+        return button
+    }()
+
+    private func placeAddButton() {
+        guard isPage, !rows.isEmpty else { return }
+        let side = Typography.taskLineHeight
+        addButton.frame = NSRect(
+            x: bounds.width - side, y: noteTop() + noteHeight + Self.subtasksLabelTop,
+            width: side, height: side
+        )
+    }
+
+    /// A new subtask at the end of the list, with the caret in it.
+    func addSubtask() {
+        flushPendingRename()
+        guard let root = fetchRows().first else { return }
+        let last = fetchRows().last { $0.depth == 1 }?.id
+        do {
+            try store.dispatch([.create(column: column, after: last, parent: root.id, title: "")])
+        } catch {
+            NSSound.beep()
+            store.reloadAll()
+            return
+        }
+        apply(rows: fetchRows())
+        window?.makeFirstResponder(self)
+        setCaret((string as NSString).length)
     }
 
     /// The room the properties take; changing it lays the title out again.
@@ -1638,7 +1736,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func roomForProps() {
         needsLayout = true
-        guard !rows.isEmpty, let textStorage, let range = titleRange(0) else { return }
+        guard !hasMarkedText(), !rows.isEmpty, let textStorage, let range = titleRange(0) else { return }
         textStorage.setAttributes(
             rowAttributes(0, in: rows), range: (string as NSString).paragraphRange(for: range)
         )
@@ -1657,12 +1755,15 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     private static let subtasksHeaderHeight: CGFloat = 54
+    /// Inside the header's room: the dashed rule, then the label's line.
+    private static let subtasksRuleTop: CGFloat = 16
+    private static let subtasksLabelTop: CGFloat = 32
 
     /// Attributes of the row's paragraph.
     private func rowAttributes(_ index: Int, in list: [TaskRow]) -> [NSAttributedString.Key: Any] {
         let depth = Int(list[index].depth)
         var attributes = attributes(
-            forDepth: isPage ? max(0, depth - 1) : depth,
+            forDepth: depth,
             spacingAfter: spacingAfter(index, in: list)
         )
         // Room for the note badge after the words.
@@ -2043,8 +2144,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 last = fragment
                 return false
             }
-            var bottom = last?.layoutFragmentFrame.maxY ?? 0
-            if rows.count <= 1, props != nil { bottom += propsHeight }
+            var bottom = last?.layoutFragmentFrame.maxY ?? Typography.detailTitleLineHeight
+            // With no subtasks the room under the title ends the page: a
+            // last row's spacing is not part of its frame.
+            if rows.count <= 1 { bottom += titleExtra }
             // The room kept after the last row for its pictures is not part
             // of its frame: without it the note below ran under them.
             if rows.count > 1, let row = rows.last {
@@ -3031,26 +3134,35 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         )
     }
 
-    /// «Подзадачи» with its dashed rule on the same line (Sketch sidebar):
-    /// 20 under the title, 32 above the first subtask, rule 8 after the word.
+    /// The dashed rule and, under it, «Подзадачи 2/3» (owner 2026-12-22).
+    /// `top` is where the note's room ends; the «+» is a button of its own.
     private func drawSubtasksHeader(top: CGFloat, originX: CGFloat) {
-        let label = NSAttributedString(
-            string: L10n.Column.subtasks,
-            attributes: [
-                .font: NSFont.systemFont(ofSize: Typography.detailTaskSize),
-                .foregroundColor: Palette.textSecondary,
-            ]
-        )
-        label.draw(at: CGPoint(x: originX, y: top + 14))
+        let y = top + Self.subtasksRuleTop + 0.5
         let path = NSBezierPath()
-        let y = top + 23.5
-        path.move(to: NSPoint(x: originX + ceil(label.size().width) + 8, y: y))
+        path.move(to: NSPoint(x: originX, y: y))
         path.line(to: NSPoint(x: bounds.width, y: y))
         path.lineWidth = 1
         path.lineCapStyle = .round
         path.setLineDash([4, 4], count: 2, phase: 0)
         Palette.divider.setStroke()
         path.stroke()
+
+        let font = NSFont.systemFont(ofSize: Typography.detailTaskSize, weight: .semibold)
+        let label = NSAttributedString(
+            string: L10n.Column.subtasks, attributes: [.font: font, .foregroundColor: Palette.textPrimary]
+        )
+        let lineTop = top + Self.subtasksLabelTop
+        let textTop = lineTop + (Typography.taskLineHeight - label.size().height) / 2
+        label.draw(at: CGPoint(x: originX, y: textTop))
+        let direct = rows.filter { $0.depth == 1 }
+        guard !direct.isEmpty else { return }
+        NSAttributedString(
+            string: "\(direct.filter(\.done).count)/\(direct.count)",
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: Typography.detailTaskSize, weight: .regular),
+                .foregroundColor: Palette.textSecondary,
+            ]
+        ).draw(at: CGPoint(x: originX + ceil(label.size().width) + 8, y: textTop))
     }
 
     private static let badgeSize = NSSize(width: 19, height: 15)
@@ -3335,9 +3447,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         if rowIndex >= 0 {
         }
-        if rowIndex >= 0, isTitleRow(rowIndex), rows.count > 1 {
+        if rowIndex >= 0, isTitleRow(rowIndex) {
             drawSubtasksHeader(
-                top: origin.y + max(textHeight + (props == nil ? 0 : propsHeight), lineHeight(rowIndex)) + Layout.rowSpacing,
+                top: noteTop(titleTop: origin.y, textHeight: textHeight) + noteHeight,
                 originX: origin.x
             )
         }
@@ -3493,6 +3605,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard index < rows.count else { return nil }
         let depth = Int(rows[index].depth)
         guard depth > 0 else { return nil }
+        // A page's direct subtasks hang from the «Подзадачи» line.
+        if isPage, depth == 1 {
+            return noteTop() + noteHeight + Self.subtasksLabelTop
+        }
 
         var parent = index - 1
         while parent >= 0, Int(rows[parent].depth) >= depth {
@@ -3639,6 +3755,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         super.layout()
         pinEmptyLineCaret()
         placeProps()
+        placeAddButton()
     }
 
     override func becomeFirstResponder() -> Bool {
