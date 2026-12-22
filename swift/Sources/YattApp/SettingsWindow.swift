@@ -295,16 +295,16 @@ final class TreeTile: ChoiceTile {
 final class IconTile: ChoiceTile {
     let icon: AppIcon
 
-    /// Soft colour behind the icon, always of another tone than its plate, so
-    /// the plate stands off it: deep blue under the white one, light lilac
-    /// under the black, apricot under the pink, straw under the blue (owner 2026-12-22).
+    /// Light clean colour behind the icon, of another tone than its plate, so
+    /// the plate stands off it. Each mesh keeps to neighbouring hues: opposite
+    /// ones meet in grey and look dirty (owner 2026-12-22).
     // DESIGN-TODO: the mesh's colours are mine; there is no Sketch frame.
     private static let meshes: [AppIcon: NSImage] = Dictionary(uniqueKeysWithValues: AppIcon.allCases.compactMap { icon in
         let hex: [UInt32] = switch icon {
-        case .light: [0x86B6F7, 0x6FA3F2, 0x8F92EE, 0x69A8F0, 0x5B8EEA, 0x7F7CE4, 0x7CC3EE, 0x5F9DEB, 0x6A78DE]
-        case .dark: [0xDCD3F2, 0xCDBFEA, 0xE6BFD6, 0xC3C2EC, 0xBBA9DE, 0xDDA9C4, 0xB4BCE6, 0xAFA0D8, 0xCB9CC4]
-        case .yellow: [0xFFC48E, 0xFFB27F, 0xFF9F86, 0xFFC27A, 0xFFA873, 0xF98F7C, 0xFFD08A, 0xFFB070, 0xF5937A]
-        case .basket: [0xFFF1D2, 0xFBE3B4, 0xFFD9B0, 0xF8E8C2, 0xF5D79C, 0xFBC79A, 0xF3E9C6, 0xF2D9A0, 0xF4BF92]
+        case .light: [0xD6E8FF, 0xC4DCFF, 0xD0D4FF, 0xBFDDFF, 0xB3D0FF, 0xC3C8FF, 0xC6E6FF, 0xB6D8FF, 0xBCCBFF]
+        case .dark: [0xF1EAFF, 0xEADFFF, 0xF8DFFF, 0xE6DEFF, 0xDFD0FF, 0xF2D2FF, 0xE0DCFF, 0xDACCFF, 0xEBCBFF]
+        case .yellow: [0xFFF1C9, 0xFFE8B8, 0xFFDEBA, 0xFFECB8, 0xFFE0A6, 0xFFD3AC, 0xFFEFC0, 0xFFDDA8, 0xFFCFAE]
+        case .basket: [0xFFECE4, 0xFFE2DA, 0xFFDCE0, 0xFFE4D4, 0xFFD6CC, 0xFFCFD6, 0xFFE8D8, 0xFFDACC, 0xFFD0D0]
         }
         let mesh = MeshGradient(
             width: 3, height: 3,
@@ -334,16 +334,23 @@ final class IconTile: ChoiceTile {
 
     /// Two shadows under the plate, as ⌘P has, only simpler: a soft one that
     /// falls down and a tight one that holds the edge (owner 2026-12-22).
+    /// Both take the background's own deep tone: black greys a light colour.
     private func castShadows(of picture: NSRect, plate: CGFloat) {
         // A hair inside the icon's own plate, so only the shadows show.
         let shape = TaskImages.continuous(
             NSRect(x: picture.midX - plate / 2, y: picture.midY - plate / 2, width: plate, height: plate)
                 .insetBy(dx: 0.5, dy: 0.5), plate * 0.225
         )
-        for (opacity, blur, drop) in [(0.30, 9, 4), (0.28, 1.5, 0.75)] as [(CGFloat, CGFloat, CGFloat)] {
+        let tone = switch icon {
+        case .light: NSColor(srgbRed: 0.05, green: 0.16, blue: 0.55, alpha: 1)
+        case .dark: NSColor(srgbRed: 0.25, green: 0.08, blue: 0.52, alpha: 1)
+        case .yellow: NSColor(srgbRed: 0.55, green: 0.22, blue: 0.02, alpha: 1)
+        case .basket: NSColor(srgbRed: 0.55, green: 0.10, blue: 0.14, alpha: 1)
+        }
+        for (opacity, blur, drop) in [(0.34, 9, 4), (0.32, 1.5, 0.75)] as [(CGFloat, CGFloat, CGFloat)] {
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
-            shadow.shadowColor = .black.withAlphaComponent(opacity)
+            shadow.shadowColor = tone.withAlphaComponent(opacity)
             shadow.shadowBlurRadius = blur
             shadow.shadowOffset = NSSize(width: 0, height: -drop)
             shadow.set()
