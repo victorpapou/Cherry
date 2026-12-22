@@ -100,15 +100,18 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// The archive stands in the same plate, wider for its cards.
     static let archiveWidth: CGFloat = 632
     static let maxHeight: CGFloat = 440
-    static let radius: CGFloat = 28
+    /// Rows and cards are as tall as the header's tabs and as round (capsules);
+    /// the plate's corner is theirs plus the way to its edge (owner 2026-12-22).
     static let inset: CGFloat = 8
+    static let buttonRadius = SpaceTabs.height / 2
+    static let radius = buttonRadius + inset
     /// Where the scroller's knob stops, from the list's top and from its foot
     /// (the owner's mark, 2026-12-22).
     static let scrollStop: CGFloat = 23
     private static let fieldHeight: CGFloat = 56
-    private static let rowHeight: CGFloat = 36
+    private static let rowHeight = SpaceTabs.height
     private static let headerHeight: CGFloat = 28
-    private static let cardsHeight: CGFloat = 72
+    private static let cardsHeight = SpaceTabs.height
     private static let rowGap: CGFloat = 2
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
@@ -789,7 +792,7 @@ private final class PaletteRow: NSTableRowView {
         if subviews.contains(where: { $0 is PaletteCards }) { return }
         NSColor.labelColor.withAlphaComponent(0.05).setFill()
         NSBezierPath.smooth(
-            bounds.insetBy(dx: CommandPalette.inset, dy: 0), radius: CommandPalette.radius - CommandPalette.inset
+            bounds.insetBy(dx: CommandPalette.inset, dy: 0), radius: CommandPalette.buttonRadius
         ).fill()
     }
 }
@@ -874,27 +877,35 @@ private final class PaletteCards: NSView {
 }
 
 private final class PaletteCard: NSButton {
-    static let height: CGFloat = 72
+    static let height = SpaceTabs.height
     var chosen = false { didSet { needsDisplay = true } }
     private let press: () -> Void
+    /// The sign and the name, side by side in the middle.
+    private let line = NSStackView()
 
     init(_ item: PaletteItem, press: @escaping () -> Void) {
         self.press = press
-        super.init(frame: NSRect(x: 0, y: 0, width: 148, height: Self.height))
+        super.init(frame: NSRect(x: 0, y: 0, width: 130, height: Self.height))
         title = ""
         isBordered = false
-        let icon = NSImageView(frame: NSRect(x: 0, y: 30, width: frame.width, height: 28))
-        icon.autoresizingMask = .width
+        let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
         icon.contentTintColor = .labelColor
-        addSubview(icon)
         let name = NSTextField(labelWithString: item.card)
-        name.font = .systemFont(ofSize: 11)
-        name.alignment = .center
-        name.frame = NSRect(x: 4, y: 12, width: frame.width - 8, height: 14)
-        name.autoresizingMask = .width
-        addSubview(name)
+        name.font = .systemFont(ofSize: 12)
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        line.addArrangedSubview(icon)
+        line.addArrangedSubview(name)
+        line.spacing = 6
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            line.centerXAnchor.constraint(equalTo: centerXAnchor),
+            line.centerYAnchor.constraint(equalTo: centerYAnchor),
+            line.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -12),
+        ])
         toolTip = item.detail.isEmpty ? item.title : "\(item.title)  \(item.detail)"
         setAccessibilityLabel(item.title)
         refusesFirstResponder = true
@@ -902,9 +913,7 @@ private final class PaletteCard: NSButton {
         action = #selector(pressed)
     }
 
-    /// The button is not flipped for its sign and name, and takes their clicks.
-    override var isFlipped: Bool { false }
-
+    /// The sign and the name pass their clicks to the card.
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     @available(*, unavailable)
@@ -914,7 +923,7 @@ private final class PaletteCard: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.labelColor.withAlphaComponent(chosen ? 0.1 : 0.04).setFill()
-        NSBezierPath.smooth(bounds, radius: CommandPalette.radius - CommandPalette.inset).fill()
+        NSBezierPath.smooth(bounds, radius: CommandPalette.buttonRadius).fill()
         super.draw(dirtyRect)
     }
 }
