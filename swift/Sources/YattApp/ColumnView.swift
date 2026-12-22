@@ -197,9 +197,9 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let width = titleWidth
         let shown = min(width, room)
         let pencilX = Self.titleLeft + shown + 4
-        pencil.frame = NSRect(x: pencilX, y: (Layout.columnHeaderHeight - 16) / 2, width: 14, height: 16)
+        pencil.frame = NSRect(x: pencilX, y: (headHeight - 16) / 2, width: 14, height: 16)
         titleControl.frame = NSRect(
-            x: Self.titleLeft - 2, y: (Layout.columnHeaderHeight - 24) / 2,
+            x: Self.titleLeft - 2, y: (headHeight - 24) / 2,
             width: shown + 2 + (pencilShown ? 22 : 6), height: 24
         )
         let wide = width + length
@@ -381,14 +381,19 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         editor.flushPendingRename()
     }
 
+    /// Taller while the headers stand in the bar's row.
+    var headHeight = Layout.columnHeaderHeight {
+        didSet { if headHeight != oldValue { needsLayout = true } }
+    }
+
     override func layout() {
         super.layout()
-        header.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Layout.columnHeaderHeight)
+        header.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headHeight)
         scrollView.frame = CGRect(
             x: 0,
-            y: Layout.columnHeaderHeight,
+            y: headHeight,
             width: bounds.width,
-            height: bounds.height - Layout.columnHeaderHeight
+            height: bounds.height - headHeight
         )
         fadeFooter()
 
@@ -400,7 +405,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let iconSize = Layout.columnIconBox
         iconSlot.frame = CGRect(
             x: Layout.columnHeaderPadX,
-            y: (Layout.columnHeaderHeight - iconSize) / 2,
+            y: (headHeight - iconSize) / 2,
             width: iconSize,
             height: iconSize
         )
@@ -409,7 +414,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         // one shared token so its ink lands on the same centre line.
         titleField.frame = CGRect(
             x: Layout.columnHeaderPadX + iconSize + Layout.iconTextGap,
-            y: (Layout.columnHeaderHeight - Typography.columnTitleLineHeight) / 2
+            y: (headHeight - Typography.columnTitleLineHeight) / 2
                 + Typography.columnTitleInkLift,
             width: titleWidth,
             height: Typography.columnTitleLineHeight

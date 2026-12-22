@@ -52,12 +52,55 @@ final class SidebarTests: XCTestCase {
         scene.sidebar?.item.isCollapsed = false
         scene.window.layoutIfNeeded()
         XCTAssertEqual(
-            scene.board.headerLine, (Layout.titlebarHeight + Layout.columnHeaderHeight) / 2, accuracy: 0.5,
-            "the headers kept a row of their own under an empty bar"
+            scene.board.headerLine, Layout.titlebarHeight, accuracy: 0.5,
+            "«?» has unequal margins above and below in the headers' row"
         )
         scene.sidebar?.item.isCollapsed = true
         scene.window.layoutIfNeeded()
         XCTAssertEqual(scene.board.headerLine, low, accuracy: 0.5, "with the tabs the headers stay under them")
+    }
+
+    /// The chosen row's glass ate the right click (owner 2026-12-22).
+    func test_a_right_click_on_every_space_row_asks_for_its_menu() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        let list = try XCTUnwrap(scene.sidebar?.list)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        var asked: [String] = []
+        list.onSpaceMenu = { id, _ in asked.append(id) }
+        func tables(_ view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+        }
+        let table = try XCTUnwrap(tables(list.view).first)
+        let current = SharedBoardFixture.store.currentSpace
+        let row = try XCTUnwrap(list.items.firstIndex(of: .space(id: current)))
+        XCTAssertEqual(table.selectedRow, row)
+        let spot = table.convert(NSPoint(x: 80, y: table.rect(ofRow: row).midY), to: nil)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: spot, modifierFlags: [], timestamp: 0,
+            windowNumber: scene.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        scene.window.sendEvent(click)
+        XCTAssertEqual(asked, [current])
+        scene.window.orderOut(nil)
+    }
+
+    /// Raised into the bar's row, the headers once drew but took no click.
+    func test_the_column_headers_take_clicks_in_the_bars_row() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        func controls(_ view: NSView) -> [HeaderControl] {
+            ((view as? HeaderControl).map { [$0] } ?? []) + view.subviews.flatMap(controls)
+        }
+        let head = try XCTUnwrap(scene.window.contentView?.superview)
+        let control = try XCTUnwrap(controls(scene.board).first)
+        let spot = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
+        XCTAssertTrue(head.hitTest(spot) === control, "the bar's row swallows the column header")
+        scene.window.orderOut(nil)
     }
 
     func test_the_archive_lists_every_task_and_closes() throws {

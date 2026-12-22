@@ -31,6 +31,8 @@ final class SpaceTabs: NSView {
     var onAdd: (() -> Void)?
     var onRename: ((String) -> Void)?
     var onDelete: ((String) -> Void)?
+    /// A space began to go, was taken back, or went.
+    var onDoom: (() -> Void)?
     var onColor: ((String, UInt8) -> Void)?
     var onMove: ((String, Int) -> Void)?
     /// The row's width or the open tab changed: the scroller follows.
@@ -183,6 +185,7 @@ final class SpaceTabs: NSView {
         RunLoop.main.add(timer, forMode: .common)
         doomed[id] = (timer, Date().addingTimeInterval(Self.grace))
         faces(of: id).forEach { $0.doom(for: Self.grace, of: Self.grace) }
+        onDoom?()
     }
 
     /// The count is over: the ring becomes a ticked box and goes, then the space.
@@ -193,6 +196,7 @@ final class SpaceTabs: NSView {
             MainActor.assumeIsolated {
                 self?.doomed[id] = nil
                 finish()
+                self?.onDoom?()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -203,6 +207,7 @@ final class SpaceTabs: NSView {
         guard let doom = doomed.removeValue(forKey: id) else { return }
         doom.timer.invalidate()
         faces(of: id).forEach { $0.revive() }
+        onDoom?()
     }
 
     static let agentAt = Notification.Name("cherry.agentAt")
@@ -894,6 +899,17 @@ final class SpaceTabs: NSView {
     }
 
     private func popUp(_ id: String) {
+        popUp(id, at: nil, mirror: nil)
+    }
+
+    /// The tab's own menu, hung on a place that shows the space elsewhere —
+    /// the sidebar's row. `mirror` tells that place what the menu tries on:
+    /// a colour, a sign, or, with neither, that a pick has landed.
+    func openMenu(_ id: String, at anchor: NSView, mirror: @escaping (UInt8?, String?) -> Void) {
+        popUp(id, at: anchor, mirror: mirror)
+    }
+
+    private func popUp(_ id: String, at anchor: NSView?, mirror: ((UInt8?, String?) -> Void)?) {
         if dropdown?.isOpen == true {
             dropdown?.close()
             dropdownSpace = nil
@@ -913,19 +929,23 @@ final class SpaceTabs: NSView {
             // Put on for a look; none takes the space's own back.
             guard let self, let own = shown.first(where: { $0.id == id })?.color else { return }
             faces(of: id).forEach { $0.tintPlate(tried ?? own) }
+            mirror?(tried ?? own, nil)
         }, pick: { [weak self] number in
             guard let self else { return }
             self.onColor?(id, number)
             // A pick lands: the plate is tossed (owner 2026-12-15).
             self.faces(of: id).forEach { $0.toss() }
+            mirror?(nil, nil)
         }, icon: (
             current: SpaceIcons.of(id),
             preview: { [weak self] name in
                 self?.faces(of: id).forEach { $0.plateIcon(name) }
+                mirror?(nil, name)
             },
             pick: { [weak self] name in
                 SpaceIcons.set(name, for: id)
                 self?.faces(of: id).forEach { $0.plateIcon(name) }
+                mirror?(nil, nil)
             },
             chosen: { [weak self] in
                 // An icon pick lands: the plate pops and the sign bounces
@@ -948,7 +968,7 @@ final class SpaceTabs: NSView {
         }
         dropdown = opened
         dropdownSpace = id
-        opened.toggle(anchor: tab.button)
+        opened.toggle(anchor: anchor ?? tab.button)
     }
 
     @objc private func select(_ sender: NSButton) {
@@ -2993,7 +3013,12 @@ final class TabPlate: NSView {
         pin()
     }
 
-    override func rightMouseDown(with event: NSEvent) { onRightClick?() }
+    // A plate nobody asked for clicks lets them by: the sidebar's lies under
+    // the chosen row and ate its right click.
+    override func rightMouseDown(with event: NSEvent) {
+        guard let onRightClick else { return super.rightMouseDown(with: event) }
+        onRightClick()
+    }
 }
 
 /// What the glass holds: a press on it never drags the window.

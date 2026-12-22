@@ -89,7 +89,10 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     var onArchive: (() -> Void)?
     var onSpace: ((String) -> Void)?
     var onAddSpace: (() -> Void)?
-    var onRenameSpace: ((String) -> Void)?
+    /// A right click on a space: its own menu, hung on the row.
+    var onSpaceMenu: ((String, NSView) -> Void)?
+    var isDoomed: (String) -> Bool = { _ in false }
+    var onRevive: ((String) -> Void)?
     var onSettings: (() -> Void)?
 
     init(store: BoardStore) {
@@ -118,7 +121,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             list.allowsEmptySelection = true
             list.setAccessibilityLabel(name)
         }
-        table.menuForRow = { [weak self] row in self?.menu(for: row) }
+        table.onRightClick = { [weak self] row in self?.openMenu(row) }
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -157,12 +160,22 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         table.placePlate(animated: false)
     }
 
-    private func menu(for row: Int) -> NSMenu? {
-        guard items.indices.contains(row), case let .space(id) = items[row] else { return nil }
-        let menu = NSMenu()
-        menu.addItem(ActionItem(L10n.Common.rename) { [weak self] in self?.onRenameSpace?(id) })
-        // No delete here: its five seconds of undo live on the space's tab.
-        return menu
+    private func openMenu(_ row: Int) {
+        guard items.indices.contains(row), case let .space(id) = items[row], !isDoomed(id),
+              let anchor = table.rowView(atRow: row, makeIfNecessary: false)
+        else { return }
+        onSpaceMenu?(id, anchor)
+    }
+
+    /// What the open menu tries on; with neither, a pick has landed.
+    func preview(_ id: String, color: UInt8?, icon: String?) {
+        guard color != nil || icon != nil else { return reload() }
+        guard let row = items.firstIndex(of: .space(id: id)),
+              let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCell,
+              let badge = cell.sign as? BadgeView
+        else { return }
+        if let color { badge.tint = SpacePalette.color(color) }
+        if let icon { badge.icon = icon }
     }
 
     // MARK: - Table
@@ -205,7 +218,10 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             let badge = BadgeView()
             badge.icon = SpaceIcons.of(id)
             badge.tint = SpacePalette.color(space.color)
-            return SidebarCell(space.name, sign: badge)
+            let cell = SidebarCell(space.name, sign: badge)
+            // On its way out: a click takes it back, as on its tab.
+            cell.alphaValue = isDoomed(id) ? 0.35 : 1
+            return cell
         }
     }
 
@@ -215,7 +231,12 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         switch items[table.selectedRow] {
         case .gap: break
         case .archive: onArchive?()
-        case let .space(id): onSpace?(id)
+        case let .space(id):
+            if isDoomed(id) {
+                onRevive?(id)
+            } else {
+                onSpace?(id)
+            }
         case .addSpace:
             // A command, not a place: the selection goes back.
             reload()
@@ -226,7 +247,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
 /// One glass plate lies under the chosen row and travels to the next one.
 private final class SidebarTable: NSTableView {
-    var menuForRow: ((Int) -> NSMenu?)?
+    var onRightClick: ((Int) -> Void)?
     private var plate: TabPlate?
 
     func placePlate(animated: Bool) {
@@ -260,15 +281,20 @@ private final class SidebarTable: NSTableView {
         }
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        menuForRow?(row(at: convert(event.locationInWindow, from: nil)))
+    override func rightMouseDown(with event: NSEvent) {
+        onRightClick?(row(at: convert(event.locationInWindow, from: nil)))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+        super.mouseDown(with: event)
     }
 }
 
 /// A header tab laid flat: the sign in the плашка's seat, the name at 13 pt,
 /// quiet until it is chosen or under the mouse.
 private final class SidebarCell: NSTableCellView {
-    private let sign: NSView
+    let sign: NSView
     private let title: NSTextField
 
     var lit = false { didSet { paint() } }
@@ -468,7 +494,14 @@ extension MainWindowFactory.Scene {
             self?.board.selectSpace(id)
         }
         list.onAddSpace = { [weak self] in self?.board.spaceTabs.onAdd?() }
-        list.onRenameSpace = { [weak self] id in self?.board.spaceTabs.onRename?(id) }
+        list.onSpaceMenu = { [weak self, weak list] id, anchor in
+            self?.board.spaceTabs.openMenu(id, at: anchor) { color, icon in
+                list?.preview(id, color: color, icon: icon)
+            }
+        }
+        list.isDoomed = { [weak self] id in self?.board.spaceTabs.isDoomed(id) ?? false }
+        list.onRevive = { [weak self] id in self?.board.spaceTabs.revive(id) }
+        board.spaceTabs.onDoom = { [weak list] in list?.reload() }
         list.onSettings = {
             NSApp.sendAction(#selector(AppDelegate.showSettingsAction(_:)), to: nil, from: nil)
         }
@@ -507,6 +540,11 @@ extension MainWindowFactory.Scene {
               event.locationInWindow.y >= window.frame.height - Layout.titlebarHeight,
               let content = window.contentView, let head = content.superview
         else { return false }
+        // A column's header standing in this row keeps its own menu.
+        if sequence(first: head.hitTest(event.locationInWindow), next: { $0?.superview })
+            .contains(where: { $0?.menu != nil }) {
+            return false
+        }
         let tabs = board.spaceTabs
         if !board.tabScroller.isHidden,
            head.hitTest(event.locationInWindow)?.isDescendant(of: board.tabScroller) == true,

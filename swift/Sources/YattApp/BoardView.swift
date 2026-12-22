@@ -148,17 +148,28 @@ final class BoardView: NSView {
         }
     }
     private var columnsTop: NSLayoutConstraint?
+    /// 0 — the headers' own row under the bar, 1 — in the bar's row.
+    private var lift: CGFloat = 0
+    /// In the bar's row the headers are as tall as the bar: their middle on
+    /// the lights' line, «?» with the same margin above, below and beside.
+    private var headHeight: CGFloat {
+        Layout.columnHeaderHeight + (Layout.titlebarHeight - Layout.columnHeaderHeight) * lift
+    }
 
     /// The headers glide up into the bar's row and back, never jump.
     private func moveHead() {
         let low = safeAreaInsets.top
-        let high = (Layout.titlebarHeight - Layout.columnHeaderHeight) / 2
-        let from = columnsScroll.frame.minY
         columnsTop?.isActive = false
-        let top = columnsScroll.topAnchor.constraint(equalTo: topAnchor, constant: from)
+        let top = columnsScroll.topAnchor.constraint(equalTo: topAnchor, constant: low * (1 - lift))
         columnsTop = top
         top.isActive = true
-        let to = raised ? high : low
+        let apply = { [weak self] (now: CGFloat) in
+            guard let self else { return }
+            lift = now
+            top.constant = low * (1 - now)
+            columnsContainer.headHeight = headHeight
+            needsLayout = true
+        }
         /// Down again, the headers go back to following the bar.
         let settle = { [weak self] in
             guard let self, !raised, columnsTop === top else { return }
@@ -166,15 +177,13 @@ final class BoardView: NSView {
             columnsTop = columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
             columnsTop?.isActive = true
         }
+        let to: CGFloat = raised ? 1 : 0
         guard window?.isVisible == true else {
-            top.constant = to
+            apply(to)
             return settle()
         }
-        Glide.value(self, "head", from: from, to: to, law: PointSpring(spring: Motion.normal.eased), apply: {
-            [weak self] in
-            top.constant = $0
-            self?.needsLayout = true
-        }, done: settle)
+        Glide.value(self, "head", from: lift, to: to, law: PointSpring(spring: Motion.normal.eased),
+                    apply: apply, done: settle)
     }
 
     /// What «?» takes of the headers' row: itself and its margin.
@@ -188,7 +197,7 @@ final class BoardView: NSView {
         }
         columnsScroll.wantsLayer = true
         let bounds = columnsScroll.bounds
-        let head = Layout.columnHeaderHeight - Layout.divider
+        let head = headHeight - Layout.divider
         let cut = bounds.width - Self.helpRoom
         let fade: CGFloat = 24
         // The layer counts from the top only when the view does.
@@ -215,13 +224,13 @@ final class BoardView: NSView {
     }
 
     /// Where the columns' headers end.
-    var headerLine: CGFloat { columnsScroll.frame.minY + Layout.columnHeaderHeight }
+    var headerLine: CGFloat { columnsScroll.frame.minY + headHeight }
 
     private func layoutHeaderRule() {
         let area = columnsScroll.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
         headerRule.frame = NSRect(
-            x: area.minX, y: area.minY + Layout.columnHeaderHeight - Layout.divider / 2,
+            x: area.minX, y: area.minY + headHeight - Layout.divider / 2,
             width: area.width, height: Layout.divider
         )
     }
@@ -617,6 +626,9 @@ final class BoardView: NSView {
         // Sideways only: the whole board must not pull up or down.
         columnsScroll.verticalScrollElasticity = .none
         columnsScroll.drawsBackground = false
+        // Its head stands in the bar's row when raised: inset for the bar, the
+        // headers there drew but took no click.
+        columnsScroll.automaticallyAdjustsContentInsets = false
         columnsScroll.borderType = .noBorder
         columnsScroll.documentView = columnsContainer
         columnsScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -782,6 +794,7 @@ private final class ColumnsContainerView: NSView {
         super.init(frame: .zero)
         for column in ColumnId.all {
             let view = ColumnView(column: column, store: store)
+            view.headHeight = headHeight
             columnViews.append(view)
             addSubview(view)
             view.editor.onSlide = { [weak self] taskId, change in
@@ -934,10 +947,18 @@ private final class ColumnsContainerView: NSView {
 
     /// The «+» steps left of «?» while the headers stand in its row.
     var helpRoom: CGFloat = 0
+    var headHeight = Layout.columnHeaderHeight {
+        didSet {
+            guard headHeight != oldValue else { return }
+            columnViews.forEach { $0.headHeight = headHeight }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
     func layoutColumns(width: CGFloat, height: CGFloat) {
         lastHeader = NSRect(
             x: CGFloat(columnViews.count - 1) * width, y: 0,
-            width: width, height: Layout.columnHeaderHeight
+            width: width, height: headHeight
         )
         updateTrackingAreas()
         let alone = FocusMode.isOn ? focused : nil
@@ -963,7 +984,7 @@ private final class ColumnsContainerView: NSView {
         if let last = columnViews.last {
             addColumn.frame = NSRect(
                 x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5 - helpRoom,
-                y: (Layout.columnHeaderHeight - 24) / 2, width: 24, height: 24
+                y: (headHeight - 24) / 2, width: 24, height: 24
             )
         }
         needsDisplay = true
@@ -984,9 +1005,9 @@ private final class ColumnsContainerView: NSView {
             let x = CGFloat(index) * (bounds.width / count) - hairline / 2
             NSRect(
                 x: x,
-                y: Layout.columnHeaderHeight,
+                y: headHeight,
                 width: hairline,
-                height: bounds.height - Layout.columnHeaderHeight
+                height: bounds.height - headHeight
             ).fill()
         }
     }
