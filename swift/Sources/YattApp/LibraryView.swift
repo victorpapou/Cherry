@@ -393,8 +393,6 @@ final class CardView: NSView {
             let row = NSMutableAttributedString()
             if let mark {
                 row.append(mark)
-                row.append(NSAttributedString(string: "\t"))
-                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: lead)]
                 paragraph.headIndent = lead
                 // As the editor wraps; only a single long word is cut, wrapped
                 // whole it left its box alone.
@@ -436,9 +434,11 @@ final class CardView: NSView {
     }
 
     /// A line's sign, on the middle of its words: a box by the capitals, a
-    /// dot by the small letters.
+    /// dot by the small letters. The gap to the words is the sign's own: a
+    /// tab turns into a space in a line cut with "…", 2 pt short.
     private static func sign(_ size: NSSize, font: NSFont, _ draw: @escaping @Sendable () -> Void) -> NSAttributedString {
-        let image = NSImage(size: size, flipped: false) { _ in
+        let wide = size.width + Card.signGap
+        let image = NSImage(size: NSSize(width: wide, height: size.height), flipped: false) { _ in
             draw()
             return true
         }
@@ -446,7 +446,7 @@ final class CardView: NSView {
         attachment.image = image
         let middle = size.height > font.capHeight ? font.capHeight : font.xHeight
         attachment.bounds = NSRect(
-            x: 0, y: (middle - size.height).rounded() / 2, width: size.width, height: size.height
+            x: 0, y: (middle - size.height).rounded() / 2, width: wide, height: size.height
         )
         return NSAttributedString(attachment: attachment)
     }

@@ -244,7 +244,7 @@ final class SidebarTests: XCTestCase {
     func test_a_card_draws_the_note_and_keeps_the_tick_in_its_foot() {
         let preview = CardView.preview(NotesIndex.snippet(["## Head", "- [x] one", "- two", "| a | b |", "| --- | --- |"]))
         let words = preview.string.replacingOccurrences(of: "\u{FFFC}", with: "□")
-        XCTAssertEqual(words, "Head\n□\tone\n□\ttwo\na · b")
+        XCTAssertEqual(words, "Head\n□one\n□two\na · b")
         var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: "T", snippet: "", place: "A · B")
         XCTAssertEqual(CardView.foot(entry).string, "A · B")
         entry.done = true
@@ -407,6 +407,37 @@ final class SidebarTests: XCTestCase {
         scroll.reflectScrolledClipView(scroll.contentView)
         XCTAssertLessThan(try ink(1), 0.1, "scrolled, the head melts")
         XCTAssertEqual(try ink(60), 1)
+    }
+
+    /// The line a long note was cut at stood 2 pt left of the others: its
+    /// words are found by their leftmost ink, line by line.
+    func test_the_cut_line_of_a_card_stands_under_the_others() throws {
+        for item in ["- [ ] ", "- "] {
+            let note = Array(repeating: item + "Hhh", count: 5).joined(separator: "\n")
+            let entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: "Name", snippet: note, place: "A · B")
+            let card = CardView()
+            card.frame = NSRect(x: 0, y: 0, width: 280, height: card.height(of: entry, width: 280))
+            card.show(entry, symbol: SpaceIcons.standard, tint: nil)
+            card.layoutSubtreeIfNeeded()
+            let words = try XCTUnwrap(card.subviews.first?.subviews.compactMap { $0 as? NSTextField }
+                .first { $0.stringValue.contains("Hhh") })
+            XCTAssertNotNil(words.layer?.mask, "the note is not cut")
+            words.layer?.mask = nil
+            let rep = try XCTUnwrap(words.bitmapImageRepForCachingDisplay(in: words.bounds))
+            words.cacheDisplay(in: words.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / words.bounds.width
+            // Past the sign, before the words' first letter ends.
+            let from = Int((item == "- " ? 8 : 16) * scale)
+            let edges = (0..<3).map { line -> Int? in
+                let rows = Int((CGFloat(line) * 18 + 4) * scale)..<Int((CGFloat(line) * 18 + 14) * scale)
+                return (from..<rep.pixelsWide).first { x in
+                    rows.contains { (rep.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.2 }
+                }
+            }
+            XCTAssertNotNil(edges[0])
+            XCTAssertEqual(edges[1], edges[0], item)
+            XCTAssertEqual(edges[2], edges[0], item)
+        }
     }
 
     /// In the smallest window beside the sidebar one card stretched over the
