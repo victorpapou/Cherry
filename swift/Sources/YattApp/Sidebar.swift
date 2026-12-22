@@ -54,10 +54,33 @@ enum NotesIndex {
                     }
                     result.append(NoteEntry(
                         spaceId: space.id, taskId: row.taskId, sectionId: row.id,
-                        title: row.title, snippet: words.joined(separator: " "), place: place, done: row.done, cover: row.images.first
+                        title: row.title, snippet: snippet(words), place: place, done: row.done, cover: row.images.first
                     ))
                 }
             }
+        }
+        return result
+    }
+
+    /// A markdown checklist line, as an agent or a paste leaves it.
+    static func checkItem(_ line: String) -> (done: Bool, text: Substring)? {
+        for (mark, done) in [("- [ ]", false), ("- [x]", true), ("- [X]", true)] where line.hasPrefix(mark) {
+            return (done, line.dropFirst(mark.count).drop { $0 == " " })
+        }
+        return nil
+    }
+
+    /// Prose runs on; a checklist item keeps a line of its own.
+    static func snippet(_ blocks: [String]) -> String {
+        var result = ""
+        var listed = false
+        for line in blocks.flatMap({ $0.components(separatedBy: .newlines) }) {
+            let line = line.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            let item = checkItem(line) != nil
+            if !result.isEmpty { result += item || listed ? "\n" : " " }
+            result += line
+            listed = item
         }
         return result
     }

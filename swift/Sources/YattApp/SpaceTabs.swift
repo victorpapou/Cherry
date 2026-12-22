@@ -1515,6 +1515,8 @@ private final class BadgeSign: ObservableObject {
     /// The tab's place while ⌘ is down: the sign reads it instead of the
     /// icon (owner 2026-12-18).
     @Published var number: Int?
+    /// How many times the tabs' size the plate is.
+    @Published var scale: CGFloat = 1
 }
 
 private struct BadgeSignView: View {
@@ -1524,17 +1526,18 @@ private struct BadgeSignView: View {
         // The glyph sits in its own box, centred by hand (`SpaceIcons.box`),
         // and walks by the ink's mass onto the plate's middle. While ⌘ is
         // down the figure stands in its place, straight and centred.
-        let box = SpaceIcons.box(of: sign.symbol, size: 8.5, weight: .semibold)
-        let shift = SpaceIcons.opticalOffset(sign.symbol, size: 8.5, weight: .semibold)
+        let size = 8.5 * sign.scale
+        let box = SpaceIcons.box(of: sign.symbol, size: size, weight: .semibold)
+        let shift = SpaceIcons.opticalOffset(sign.symbol, size: size, weight: .semibold)
         Group {
             if let number = sign.number {
                 Text("\(number)")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(.system(size: 11 * sign.scale, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
             } else {
                 Image(systemName: sign.symbol)
                     .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: sign.bounce)
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(.system(size: size, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: box.width, height: box.height)
                     .offset(shift)
@@ -1559,7 +1562,11 @@ private struct BadgeSignView: View {
 /// rim 0.5 pt inside the face, brightest along the top.
 /// The space's плашка; the sidebar's rows wear the same one.
 final class BadgeView: NSView {
-    private static let radius: CGFloat = 6
+    /// The tabs' and the sidebar's plate is this high; a bigger one (the
+    /// archive's card) is the same plate grown, corners and sign with it.
+    private static let height: CGFloat = 17
+    static func radius(height: CGFloat) -> CGFloat { 6 * height / Self.height }
+    private var radius: CGFloat { bounds.height > 0 ? Self.radius(height: bounds.height) : 6 }
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
         didSet { needsDisplay = true }
@@ -1720,6 +1727,8 @@ final class BadgeView: NSView {
     override func layout() {
         super.layout()
         subviews.first?.frame = bounds.insetBy(dx: -4, dy: -4)
+        let scale = bounds.height / Self.height
+        if scale > 0, sign.scale != scale { sign.scale = scale }
     }
 
     private func showGlyph() {
@@ -1735,7 +1744,7 @@ final class BadgeView: NSView {
     private func drawTimer(_ context: CGContext) {
         if case .pomodoro(let gone) = timer, gone > 0 {
             context.saveGState()
-            context.addPath(TaskImages.continuous(bounds.insetBy(dx: 0.5, dy: 0.5), Self.radius).cgPath)
+            context.addPath(TaskImages.continuous(bounds.insetBy(dx: 0.5, dy: 0.5), radius).cgPath)
             context.clip()
             let centre = CGPoint(x: bounds.midX, y: bounds.midY)
             let top: CGFloat = isFlipped ? -.pi / 2 : .pi / 2
@@ -1764,7 +1773,7 @@ final class BadgeView: NSView {
         }
         func round(_ inset: CGFloat) -> CGPath {
             // The face has its 6; the bezel is that much wider.
-            let radius = Self.radius + 0.5 - inset
+            let radius = self.radius + 0.5 - inset
             // Continuous corners, as Rex's.
             return TaskImages.continuous(bounds.insetBy(dx: inset, dy: inset), radius).cgPath
         }

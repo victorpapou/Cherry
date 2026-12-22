@@ -231,6 +231,15 @@ final class SidebarTests: XCTestCase {
         XCTAssertFalse(done, "it closes as «Cancel» does")
     }
 
+    /// A card showed a note's «- [ ]» as raw markdown, run into one line.
+    func test_a_cards_checklist_lines_stay_lines_of_their_own() {
+        let snippet = NotesIndex.snippet(["What:", "- [ ] one\n- [x] two", "then", "more"])
+        XCTAssertEqual(snippet, "What:\n- [ ] one\n- [x] two\nthen more")
+        XCTAssertEqual(NotesIndex.checkItem("- [x] two")?.done, true)
+        XCTAssertEqual(NotesIndex.checkItem("- [ ] one").map { String($0.text) }, "one")
+        XCTAssertNil(NotesIndex.checkItem("- one"))
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.

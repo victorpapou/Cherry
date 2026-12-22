@@ -13,10 +13,10 @@ private enum Card {
     static let radius: CGFloat = 16
     static let padding: CGFloat = 16
     static let cover: CGFloat = 96
-    static let chip: CGFloat = 32
+    /// The space's plate, as big as a page's checkbox (owner 2026-12-22).
+    static let chip = Layout.titleCheckboxSize
     /// The cut the sign makes in the cover, round itself.
     static let ring: CGFloat = 3
-    static let chipRadius: CGFloat = 9
 }
 
 /// The archive: every task of every space as a card, as Notion's gallery
@@ -106,7 +106,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         if let item = item as? CardItem {
             let entry = entries[path.item]
             let space = store.spaces.first { $0.id == entry.spaceId }
-            item.card.show(entry, symbol: SpaceIcons.of(entry.spaceId), tint: SpacePalette.tint(space?.color ?? 0))
+            item.card.show(entry, symbol: SpaceIcons.of(entry.spaceId), tint: SpacePalette.color(space?.color ?? 0))
             item.card.press = { [weak self] in self?.onOpen?(entry) }
         }
         return item
@@ -217,8 +217,7 @@ private final class CardView: NSView {
 
     private let plate = Surface()
     private let cover = NSView()
-    private let chip = Surface()
-    private let sign = NSImageView()
+    private let chip = BadgeView()
     /// The hover: the whole card a shade lighter or darker.
     private let shade = HoverFill(alpha: 0.05)
     private let hole = CAShapeLayer()
@@ -239,9 +238,6 @@ private final class CardView: NSView {
         cover.layer?.masksToBounds = true
         shade.radius = Card.radius
         // The cover is cut round the sign, so the card itself shows there.
-        chip.radius = Card.chipRadius
-        chip.fill = .clear
-        chip.line = .separatorColor
         hole.fillRule = .evenOdd
         for label in [title, words] {
             label.isSelectable = false
@@ -258,7 +254,6 @@ private final class CardView: NSView {
         fade.startPoint = CGPoint(x: 0.5, y: 0.5)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
         words.layer?.mask = fade
-        chip.addSubview(sign)
         addSubview(plate)
         for view in [shade, cover, chip, title, words, place] { plate.addSubview(view) }
         addTrackingArea(NSTrackingArea(
@@ -271,11 +266,11 @@ private final class CardView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ entry: NoteEntry, symbol: String, tint: NSColor) {
+    func show(_ entry: NoteEntry, symbol: String, tint: NSColor?) {
         fill(entry)
         cover.layer?.contents = entry.cover.flatMap(TaskImages.thumbnail)
-        sign.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        sign.contentTintColor = tint
+        chip.icon = symbol
+        chip.tint = tint
         setAccessibilityLabel("\(entry.title), \(entry.place)")
         needsLayout = true
     }
@@ -286,10 +281,49 @@ private final class CardView: NSView {
         cover.isHidden = !covered
         title.stringValue = entry.done ? "✓ \(entry.title)" : entry.title
         title.maximumNumberOfLines = 3
-        words.stringValue = entry.snippet
+        words.attributedStringValue = Self.preview(entry.snippet)
         words.maximumNumberOfLines = 4
         words.isHidden = entry.snippet.isEmpty
         place.stringValue = entry.place
+    }
+
+    /// A note's «- [ ]» lines as small checkboxes, not as their markdown.
+    private static func preview(_ snippet: String) -> NSAttributedString {
+        let font = NSFont.systemFont(ofSize: 15)
+        let result = NSMutableAttributedString()
+        for (index, line) in snippet.components(separatedBy: "\n").enumerated() {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byWordWrapping
+            var text = Substring(line)
+            let row = NSMutableAttributedString()
+            if let item = NotesIndex.checkItem(line) {
+                let symbol = NSImage(
+                    systemSymbolName: item.done ? "checkmark.square.fill" : "square", accessibilityDescription: nil
+                )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+                    .applying(.init(hierarchicalColor: .secondaryLabelColor)))
+                let box = NSTextAttachment()
+                box.image = symbol
+                let size = symbol?.size ?? .zero
+                box.bounds = NSRect(x: 0, y: (font.capHeight - size.height) / 2, width: size.width, height: size.height)
+                row.append(NSAttributedString(attachment: box))
+                row.append(NSAttributedString(string: "\t"))
+                // Wrapped words keep under the words.
+                paragraph.tabStops = [NSTextTab(textAlignment: .left, location: 22)]
+                paragraph.headIndent = 22
+                // One line each: a long word wrapped whole left its box alone.
+                paragraph.lineBreakMode = .byTruncatingTail
+                text = item.text
+            }
+            row.append(NSAttributedString(string: String(text)))
+            if index > 0 { result.append(NSAttributedString(string: "\n")) }
+            row.addAttributes(
+                [.font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph],
+                range: NSRange(location: 0, length: row.length)
+            )
+            result.append(row)
+        }
+        result.addAttribute(.font, value: font, range: NSRange(location: 0, length: result.length))
+        return result
     }
 
     func height(of entry: NoteEntry, width: CGFloat) -> CGFloat {
@@ -320,7 +354,6 @@ private final class CardView: NSView {
         // Half on the cover, half under it.
         let chipTop = covered ? Card.cover - Card.chip / 2 : Card.padding
         chip.frame = NSRect(x: Card.padding, y: chipTop, width: Card.chip, height: Card.chip)
-        sign.frame = chip.bounds.insetBy(dx: 7, dy: 7)
         cut()
         title.frame = NSRect(x: Card.padding, y: chip.frame.maxY + 10, width: inner, height: height(title))
         var end = title.frame.maxY
@@ -346,7 +379,7 @@ private final class CardView: NSView {
         )
         let path = CGMutablePath()
         path.addRect(cover.bounds)
-        path.addPath(NSBezierPath.smooth(gap, radius: Card.chipRadius + Card.ring).cgPath)
+        path.addPath(NSBezierPath.smooth(gap, radius: BadgeView.radius(height: Card.chip) + Card.ring).cgPath)
         hole.path = path
         hole.frame = cover.bounds
         cover.layer?.mask = hole
