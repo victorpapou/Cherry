@@ -113,12 +113,6 @@
           "hidden": false,
           "image-name": "shadow.svg",
           "name": "shadow"
-        },
-        {
-          "glass": false,
-          "hidden": false,
-          "image-name": "tile.svg",
-          "name": "tile"
         }
       ],
       "shadow": {
