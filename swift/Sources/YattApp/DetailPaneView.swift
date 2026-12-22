@@ -1040,6 +1040,13 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private var wiggle: Frames?
     /// Videos that were started, by block; the rest show a still.
     private var players: [String: NotePlayer] = [:]
+
+    /// Brightness under the resize handle of a picture or a playing video.
+    fileprivate func handleLuma(block: String, unit: CGRect, picture: NSImage?) -> CGFloat? {
+        if let value = players[block]?.luma(unit: unit) { return value }
+        guard let image = picture?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return ResizeHandle.luma(of: image, unit: unit)
+    }
     private var tables: [String: TableView] = [:]
     var onMoveUpPastStart: ((_ x: CGFloat) -> Void)?
     /// ↓ on the last line; false when there is nothing below to go to.
@@ -1121,6 +1128,20 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             )
             return (location, attachment, rect)
         }
+    }
+
+    /// The cursor stands right against a picture or a video, before or after
+    /// it: it is shown by the block's ring instead of a caret the height of
+    /// the picture (owner 2026-12-23).
+    fileprivate func caretTouchesPicture() -> Bool {
+        let range = selectedRange()
+        guard range.length == 0 else { return false }
+        return pictures.contains { range.location == $0.location || range.location == $0.location + 1 }
+    }
+
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        if caretTouchesPicture() { return }
+        super.drawInsertionPoint(in: rect, color: color, turnedOn: flag)
     }
 
     fileprivate func redrawPictures() {
@@ -2076,6 +2097,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         SoftSelection.hush(self)
         needsDisplay = true
+        overlay.needsDisplay = true
         typingAttributes = Self.textAttributes
         redrawPictures()
         if slash != nil, !stillSelecting { DispatchQueue.main.async { [weak self] in self?.followSlash() } }
@@ -2202,6 +2224,16 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         let view = NotePlayer(url: URL(fileURLWithPath: picture.path), control: control)
         players[picture.blockId] = view
         view.onReturn = { [weak self] in self?.redrawPictures() }
+        // The text view hears no pointer over the player: the player says it.
+        view.onHover = { [weak self] inside in
+            guard let self, let window = self.window else { return }
+            if inside {
+                self.overlay.hovered = picture.blockId
+            } else if self.media(under: self.convert(window.mouseLocationOutsideOfEventStream, from: nil))?.picture.blockId
+                != picture.blockId {
+                self.overlay.hovered = nil
+            }
+        }
         addSubview(view)
         redrawPictures()
         view.take(control)
@@ -2801,10 +2833,41 @@ private final class PictureOverlay: NSView {
     }
     /// The handle is a view of its own, above the picture and the player.
     private let handleBar = ResizeHandle.makeBar()
+    private var handleWhite = true
+    private var handleTone: CGFloat = 1 {
+        didSet { ResizeHandle.setTone(handleBar, handleTone) }
+    }
+    private var handleBlock: String?
+    private var handleFrame: NSRect = .zero
+    private var toneTimer: Timer?
+
+    /// Reads the brightness under the bar and, when it has clearly turned,
+    /// moves the bar to white or black.
+    private func refreshTone() {
+        guard let owner, let block = handleBlock, handleFrame.width > 0 else { return }
+        let picture = owner.pictureFrames().first { $0.1.blockId == block }?.1.picture
+        let unit = ResizeHandle.lookUnit(in: handleFrame, flipped: isFlipped)
+        guard let luma = owner.handleLuma(block: block, unit: unit, picture: picture) else { return }
+        let white = ResizeHandle.isWhite(forLuma: luma, was: handleWhite)
+        guard white != handleWhite else { return }
+        handleWhite = white
+        Glide.value(self, "handleTone", from: handleTone, to: white ? 1 : 0, law: Motion.fast.eased) {
+            [weak self] in self?.handleTone = min(max($0, 0), 1)
+        }
+    }
 
     private func showHandle() {
         let target = pulling ?? hovered
         if let target { handled = target }
+        if target != nil, toneTimer == nil {
+            // A video's frames change: look a few times a second, cheaply.
+            toneTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshTone() }
+            }
+        } else if target == nil {
+            toneTimer?.invalidate()
+            toneTimer = nil
+        }
         Glide.value(
             self, "handleAlpha", from: handleAlpha, to: target == nil ? 0 : 1, law: Motion.fast.eased
         ) { [weak self] in self?.handleAlpha = min(max($0, 0), 1) }
@@ -2908,6 +2971,9 @@ private final class PictureOverlay: NSView {
         for (location, attachment, rect) in owner.pictureFrames() {
             let playing = playing.contains(attachment.blockId)
             let selected = focused && NSLocationInRange(location, selection)
+            // A cursor against the block rings it, without the shake.
+            let beside = focused && selection.length == 0
+                && (selection.location == location || selection.location == location + 1)
             context.saveGState()
             if selected, !playing {
                 let angle = sin(CACurrentMediaTime() * 2 * .pi * 3) * min(0.008, 2 / rect.width)
@@ -2926,7 +2992,7 @@ private final class PictureOverlay: NSView {
                 )
                 NSGraphicsContext.restoreGraphicsState()
             }
-            if selected {
+            if selected || beside {
                 let ring = TaskImages.continuous(rect.insetBy(dx: 1.5, dy: 1.5), Layout.imageRadius - 1.5)
                 ring.lineWidth = 3
                 Palette.accent.setStroke()
@@ -2949,6 +3015,11 @@ private final class PictureOverlay: NSView {
             return
         }
         ResizeHandle.place(handleBar, on: rect)
+        if handleBlock != handled || handleFrame != rect {
+            handleBlock = handled
+            handleFrame = rect
+            refreshTone()
+        }
         handleBar.alphaValue = handleAlpha
         handleBar.isHidden = false
     }
@@ -3026,6 +3097,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
     /// Called once the video is back in the note, to lay it where its
     /// picture is now.
     var onReturn: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
 
     private var screenWindow: FullscreenPlayerWindow?
     private var home: (host: NSView, index: Int, frame: NSRect)?
@@ -3100,6 +3172,38 @@ final class NotePlayer: NSView, NSWindowDelegate {
         return (top, bottom)
     }
 
+    /// The frames, for the resize handle's tone: read a few times a second.
+    private let frameOutput = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    ])
+    private var lastFrame: CVPixelBuffer?
+
+    /// Mean brightness of a share of the picture (top-left origin), from the
+    /// newest frame; nil before the first one.
+    func luma(unit: CGRect) -> CGFloat? {
+        let time = frameOutput.itemTime(forHostTime: CACurrentMediaTime())
+        if frameOutput.hasNewPixelBuffer(forItemTime: time),
+           let buffer = frameOutput.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
+            lastFrame = buffer
+        }
+        guard let buffer = lastFrame else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        var sum: CGFloat = 0
+        for row in 0..<8 {
+            for column in 0..<8 {
+                let x = min(width - 1, max(0, Int((unit.minX + unit.width * (CGFloat(column) + 0.5) / 8) * CGFloat(width))))
+                let y = min(height - 1, max(0, Int((unit.minY + unit.height * (CGFloat(row) + 0.5) / 8) * CGFloat(height))))
+                let pixel = base.advanced(by: y * stride + x * 4).assumingMemoryBound(to: UInt8.self)
+                sum += 0.2126 * CGFloat(pixel[2]) + 0.7152 * CGFloat(pixel[1]) + 0.0722 * CGFloat(pixel[0])
+            }
+        }
+        return sum / 64 / 255
+    }
+
     private var elapsedLeading: NSLayoutConstraint?
     private var totalTrailing: NSLayoutConstraint?
     /// 0: every control; 1: only play and the progress bar. It moves smoothly
@@ -3151,9 +3255,11 @@ final class NotePlayer: NSView, NSWindowDelegate {
     /// A mask that is solid at the bar's edge and clear at the far end.
     private func fadeMask(height: CGFloat, solidAtTop: Bool) -> NSImage {
         NSImage(size: NSSize(width: 4, height: height), flipped: false) { rect in
-            // Full strength over the bar's own height, then out.
+            // A soft, long fall from the bar's edge, never full strength.
+            let stops: [(CGFloat, CGFloat)] = [(0, 0.78), (0.2, 0.6), (0.45, 0.34), (0.7, 0.13), (0.88, 0.03), (1, 0)]
             let gradient = NSGradient(
-                colors: [.black, .black, .clear], atLocations: [0, 0.55, 1], colorSpace: .deviceGray
+                colors: stops.map { NSColor(white: 0, alpha: $0.1) }, atLocations: stops.map(\.0),
+                colorSpace: .deviceGray
             )
             gradient?.draw(in: rect, angle: solidAtTop ? -90 : 90)
             return true
@@ -3173,6 +3279,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
     /// keeps as its centre play/pause.
     init(url: URL, control: GlassButton? = nil) {
         player = AVPlayer(url: url)
+        player.currentItem?.add(frameOutput)
         let side = Layout.notePlayerButtonSide
         playButton = control ?? Self.makeButton(
             .symbol(SymbolName.pauseFill), glyphSize: Layout.notePlayGlyphSize,
@@ -3344,7 +3451,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 muteButton.heightAnchor.constraint(equalToConstant: side),
                 speedButton.centerXAnchor.constraint(equalTo: centerXAnchor),
                 speedButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
-                speedButton.widthAnchor.constraint(equalToConstant: side + 8),
+                speedButton.widthAnchor.constraint(equalToConstant: Layout.notePlayerSpeedWidth),
                 speedButton.heightAnchor.constraint(equalToConstant: side),
                 fullscreenButton.leadingAnchor.constraint(equalTo: speedButton.trailingAnchor, constant: gap),
                 fullscreenButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
@@ -3390,7 +3497,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 muteButton.heightAnchor.constraint(equalToConstant: side),
                 speedButton.leadingAnchor.constraint(equalTo: muteButton.trailingAnchor, constant: gap),
                 speedTop,
-                speedButton.widthAnchor.constraint(equalToConstant: side + 8),
+                speedButton.widthAnchor.constraint(equalToConstant: Layout.notePlayerSpeedWidth),
                 speedButton.heightAnchor.constraint(equalToConstant: side),
                 fullscreenButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
                 fullTop,
@@ -3451,9 +3558,15 @@ final class NotePlayer: NSView, NSWindowDelegate {
         applyReveal()
     }
 
-    override func mouseEntered(with event: NSEvent) { revealControls(true) }
+    override func mouseEntered(with event: NSEvent) {
+        revealControls(true)
+        onHover?(true)
+    }
 
-    override func mouseExited(with event: NSEvent) { revealControls(false) }
+    override func mouseExited(with event: NSEvent) {
+        revealControls(false)
+        onHover?(false)
+    }
 
     /// Rides the top and bottom rows in over the video or out past its
     /// edges (owner 2026-12-21: away unless the pointer is on the player).

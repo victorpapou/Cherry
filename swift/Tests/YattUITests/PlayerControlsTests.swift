@@ -41,4 +41,16 @@ final class PlayerControlsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(font.pointSize, 12)
         XCTAssertGreaterThanOrEqual(NSFontManager.shared.weight(of: font), 8, "bold")
     }
+
+    func test_the_speed_ink_holds_the_longest_label_with_margins() {
+        let font = NSFont.systemFont(ofSize: Layout.notePlayerSpeedGlyph, weight: .bold)
+        let widest = ["1×", "0.5×"].map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max()!
+        let margin = (Layout.notePlayerSpeedWidth - widest) / 2
+        XCTAssertGreaterThanOrEqual(margin, 8, "text \(widest) in \(Layout.notePlayerSpeedWidth)")
+        let view = player(width: 480, height: 270)
+        func buttons(_ v: NSView) -> [GlassButton] { (v as? GlassButton).map { [$0] } ?? v.subviews.flatMap(buttons) }
+        let speed = buttons(view).first { $0.accessibilityLabel() == "Speed" }
+        XCTAssertEqual(speed?.frame.width, Layout.notePlayerSpeedWidth)
+        XCTAssertEqual(speed?.frame.height, Layout.notePlayerButtonSide)
+    }
 }

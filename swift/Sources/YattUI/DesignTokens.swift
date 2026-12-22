@@ -234,7 +234,14 @@ public enum Layout {
     public static let notePlayerCompactHeight: CGFloat = 110
     /// The blur under the player's bars fades out over this height past the
     /// bar (owner 2026-12-22: progressive blur under both).
-    public static let notePlayerBlurFade: CGFloat = 44
+    public static let notePlayerBlurFade: CGFloat = 36
+    /// The speed's button is as wide as its longest label ("0.5×") plus margins.
+    public static let notePlayerSpeedWidth: CGFloat = 48
+    /// The resize handle is white on a dark picture, black on a light one:
+    /// white turns black above `handleToneHigh`, black turns white below
+    /// `handleToneLow`; between them it keeps its colour (no blinking).
+    public static let handleToneLow: CGFloat = 0.42
+    public static let handleToneHigh: CGFloat = 0.58
     public static let notePlayerTrackGap: CGFloat = 10
     /// In the note editor the play button is the toolbar's glass button, at
     /// its size (owner 2026-12-21); the column keeps `playButtonSide`.
