@@ -574,8 +574,8 @@ final class PaletteScroll: NSScrollView {
     }
 }
 
-/// The system's blur under a veil of the plate's colour. Not the glass: it
-/// puts glints along the top and bottom edges (owner 2026-12-22).
+/// The settings window's material, the system's `.menu`, with no tint of our
+/// own (owner 2026-12-22). Every plate of ours that floats stands on it.
 final class PaletteMaterial: NSVisualEffectView {
     var radius = CommandPalette.radius { didSet { shape() } }
 
@@ -586,28 +586,21 @@ final class PaletteMaterial: NSVisualEffectView {
             contentView.frame = bounds
             contentView.autoresizingMask = [.width, .height]
             addSubview(contentView)
-            tone()
         }
     }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .popover
+        material = .menu
         // Its own panel: there is only the desktop and the window behind.
         blendingMode = .behindWindow
         state = .active
         shape()
-        tone()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         shape()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        tone()
     }
 
     /// A layer's corner does not cut the blur of what is behind a window; the
@@ -621,15 +614,6 @@ final class PaletteMaterial: NSVisualEffectView {
             NSBezierPath.smooth(rect, radius: radius).fill()
             return true
         }
-    }
-
-    /// The references are 247 in light and 36 in dark.
-    private func tone() {
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        contentView?.wantsLayer = true
-        let veil = dark ? NSColor(srgbRed: 36 / 255, green: 36 / 255, blue: 36 / 255, alpha: 0.85)
-            : NSColor(white: 0.965, alpha: 0.85)
-        contentView?.layer?.backgroundColor = veil.cgColor
     }
 
     @available(*, unavailable)
