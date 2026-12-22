@@ -171,12 +171,9 @@ final class PaneStepTests: XCTestCase {
         try carry(x: 90)
     }
 
-    /// The sign and the handle before it carry the same (owner 2026-12-23):
-    /// the handle hangs 18 pt before the title's words, 14 wide.
-    func test_a_property_is_carried_by_its_sign_and_its_handle() throws {
-        let handle = Layout.paneTitleStep - 18
-        try carry(x: handle + 7)
-        try carry(x: handle + 16 + TaskProps.bleed + 8)
+    /// The sign, which turns into the handle, carries the same (owner 2026-12-23).
+    func test_a_property_is_carried_by_its_sign() throws {
+        try carry(x: Layout.paneTitleStep - 2 + TaskProps.bleed + 8)
     }
 
     private func carry(x: CGFloat) throws {

@@ -130,6 +130,9 @@ PLIST
 
 cp assets/Cherry.icns assets/Assets.car assets/AppIconLight.png assets/AppIconDark.png assets/AppIconYellow.png assets/AppIconBasket.png "$APP/Contents/Resources/"
 
+# Our own SF Symbols (the drag handle) live in YattUI's resource bundle.
+cp -R swift/.build/release/Yatt_YattUI.bundle "$APP/Contents/Resources/"
+
 # Preserve the framework's symlinks: a followed symlink breaks its signature.
 ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"
 

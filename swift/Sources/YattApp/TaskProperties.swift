@@ -308,7 +308,7 @@ struct TaskPropsView: View {
     @State private var carry: RowCarry?
     @State private var dressing: PropKind?
     @State private var over = false
-    /// The row whose sign and name are under the pointer: its handle shows.
+    /// The row whose sign and name are under the pointer: its sign is the handle.
     @State private var grip: PropKind?
 
     var body: some View {
@@ -338,8 +338,6 @@ struct TaskPropsView: View {
 
     private static let sign: CGFloat = 12
     private static let signGap: CGFloat = 5
-    private static let handle: CGFloat = 14
-    private static let handleGap: CGFloat = 2
     private static let rowSign: CGFloat = 16
     private static let rowSignGap = signGap - (rowSign - sign) / 2
 
@@ -447,39 +445,32 @@ struct TaskPropsView: View {
         let held = carry?.kind == item.kind
         return HStack(spacing: 2) {
             // A click dresses the property, a pull carries it, as in Notion.
-            HStack(spacing: Self.handleGap) {
-                // Under the pointer only; its room is always there, so nothing
-                // steps aside (owner 2026-12-23).
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.tertiary)
-                    .frame(width: Self.handle, height: TaskProps.row)
-                    .opacity(grip == item.kind || held ? 1 : 0)
-                    .overlay(pull(item, at: index, among: shown))
-                    .accessibilityHidden(true)
-                PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: Self.rowSignGap, pull: pull(item, at: index, among: shown)) {
-                    Image(systemName: item.symbol).frame(width: Self.rowSign, height: Self.rowSign)
-                    Text(item.kind.title)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.secondary)
-                .frame(width: 104 + Self.rowSign + Self.rowSignGap)
-                .popover(isPresented: Binding(
-                    get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
-                ), arrowEdge: .bottom) {
-                    PropIconPicker(item: item) { dressing = nil }
-                }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { dressing = item.kind }
+            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: Self.rowSignGap, pull: pull(item, at: index, among: shown)) {
+                // Under the pointer the sign turns into the handle, in its own
+                // place, by the system's replace (owner 2026-12-23).
+                (grip == item.kind || held ? Image(Symbols.drag, bundle: Symbols.bundle) : Image(systemName: item.symbol))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: Self.rowSign, height: Self.rowSign)
+                Text(item.kind.title)
+                Spacer(minLength: 0)
             }
-            .contentShape(Rectangle())
+            .foregroundStyle(.secondary)
+            .frame(width: 104 + Self.rowSign + Self.rowSignGap)
+            .popover(isPresented: Binding(
+                get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
+            ), arrowEdge: .bottom) {
+                PropIconPicker(item: item) { dressing = nil }
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { dressing = item.kind }
             .onHover { over in
                 withAnimation(.smooth(duration: Motion.Time.faster)) {
                     if over { grip = item.kind } else if grip == item.kind { grip = nil }
                 }
             }
             // The sign and its name start on the title's words, their signs'
-            // middles with the heading's; the handle hangs before them.
-            .padding(.leading, titleStep - (Self.rowSign - Self.sign) / 2 - Self.handle - Self.handleGap)
+            // middles with the heading's.
+            .padding(.leading, titleStep - (Self.rowSign - Self.sign) / 2)
             value(item.kind)
             Spacer(minLength: 0)
         }
