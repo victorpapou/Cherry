@@ -15,7 +15,7 @@ struct PanePlace: Equatable {
 final class PlaceLabel: NSView {
     /// A label too: a window behind dims its bar's labels and pictures apart,
     /// and the sign must stay one colour with the name.
-    private let icon = NSTextField(labelWithString: "")
+    let icon = NSTextField(labelWithString: "")
     private let name = FadingLabel(labelWithString: "")
     /// «2/8» right after the name (owner 2026-12-22).
     let count = NSTextField(labelWithString: "")

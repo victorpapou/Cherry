@@ -213,6 +213,14 @@ final class ToolbarTests: XCTestCase {
             header.title.alignmentRect(forFrame: header.title.bounds), to: header
         )
         XCTAssertEqual(titleRect.minX, header.check.frame.maxX, accuracy: 0.5)
+        // The box in the bar stands on the signs' own axis (owner 2026-12-23).
+        let box = header.check.convert(header.check.bounds, to: nil)
+        XCTAssertEqual(
+            box.midX - pane.convert(pane.bounds, to: nil).minX,
+            pane.sideInset + Layout.checkboxSize / 2, accuracy: 0.5
+        )
+        let sign = header.place.icon.convert(header.place.icon.bounds, to: nil)
+        XCTAssertEqual(sign.midX, box.midX, accuracy: 0.5)
     }
 
     func test_the_pane_section_is_taken_off_when_the_pane_shuts() throws {

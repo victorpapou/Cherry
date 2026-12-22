@@ -76,7 +76,7 @@ final class DetailPaneView: NSView {
         placeCheck()
     }
     /// Where the task's checkbox stands in the bar.
-    private var boxX: CGFloat { barLead ?? sideInset }
+    private var boxX: CGFloat { barLead ?? sideInset - PinnedCheck.margin }
     var barEnd: CGFloat { boxX + Self.checkSide }
     var onScrolled: (() -> Void)?
 
@@ -861,6 +861,13 @@ final class FoldedTaskHeader: NSView {
     static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
         - PaneStepper.width - Layout.toolbarSpacing
     static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
+    /// Where the system puts the bar's item, from the pane's edge (measured;
+    /// `ToolbarTests` holds it).
+    private static let itemX: CGFloat = 9
+    /// Puts the small box on the page's own axis of signs (owner 2026-12-23).
+    private static let lead = Layout.paneContentX + Layout.checkboxSize / 2 - checkSide / 2 - itemX
+    /// The column's sign stands on the same axis as the box.
+    private static let placeLead = lead + checkSide / 2 - PinnedCheck.margin - PlaceLabel.side / 2
 
     let check = PinnedCheck()
     let title = FadingLabel(labelWithString: "")
@@ -887,7 +894,9 @@ final class FoldedTaskHeader: NSView {
         for view in [place, fold] {
             addSubview(view)
             NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: leadingAnchor),
+                view.leadingAnchor.constraint(
+                    equalTo: leadingAnchor, constant: view === place ? Self.placeLead : 0
+                ),
                 view.topAnchor.constraint(equalTo: topAnchor),
                 view.bottomAnchor.constraint(equalTo: bottomAnchor),
             ])
@@ -905,7 +914,7 @@ final class FoldedTaskHeader: NSView {
         NSLayoutConstraint.activate([
             room,
             place.widthAnchor.constraint(equalTo: fold.widthAnchor),
-            check.leadingAnchor.constraint(equalTo: leadingAnchor),
+            check.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.lead),
             check.centerYAnchor.constraint(equalTo: centerYAnchor),
             check.widthAnchor.constraint(equalToConstant: Self.checkSide),
             check.heightAnchor.constraint(equalToConstant: Self.checkSide),
