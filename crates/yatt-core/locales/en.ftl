@@ -105,9 +105,6 @@ help-check-updates = Check for Updates
 help-open-own-window = Open in Its Own Window
 help-open-in-sidebar = Open in Sidebar
 
-# Search.
-search-placeholder = Search
-search-tip = Search (⌘F)
 
 # Spaces: tabs, sheets, colours.
 space-new = New Space

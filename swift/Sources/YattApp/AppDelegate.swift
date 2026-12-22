@@ -424,7 +424,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scene.board.onPomodoroMenu = { [weak self] in self?.showDurationsPopover() }
         // The search is the filter (v1 SetFilter): every keystroke narrows
         // the board, an empty field shows everything again.
-        scene.board.onSearchText = { [weak self] in self?.applySearchFilter($0) }
 
         let blocker = Blocker(core: core)
         blocker.onGiveUp = { [weak self] in self?.dispatchTimer(.timerStop) }
@@ -586,12 +585,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dispatchTimer(.setTimerSettings(settings: settings))
     }
 
-    /// The search text narrows the board (v1 `Filter.text`: trim, blank = no
-    /// filter). The snapshots stay whole — the Swift layer filters the rows.
-    private func applySearchFilter(_ text: String) {
-        scene?.board.setFilter(text)
-    }
-
     /// Opens (or closes) the v1 durations popover under the 🍅 pill. The
     /// picker carries only the two drums and «Настройки помидора…» — as in
     /// v1, the long-break rules live in the settings.
@@ -679,13 +672,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A task picked in ⌘P: its space, its column, its page in the pane.
     func paletteOpen(_ taskId: String, space: String, column: ColumnId) {
         guard let scene, let store else { return }
-        // A search narrowing the board could hide the very task.
-        let search = scene.board.searchGlass
-        if !search.field.stringValue.isEmpty {
-            search.field.stringValue = ""
-            search.field.sendAction(search.field.action, to: search.field.target)
-            search.fold()
-        }
         // The library lies over the board and would hide the task.
         scene.closeArchive()
         scene.board.selectSpace(space)
@@ -872,6 +858,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let find = NSMenuItem(title: L10n.text("menu-palette"), action: #selector(showPalette(_:)), keyEquivalent: "p")
         find.target = self
         viewMenu.addItem(find)
+        // The old search's key opens the palette too.
+        let findAlias = NSMenuItem(title: L10n.text("menu-palette"), action: #selector(showPalette(_:)), keyEquivalent: "f")
+        findAlias.target = self
+        findAlias.isHidden = true
+        findAlias.allowsKeyEquivalentWhenHidden = true
+        viewMenu.addItem(findAlias)
         let full = NSMenuItem(
             title: L10n.Menu.fullscreen, action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f"
         )

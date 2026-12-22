@@ -233,26 +233,23 @@ final class ToolbarTests: XCTestCase {
     }
 
     /// The footer belongs to the window, not to the board's split item:
-    /// opening the inspector leaves the search and the timer exactly where
-    /// they were (owner 2026-12-21).
+    /// opening the inspector leaves the timer exactly where
+    /// it was (owner 2026-12-21).
     func test_the_footer_is_window_wide_and_does_not_follow_the_inspector() throws {
-        func frames(collapsed: Bool) throws -> (search: NSRect, timer: NSRect, edge: CGFloat) {
+        func frames(collapsed: Bool) throws -> (timer: NSRect, edge: CGFloat) {
             let scene = makeScene(collapsed: collapsed)
             scene.window.layoutIfNeeded()
             let footer = scene.board.footer
             footer.layoutSubtreeIfNeeded()
             let content = try XCTUnwrap(scene.window.contentView)
             return (
-                footer.searchGlass.host.convert(footer.searchGlass.host.bounds, to: nil),
                 footer.timerBar.convert(footer.timerBar.bounds, to: nil),
                 content.convert(content.bounds, to: nil).maxX
             )
         }
         let shut = try frames(collapsed: true)
         let open = try frames(collapsed: false)
-        XCTAssertEqual(shut.search.minX, open.search.minX, accuracy: 0.5)
         XCTAssertEqual(shut.timer.maxX, open.timer.maxX, accuracy: 0.5)
-        XCTAssertEqual(shut.search.minX, Layout.toolbarSpacing, accuracy: 0.5)
         XCTAssertEqual(shut.edge - shut.timer.maxX, Layout.toolbarSpacing, accuracy: 0.5)
     }
 

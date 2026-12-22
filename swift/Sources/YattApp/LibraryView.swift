@@ -28,7 +28,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     private let collection = CardCollection()
     private let masonry = Masonry()
     private let ruler = CardView()
-    private let scroll = NSScrollView()
+    private let scroll = PaletteScroll()
     private let empty = NSTextField(labelWithString: "")
     private(set) var entries: [NoteEntry] = []
     var onOpen: ((NoteEntry) -> Void)?
@@ -91,12 +91,8 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
 
     var list: NSView { collection }
 
-    /// In the palette's window: nothing floats over the end, and the
-    /// scroller stands clear of the corners.
-    func fitScroller() {
-        scroll.contentInsets.bottom = 0
-        PaletteWindow.placeScroller(scroll)
-    }
+    /// In the plate the cards end at its foot, with no bar to clear.
+    func fitFoot() { scroll.contentInsets.bottom = 0 }
 
     private func open(_ path: IndexPath?) {
         guard let path, entries.indices.contains(path.item) else { return }
@@ -387,8 +383,7 @@ final class ArchiveWindow {
         library.reload()
         shown = true
         shell.present(over: window, focus: library.list)
-        shell.root.layoutSubtreeIfNeeded()
-        library.fitScroller()
+        library.fitFoot()
     }
 
     func close(keyBack: Bool = true) {

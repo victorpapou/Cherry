@@ -96,9 +96,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     static let maxHeight: CGFloat = 440
     static let radius: CGFloat = 24
     static let inset: CGFloat = 8
-    /// Where the scroller's track ends over the foot (its knob stops 3 pt
-    /// higher): just past the corner's curve.
-    static let scrollFoot: CGFloat = 7
+    /// Where the scroller's knob stops, from the list's top and from its foot
+    /// (the owner's mark, 2026-12-22).
+    static let scrollStop: CGFloat = 23
     private static let fieldHeight: CGFloat = 56
     private static let rowHeight: CGFloat = 36
     private static let headerHeight: CGFloat = 28
@@ -111,7 +111,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private var root: NSView { shell.root }
     let field = NSTextField()
     private let table = NSTableView()
-    private let scroll = NSScrollView()
+    private let scroll = PaletteScroll()
     private let empty = NSTextField(labelWithString: L10n.text("palette-empty"))
     /// On the way into the capsule: the keys may go, the plate stays.
     private var morphing = false
@@ -226,7 +226,6 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         refresh()
         size(animated: false)
         shell.present(over: window, focus: field)
-        placeScroller()
         // The caret after the words, not all of them taken.
         field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
     }
@@ -314,8 +313,6 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
             card.frame = frame
         }
     }
-
-    private func placeScroller() { PaletteWindow.placeScroller(scroll) }
 
     private func isItem(_ row: Int) -> Bool {
         guard rows.indices.contains(row), case .item = rows[row] else { return false }
@@ -500,17 +497,6 @@ final class PaletteWindow: NSObject {
         if keyBack, NSApp.isActive { parent?.makeKey() }
     }
 
-    /// The system holds scrollers away from round corners on its own, and
-    /// much farther than wanted: what it does is measured and taken back.
-    static func placeScroller(_ scroll: NSScrollView) {
-        scroll.scrollerInsets = NSEdgeInsetsZero
-        scroll.tile()
-        guard let bar = scroll.verticalScroller, let plate = scroll.superview else { return }
-        let box = scroll.convert(bar.frame, to: plate)
-        scroll.scrollerInsets = NSEdgeInsets(top: 1, left: 0, bottom: CommandPalette.scrollFoot - box.minY, right: 0)
-        scroll.tile()
-    }
-
     @objc private func clickedAround(_ click: NSClickGestureRecognizer) {
         if !card.frame.contains(click.location(in: panel.contentView)) { onOutside?() }
     }
@@ -519,6 +505,23 @@ final class PaletteWindow: NSObject {
 }
 
 /// The plate's material: the system's glass under a white tone (black on a
+/// The plates' list. The system holds a scroller away from round corners by
+/// its own measure; here the knob stops at the same distance from both ends.
+final class PaletteScroll: NSScrollView {
+    /// The knob stops this far inside the scroller's own frame.
+    private static let pad: CGFloat = 3
+
+    override func tile() {
+        super.tile()
+        guard let bar = verticalScroller else { return }
+        let end = CommandPalette.scrollStop - Self.pad
+        var frame = bar.frame
+        frame.origin.y = end
+        frame.size.height = max(0, bounds.height - end * 2)
+        bar.frame = frame
+    }
+}
+
 /// dark window), so it reads white with the back melted through it.
 final class PaletteMaterial: NSGlassEffectView {
     var radius = CommandPalette.radius { didSet { cornerRadius = radius } }

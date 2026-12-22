@@ -103,9 +103,6 @@ help-check-updates = Проверить обновления
 help-open-own-window = Открыть в отдельном окне
 help-open-in-sidebar = Открыть в боковой панели
 
-# Поиск.
-search-placeholder = Поиск
-search-tip = Поиск (⌘F)
 
 # Спейсы: табы, листы, цвета.
 space-new = Новый спейс

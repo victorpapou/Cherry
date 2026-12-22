@@ -34,7 +34,6 @@ final class BoardView: NSView {
     let footer = WindowFooter()
     /// The v1 search glass: the folded button that stretches into the field
     /// (its `onText` narrows the board — the search is the filter, as in v1).
-    var searchGlass: SearchGlass { footer.searchGlass }
 
     /// Tap on any task row — the host opens the inspector (phase-1 fixture).
     /// The pane's task goes into a window of its own.
@@ -42,7 +41,6 @@ final class BoardView: NSView {
     var onTaskTap: ((String) -> Void)? {
         didSet { columnsContainer.onTaskTap = onTaskTap }
     }
-    var onSearchText: ((String) -> Void)?
     /// «?» in the toolbar: the host opens the help sheet.
     var onArchive: (() -> Void)?
     var onPlay: (() -> Void)?
@@ -303,8 +301,6 @@ final class BoardView: NSView {
         }
         applySnapshots(columns: ColumnId.all)
 
-        // Every keystroke of the search field narrows the board.
-        searchGlass.onText = { [weak self] in self?.onSearchText?($0) }
         configureTimerBar()
     }
 
@@ -354,14 +350,6 @@ final class BoardView: NSView {
         columnsScroll.isHidden = on
         headerRule.isHidden = on
         onLibraryShown?(on)
-    }
-
-    // MARK: - Search-as-filter (v1 SetFilter)
-
-    /// The search text narrows the board (trim + blank = no filter live in
-    /// `BoardStore.setFilter`).
-    func setFilter(_ text: String) {
-        store.setFilter(text)
     }
 
     // MARK: - Cross-column focus (фаза 3b)
@@ -696,13 +684,12 @@ final class BoardView: NSView {
 
 }
 
-/// The window-wide footer overlay: the search at one end, the timer island
-/// at the other and the toast stack above it. It covers the window only to
+/// The window-wide footer overlay: the timer island and the toast stack
+/// above it. It covers the window only to
 /// position its children; every empty point falls through to the board or
 /// the inspector underneath (owner 2026-12-21: one footer for the window).
 final class WindowFooter: NSView {
     let timerBar = TimerBar()
-    let searchGlass = SearchGlass()
     private var timerWidth: CGFloat = 0
 
     /// Стопка тостов над островком (owner 2026-12-19).
@@ -715,7 +702,6 @@ final class WindowFooter: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         addSubview(timerBar)
-        addSubview(searchGlass.host)
     }
 
     @available(*, unavailable)
@@ -730,11 +716,6 @@ final class WindowFooter: NSView {
             x: (bounds.maxX - width - 8).rounded(),
             y: bounds.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
             width: width, height: TimerBar.height
-        )
-        // The search, at the foot's other end (owner 2026-12-20).
-        searchGlass.host.frame = NSRect(
-            x: 8, y: frame.minY + (frame.height - SearchGlass.height) / 2,
-            width: SearchGlass.open, height: SearchGlass.height
         )
         // Стопка над островком (the view is flipped: above is a smaller
         // y); раскладка — дело центра, подъём — анимации.

@@ -87,7 +87,7 @@ final class HelpSheetTests: XCTestCase {
             for item in menu.items {
                 // The window's own commands are the system's, not ours to teach.
                 let system = ["performMiniaturize:", "performClose:", "toggleFullScreen:"]
-                if !item.keyEquivalent.isEmpty, !system.contains(item.action.map(NSStringFromSelector) ?? "") {
+                if !item.keyEquivalent.isEmpty, !item.isHidden, !system.contains(item.action.map(NSStringFromSelector) ?? "") {
                     expected.append(item.title)
                 }
                 if let submenu = item.submenu { walk(submenu) }

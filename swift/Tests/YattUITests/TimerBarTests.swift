@@ -153,10 +153,9 @@ final class TimerBarTests: XCTestCase {
         XCTAssertEqual(clicks, 1)
     }
 
-    /// The two toolbar/footer NSButton paths are wired to the same hold:
-    /// the search's hover shade and the bare pane buttons read the streaming
+    /// The bare pane buttons' hover shade reads the streaming
     /// press instead of the system's tracking-loop highlight.
-    func test_search_and_bare_buttons_wire_hover_shade_to_press_hold() throws {
+    func test_bare_buttons_wire_hover_shade_to_press_hold() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 140),
             styleMask: [.titled], backing: .buffered, defer: false
@@ -164,15 +163,12 @@ final class TimerBarTests: XCTestCase {
         window.isReleasedWhenClosed = false
         let content = try XCTUnwrap(window.contentView)
 
-        let search = SearchGlass()
-        search.host.frame.origin = NSPoint(x: 10, y: 80)
-        content.addSubview(search.host)
         let bare = BareButton(symbol: "xmark")
         bare.frame.origin = NSPoint(x: 10, y: 20)
         content.addSubview(bare)
         window.layoutIfNeeded()
 
-        for root in [search.host, bare] {
+        for root in [bare] {
             let button = try XCTUnwrap(first(PressHoldButton.self, in: root))
             let shade = try XCTUnwrap(first(HoverShade.self, in: root))
             let inside = button.convert(NSPoint(x: 12, y: 12), to: nil)

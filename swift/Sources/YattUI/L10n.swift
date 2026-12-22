@@ -195,12 +195,6 @@ public enum L10n {
         public static var nextTask: String { L10n.text("pane-next-task") }
     }
 
-    /// Search on the board.
-    public enum Search {
-        public static var placeholder: String { L10n.text("search-placeholder") }
-        public static var tip: String { L10n.text("search-tip") }
-    }
-
     /// Spaces: tabs, sheets, colours.
     public enum Sidebar {
         public static var title: String { L10n.text("menu-sidebar") }
