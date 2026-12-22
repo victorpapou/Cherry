@@ -67,34 +67,40 @@ enum Keyboard {
     }
 }
 
-/// A square key, flat until held; held, it darkens and sinks in the same
+/// A key as on Apple's keyboard — square, the wide ones long (owner
+/// 2026-12-23) —
+/// flat until held; held, it darkens and sinks in the same
 /// place (owner 2026-12-23).
 @MainActor
 enum Keycap {
     /// One key for the whole app (owner 2026-12-19): in a line of text, in the
     /// empty pane and in the help sheet.
     private static let face: CGFloat = 17
-    static let height = face
+    private static let long: [String: CGFloat] = ["⌘": 23, "⇧": 29, "↩": 29, "⇥": 25, "⌫": 25]
+    /// Clear room around the face, so its soft edge never meets the view's.
+    private static let pad: CGFloat = 0.5
+    static let height = face + 2 * pad
     private static var font: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
 
     static func width(_ text: String) -> CGFloat {
-        max(face, ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width) + 10)
+        let word = ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width)
+        return (long[text] ?? (text.count > 1 ? max(face, word + 10) : face)) + 2 * pad
     }
 
     /// Draws into an unflipped `rect`.
     static func draw(_ text: String, in rect: NSRect, pressed: Bool, lit: Bool = false) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let key = NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face)
+        let key = rect.insetBy(dx: pad, dy: pad)
         let path = TaskImages.continuous(key, 4.5)
-        // Held, both themes do the same: the face darkens, with a faint shade
-        // under its upper edge (owner 2026-12-23).
-        let fill: CGFloat = dark ? (pressed ? 0.19 : 0.27) : (pressed ? 0.91 : 1)
+        // Held, both themes do the same: the face darkens, a shade falls
+        // under its upper edge and the sign goes down with it.
+        let fill: CGFloat = dark ? (pressed ? 0.17 : 0.27) : (pressed ? 0.85 : 1)
         NSColor(white: fill, alpha: 1).setFill()
         if lit { Palette.accent.setFill() }
         path.fill()
-        if pressed { hollow(path, alpha: dark ? 0.3 : 0.1, blur: 1, drop: 0.75) }
+        if pressed { hollow(key, alpha: dark ? 0.6 : 0.3) }
         let rim = TaskImages.continuous(key.insetBy(dx: 0.25, dy: 0.25), 4.25)
-        NSColor(white: dark ? 1 : 0, alpha: pressed ? 0.14 : 0.12).setStroke()
+        NSColor(white: dark ? 1 : 0, alpha: pressed ? 0.16 : 0.12).setStroke()
         rim.lineWidth = 0.5
         rim.stroke()
         let label = NSAttributedString(string: text, attributes: [
@@ -102,20 +108,22 @@ enum Keycap {
             .foregroundColor: lit ? NSColor.white : pressed ? NSColor.labelColor : NSColor.secondaryLabelColor,
         ])
         let size = label.size()
-        label.draw(at: NSPoint(x: key.midX - size.width / 2, y: key.midY - size.height / 2))
+        label.draw(at: NSPoint(x: key.midX - size.width / 2, y: key.midY - size.height / 2 - (pressed ? 0.5 : 0)))
     }
 
-    /// A shadow inside `path`, cast by everything around it.
-    private static func hollow(_ path: NSBezierPath, alpha: CGFloat, blur: CGFloat, drop: CGFloat) {
+    /// A shadow inside the face, falling from its upper edge.
+    private static func hollow(_ key: NSRect, alpha: CGFloat) {
         NSGraphicsContext.saveGraphicsState()
-        path.addClip()
-        let around = NSBezierPath(rect: path.bounds.insetBy(dx: -20, dy: -20))
-        around.append(path)
+        TaskImages.continuous(key, 4.5).addClip()
+        // The hole is a little wider than the clip: the black that casts the
+        // shadow must not touch the edge, or it leaves a ragged dark fringe.
+        let around = NSBezierPath(rect: key.insetBy(dx: -20, dy: -20))
+        around.append(TaskImages.continuous(key.insetBy(dx: -1, dy: -1), 5.5))
         around.windingRule = .evenOdd
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(alpha)
-        shadow.shadowBlurRadius = blur
-        shadow.shadowOffset = NSSize(width: 0, height: -drop)
+        shadow.shadowBlurRadius = 2.5
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
         shadow.set()
         NSColor.black.setFill()
         around.fill()
