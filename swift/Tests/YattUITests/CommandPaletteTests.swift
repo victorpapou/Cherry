@@ -26,7 +26,7 @@ final class CommandPaletteTests: XCTestCase {
         defer { palette.close() }
         let panel = try XCTUnwrap(palette.field.window)
         XCTAssertGreaterThan(panel.level.rawValue, window.level.rawValue)
-        XCTAssertTrue(palette.field.superview?.subviews.first is GlassMenu.ConcentricView)
+        XCTAssertTrue(palette.field.superview?.subviews.first is PalettePlate)
     }
 
     /// ⌘P flashed and shut: `deminiaturize` on an open window made it key late.

@@ -87,11 +87,25 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         case item(PaletteItem)
     }
 
-    static let size = NSSize(width: 560, height: 420)
-    private static let fieldHeight: CGFloat = 52
+    /// The owner's reference (2026-12-22), in points: one 8 pt inset round
+    /// the list, icons on the magnifier's axis, rows concentric to the plate.
+    static let width: CGFloat = 632
+    static let maxHeight: CGFloat = 440
+    static let radius: CGFloat = 24
+    static let inset: CGFloat = 8
+    private static let fieldHeight: CGFloat = 56
+    private static let rowHeight: CGFloat = 36
+    private static let headerHeight: CGFloat = 28
+    private static let rowGap: CGFloat = 2
+    /// The icons' axis, from the plate's edge.
+    static let axis: CGFloat = 28
+    /// Room round the plate for its shadow.
+    private static let margin: CGFloat = 64
 
     private let panel: GlassMenu.KeyPanel
-    private let root: NSView
+    /// Shadow, glass and everything on it: it grows and shrinks with the list.
+    private let card = NSView()
+    private let root = NSView()
     let field = NSTextField()
     private let table = NSTableView()
     private let scroll = NSScrollView()
@@ -104,11 +118,13 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     var isOpen: Bool { panel.isVisible }
 
     override init() {
+        let width = Self.width
+        let height = Self.maxHeight
+        let margin = Self.margin
         panel = GlassMenu.KeyPanel(
-            contentRect: NSRect(origin: .zero, size: Self.size),
+            contentRect: NSRect(x: 0, y: 0, width: width + margin * 2, height: height + margin * 2),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )
-        root = NSView(frame: NSRect(origin: .zero, size: Self.size))
         super.init()
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -116,57 +132,77 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = true
         panel.isRestorable = false
-        let margin = GlassMenu.margin
-        panel.setContentSize(NSSize(width: Self.size.width + margin * 2, height: Self.size.height + margin * 2))
-        let glass = NSGlassEffectView(frame: NSRect(origin: NSPoint(x: margin, y: margin), size: Self.size))
-        glass.cornerRadius = GlassMenu.radius
+
+        let full = NSRect(x: 0, y: 0, width: width, height: height)
+        card.frame = full.offsetBy(dx: margin, dy: margin)
+        let shadow = PaletteShadow(frame: full)
+        shadow.autoresizingMask = [.width, .height]
+        card.addSubview(shadow)
+        let glass = NSGlassEffectView(frame: full)
+        glass.cornerRadius = Self.radius
+        glass.autoresizingMask = [.width, .height]
+        root.frame = full
         glass.contentView = root
-        panel.contentView?.addSubview(glass)
-        // Clear glass let the board's words through the list: the palette
-        // read as if the window lay over it.
-        let plate = GlassMenu.ConcentricView(cornerRadius: GlassMenu.radius)
-        plate.fill = .windowBackgroundColor.withAlphaComponent(0.92)
-        plate.frame = root.bounds
+        card.addSubview(glass)
+        panel.contentView?.addSubview(card)
+
+        // Clear glass let the board's words through the list: a plate, a
+        // little see-through, with the thin edge.
+        let plate = PalettePlate(frame: full)
+        plate.autoresizingMask = [.width, .height]
         root.addSubview(plate)
 
-        let width = Self.size.width
-        let top = Self.size.height - Self.fieldHeight
-        field.frame = NSRect(x: 18, y: top + (Self.fieldHeight - 24) / 2, width: width - 36, height: 24)
+        // Everything hangs from the top; only the list's height changes.
+        let top = height - Self.fieldHeight
+        let glyph = NSImageView(frame: NSRect(x: Self.axis - 11, y: top + (Self.fieldHeight - 22) / 2, width: 22, height: 22))
+        glyph.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+        glyph.contentTintColor = .labelColor
+        glyph.autoresizingMask = .minYMargin
+        root.addSubview(glyph)
+
+        field.frame = NSRect(x: 55, y: top + (Self.fieldHeight - 22) / 2, width: width - 55 - 20, height: 22)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 18)
+        field.font = .systemFont(ofSize: 17)
         field.textColor = .labelColor
         field.placeholderString = L10n.text("palette-placeholder")
         field.delegate = self
+        field.autoresizingMask = .minYMargin
         root.addSubview(field)
 
         let rule = NSBox(frame: NSRect(x: 0, y: top, width: width, height: 1))
         rule.boxType = .separator
+        rule.autoresizingMask = .minYMargin
         root.addSubview(rule)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("palette"))
-        column.width = width - 16
+        column.width = width - Self.inset * 2
         table.addTableColumn(column)
         table.headerView = nil
         table.backgroundColor = .clear
-        table.style = .inset
-        table.intercellSpacing = .zero
+        table.style = .plain
+        table.intercellSpacing = NSSize(width: 0, height: Self.rowGap)
         table.refusesFirstResponder = true
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.action = #selector(clicked)
-        scroll.frame = NSRect(x: 0, y: 8, width: width, height: top - 8)
+        // The table pads half the gap above its first and below its last row.
+        let edge = Self.inset - Self.rowGap / 2
+        scroll.frame = NSRect(x: Self.inset, y: edge, width: width - Self.inset * 2, height: top - edge * 2)
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.autoresizingMask = .height
         root.addSubview(scroll)
 
         empty.textColor = .secondaryLabelColor
         empty.alignment = .center
-        empty.frame = NSRect(x: 0, y: top / 2, width: width, height: 18)
+        empty.frame = NSRect(x: 0, y: (Self.rowHeight + Self.inset * 2 - 18) / 2, width: width, height: 18)
         root.addSubview(empty)
 
         NotificationCenter.default.addObserver(
@@ -206,11 +242,11 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         field.stringValue = ""
         refresh()
         let frame = window.frame
-        let margin = GlassMenu.margin
         panel.setFrameOrigin(NSPoint(
-            x: (frame.midX - Self.size.width / 2 - margin).rounded(),
-            y: (frame.maxY - min(120, frame.height * 0.15) - Self.size.height - margin).rounded()
+            x: (frame.midX - Self.width / 2 - Self.margin).rounded(),
+            y: (frame.maxY - min(120, frame.height * 0.15) - Self.maxHeight - Self.margin).rounded()
         ))
+        size(animated: false)
         panel.appearance = window.appearance
         panel.contentView?.alphaValue = 0
         window.addChildWindow(panel, ordered: .above)
@@ -251,6 +287,23 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         empty.isHidden = !rows.isEmpty
         if let first = rows.indices.first(where: { isItem($0) }) { select(first) }
         table.scroll(.zero)
+        size(animated: panel.isVisible)
+    }
+
+    /// The card ends one inset under its last row; its top stays put.
+    private func size(animated: Bool) {
+        var list = rows.indices.reduce(CGFloat(0)) { $0 + tableView(table, heightOfRow: $1) + Self.rowGap }
+        list = rows.isEmpty ? Self.rowHeight + Self.rowGap : list
+        let edge = Self.inset - Self.rowGap / 2
+        let height = min(Self.maxHeight, Self.fieldHeight + list + edge * 2).rounded()
+        let frame = NSRect(
+            x: Self.margin, y: Self.margin + Self.maxHeight - height, width: Self.width, height: height
+        )
+        if animated {
+            Glide.frame(card, to: frame, spring: Motion.faster.eased)
+        } else {
+            card.frame = frame
+        }
     }
 
     private func isItem(_ row: Int) -> Bool {
@@ -306,8 +359,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        isItem(row) ? 32 : 26
+        isItem(row) ? Self.rowHeight : Self.headerHeight
     }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PaletteRow() }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { isItem(row) }
 
@@ -323,7 +378,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
             icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
             icon.contentTintColor = .secondaryLabelColor
             let title = NSTextField(labelWithString: item.title)
-            title.font = .systemFont(ofSize: 13)
+            title.font = .systemFont(ofSize: 14)
             title.textColor = .labelColor
             let detail = NSTextField(labelWithString: item.detail)
             detail.font = .systemFont(ofSize: 11)
@@ -333,7 +388,80 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     }
 }
 
-/// Icon, title, and the detail at the far end; both lines cut at the tail.
+/// The soft shadow under the plate, cut out beneath it so it does not show
+/// through.
+private final class PaletteShadow: NSView {
+    private let cut = CAShapeLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.22
+        layer?.shadowRadius = 28
+        layer?.shadowOffset = CGSize(width: 0, height: -12)
+        cut.fillRule = .evenOdd
+        layer?.mask = cut
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let shape = NSBezierPath.smooth(bounds, radius: CommandPalette.radius).cgPath
+        let hole = CGMutablePath()
+        hole.addRect(bounds.insetBy(dx: -100, dy: -100))
+        hole.addPath(shape)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.shadowPath = shape
+        cut.path = hole
+        CATransaction.commit()
+    }
+}
+
+/// The plate's fill, a little see-through, and its hairline edge.
+final class PalettePlate: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        layerContentsRedrawPolicy = .duringViewResize
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.withAlphaComponent(0.9).setFill()
+        NSBezierPath.smooth(bounds, radius: CommandPalette.radius).fill()
+        let edge = NSBezierPath.smooth(bounds.insetBy(dx: 0.25, dy: 0.25), radius: CommandPalette.radius - 0.25)
+        edge.lineWidth = 0.5
+        NSColor.separatorColor.setStroke()
+        edge.stroke()
+    }
+}
+
+/// A quiet plate under the chosen line, concentric to the card's corner.
+private final class PaletteRow: NSTableRowView {
+    override var isEmphasized: Bool {
+        get { false }
+        set {}
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.06).setFill()
+        NSBezierPath.smooth(bounds, radius: CommandPalette.radius - CommandPalette.inset).fill()
+    }
+}
+
+/// Icon on the magnifier's axis, title, and the detail at the far end; both
+/// lines cut at the tail.
 private final class PaletteCell: NSTableCellView {
     init(leading: NSImageView?, title: NSTextField, detail: NSTextField?) {
         super.init(frame: .zero)
@@ -346,17 +474,18 @@ private final class PaletteCell: NSTableCellView {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
+        let axis = CommandPalette.axis - CommandPalette.inset
         if let leading {
             NSLayoutConstraint.activate([
-                leading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-                leading.widthAnchor.constraint(equalToConstant: 18),
-                title.leadingAnchor.constraint(equalTo: leading.trailingAnchor, constant: 8),
+                leading.centerXAnchor.constraint(equalTo: leadingAnchor, constant: axis),
+                leading.widthAnchor.constraint(equalToConstant: 20),
+                title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: axis + 18),
             ])
         } else {
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2).isActive = true
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: axis - 8).isActive = true
         }
         guard let detail else {
-            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -2).isActive = true
+            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12).isActive = true
             return
         }
         detail.alignment = .right
@@ -364,8 +493,8 @@ private final class PaletteCell: NSTableCellView {
         title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         NSLayoutConstraint.activate([
             detail.leadingAnchor.constraint(greaterThanOrEqualTo: title.trailingAnchor, constant: 8),
-            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
-            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 240),
+            detail.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
             detail.widthAnchor.constraint(greaterThanOrEqualToConstant: detail.stringValue.isEmpty ? 0 : 120),
         ])
     }
