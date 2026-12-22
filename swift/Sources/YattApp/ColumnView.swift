@@ -3657,14 +3657,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         ) else { return }
 
         var lineColor = Palette.treeLine
-        // A page stands on the pane's grey as well as on white, where the
-        // board's opaque mix all but vanished: its dot stays translucent and
-        // takes the ground under it (owner 2026-12-23). Lines keep the mix,
-        // their shared segments would add up.
-        if !(isPage && TreeStyle.current == .dots) {
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                lineColor = Palette.opaqueTreeLine()
-            }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            lineColor = Palette.opaqueTreeLine()
         }
         // Everything moves along the path (owner 2026-12-13): the turn into a
         // lit task runs back the way a moved branch runs out. Dots only fade.
@@ -3674,6 +3668,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let way = TreeStyle.current == .elbows ? 0
             : box.width > 1 ? max(box.height - 6, 0) / (box.height + box.width) : 1
         let length = shown.length * (way + (1 - way) * max(min(shown.inside, 1), 0))
+        if isPage, dots {
+            placeDot(rows[index].taskId, in: box, alpha: max(min(shown.inside, shown.length), 0))
+            return
+        }
         context.saveGState()
         context.setStrokeColor(lineColor.cgColor)
         context.setLineWidth(Layout.treeLineWidth)
@@ -3688,6 +3686,42 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             context.strokePath()
         }
         context.restoreGState()
+    }
+
+    /// A page's dots, by task.
+    private var blendDots: [String: CALayer] = [:]
+
+    /// A page stands on the pane's material, where the board's opaque mix all
+    /// but vanished: its dot blends with whatever is under it, as the grey of
+    /// the pane's buttons does (owner 2026-12-23).
+    private func placeDot(_ id: String, in box: CGRect, alpha: CGFloat) {
+        guard let overlay else { return }
+        overlay.wantsLayer = true
+        overlay.layerUsesCoreImageFilters = true
+        let dot = blendDots[id] ?? CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if dot.superlayer !== overlay.layer { overlay.layer?.addSublayer(dot) }
+        dot.frame = overlay.convert(box, from: self)
+        dot.cornerRadius = box.width / 2
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            dot.backgroundColor = Palette.treeLine.cgColor
+        }
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        dot.compositingFilter = dark ? "plusL" : "plusD"
+        dot.opacity = Float(alpha)
+        CATransaction.commit()
+        blendDots[id] = dot
+    }
+
+    /// Dots whose row has no connector to draw any more.
+    private func dropStaleDots() {
+        for (id, dot) in blendDots {
+            let row = rows.first { $0.taskId == id }
+            if let row, row.depth > 0, row.id != liftedRow, !hidesTree, !folded, TreeStyle.current == .dots { continue }
+            dot.removeFromSuperlayer()
+            blendDots[id] = nil
+        }
     }
 
     /// Top of the first text line of the nearest preceding task one level up.
@@ -4109,6 +4143,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
         }
         defer { updateWiggleTimer() }
+        dropStaleDots()
         drawDecorations(in: dirtyRect, context: context)
         // TextKit 2 gives the last paragraph no layout fragment of its own
         // when it is empty (the text ends with "\n"): it is the extra line of
