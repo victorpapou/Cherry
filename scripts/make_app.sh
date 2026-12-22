@@ -128,7 +128,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-cp assets/Cherry.icns assets/Assets.car "$APP/Contents/Resources/"
+cp assets/Cherry.icns assets/Assets.car assets/AppIconLight.png assets/AppIconDark.png "$APP/Contents/Resources/"
 
 # Preserve the framework's symlinks: a followed symlink breaks its signature.
 ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"

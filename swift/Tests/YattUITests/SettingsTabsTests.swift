@@ -28,14 +28,14 @@ final class SettingsTabsTests: XCTestCase {
                        "at rest the pill lies on the first page")
         XCTAssertEqual(strip.pillFrame.width, Metrics.tab.width, accuracy: 0.5)
 
-        strip.select(.pomodoro, animated: false)
+        strip.select(.look, animated: false)
         let next = Metrics.tab.width + SettingsTabs.gap
         XCTAssertEqual(strip.pillFrame.minX, next, accuracy: 0.5,
                        "told still, the pill lands on the second page at once")
         XCTAssertEqual(strip.openFrame.minX, next, accuracy: 0.5,
                        "the open page's own frame rides with it")
 
-        strip.select(.look, animated: false)
+        strip.select(.pomodoro, animated: false)
         XCTAssertEqual(strip.pillFrame.minX, 2 * next, accuracy: 0.5)
     }
 

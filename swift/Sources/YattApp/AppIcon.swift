@@ -2,7 +2,9 @@ import AppKit
 import YattUI
 
 /// The app's own icon (owner 2026-12-22): the light one ships as the
-/// bundle's, the dark one sits beside it in `Assets.car`.
+/// bundle's. The app's own pictures of both are the system's renders saved
+/// as they are: taken from `Assets.car`, an icon comes out in macOS 26's
+/// look on macOS 27 too, with lights on two opposite corners.
 ///
 /// The running app wears the choice; the closed one, and what the system
 /// draws itself (Finder, notifications), stay with the bundle's: a custom
@@ -24,15 +26,20 @@ enum AppIcon: String, CaseIterable {
 
     var asset: String {
         switch self {
-        case .light: "Cherry"
-        case .dark: "CherryDark"
+        case .light: "AppIconLight"
+        case .dark: "AppIconDark"
         }
     }
 
-    @MainActor var image: NSImage { NSImage(named: asset) ?? NSApp.applicationIconImage }
+    private static let images: [AppIcon: NSImage] = Dictionary(uniqueKeysWithValues: allCases.compactMap { icon in
+        Bundle.main.url(forResource: icon.asset, withExtension: "png")
+            .flatMap(NSImage.init(contentsOf:)).map { (icon, $0) }
+    })
+
+    @MainActor var image: NSImage { Self.images[self] ?? NSApp.applicationIconImage }
 
     /// `nil` gives the Dock back the bundle's own icon.
     @MainActor func apply() {
-        NSApp.applicationIconImage = self == .light ? nil : NSImage(named: asset)
+        NSApp.applicationIconImage = self == .light ? nil : Self.images[self]
     }
 }

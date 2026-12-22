@@ -284,6 +284,7 @@ public enum L10n {
         public static var pageGeneral: String { L10n.text("settings-page-general") }
         public static var pagePomodoro: String { L10n.text("settings-page-pomodoro") }
         public static var pageLook: String { L10n.text("settings-page-look") }
+        public static var pageLinks: String { L10n.text("settings-page-links") }
         public static var sectionTasks: String { L10n.text("settings-section-tasks") }
         public static var autoMoveDone: String { L10n.text("settings-auto-move-done") }
         public static var sectionSpaces: String { L10n.text("settings-section-spaces") }
@@ -322,7 +323,6 @@ public enum L10n {
         public static var theme: String { L10n.text("settings-theme") }
         public static var accent: String { L10n.text("settings-accent") }
         public static var icon: String { L10n.text("settings-icon") }
-        public static var sectionStyling: String { L10n.text("settings-section-styling") }
         public static var spaceAccent: String { L10n.text("settings-space-accent") }
         public static var sectionNested: String { L10n.text("settings-section-nested") }
         public static var sectionBlocker: String { L10n.text("settings-section-blocker") }

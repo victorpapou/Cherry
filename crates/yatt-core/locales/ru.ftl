@@ -157,6 +157,7 @@ settings-window-title = Настройки
 settings-page-general = Общие
 settings-page-pomodoro = Помидор
 settings-page-look = Доска
+settings-page-links = Связи
 
 # Страница «Общие».
 settings-section-tasks = Задачи
@@ -201,7 +202,6 @@ settings-section-appearance = Оформление
 settings-theme = Тема
 settings-accent = Акцент
 settings-icon = Иконка приложения
-settings-section-styling = Стилизация
 settings-space-accent = Акцент цветом спейса
 settings-section-nested = Вложенные
 

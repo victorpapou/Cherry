@@ -159,6 +159,7 @@ settings-window-title = Settings
 settings-page-general = General
 settings-page-pomodoro = Pomodoro
 settings-page-look = Board
+settings-page-links = Links
 
 # General page.
 settings-section-tasks = Tasks
@@ -203,7 +204,6 @@ settings-section-appearance = Appearance
 settings-theme = Theme
 settings-accent = Accent
 settings-icon = App icon
-settings-section-styling = Styling
 settings-space-accent = Accent from the space's colour
 settings-section-nested = Nested
 

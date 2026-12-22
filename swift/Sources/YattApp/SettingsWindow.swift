@@ -295,6 +295,27 @@ final class TreeTile: ChoiceTile {
 final class IconTile: ChoiceTile {
     let icon: AppIcon
 
+    /// Soft colour behind the icon, a warm one under the light icon and a
+    /// deep one under the dark (owner 2026-12-22).
+    // DESIGN-TODO: the mesh's colours are mine; there is no Sketch frame.
+    private static let meshes: [AppIcon: NSImage] = Dictionary(uniqueKeysWithValues: AppIcon.allCases.compactMap { icon in
+        let hex: [UInt32] = switch icon {
+        case .light: [0xFFE3C9, 0xFFC9BE, 0xF6B7D2, 0xFFD3A8, 0xFFB8A6, 0xD9B8F0, 0xFFEBCF, 0xF9C4C9, 0xBFC4F7]
+        case .dark: [0x3A2A5E, 0x5B2A55, 0x8A2F45, 0x23264F, 0x4A2450, 0x6E2A3E, 0x161C38, 0x2A2148, 0x43203F]
+        }
+        let mesh = MeshGradient(
+            width: 3, height: 3,
+            points: [[0, 0], [0.55, 0], [1, 0], [0, 0.45], [0.4, 0.6], [1, 0.4], [0, 1], [0.6, 1], [1, 1]],
+            colors: hex.map {
+                Color(.sRGB, red: Double($0 >> 16 & 255) / 255, green: Double($0 >> 8 & 255) / 255,
+                    blue: Double($0 & 255) / 255)
+            }
+        ).frame(width: size.width - 8, height: 56)
+        let renderer = ImageRenderer(content: mesh)
+        renderer.scale = 2
+        return renderer.nsImage.map { (icon, $0) }
+    })
+
     init(_ icon: AppIcon) {
         self.icon = icon
         super.init(name: icon.title)
@@ -309,31 +330,9 @@ final class IconTile: ChoiceTile {
     }
 
     override func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {
-        // DESIGN-TODO: the wallpaper is drawn after the owner's picture of
-        // Rex; there is no Sketch frame for it.
-        NSGradient(
-            starting: NSColor(srgbRed: 0.06, green: 0.36, blue: 0.66, alpha: 1),
-            ending: NSColor(srgbRed: 0.02, green: 0.17, blue: 0.42, alpha: 1)
-        )?.draw(in: picture, angle: 60)
-        // Broad facets of light, as folded paper; in shares of the plate.
-        let facets: [(alpha: CGFloat, points: [(CGFloat, CGFloat)])] = [
-            (0.10, [(0, 0), (0.34, 0), (0.12, 1), (0, 1)]),
-            (0.07, [(0.34, 0), (0.62, 0), (1, 0.7), (1, 1), (0.8, 1)]),
-            (0.09, [(0.86, 0), (1, 0), (1, 0.45)]),
-            (0.06, [(0.12, 1), (0.5, 0.35), (0.62, 1)]),
-        ]
-        for facet in facets {
-            let path = NSBezierPath()
-            for (index, point) in facet.points.enumerated() {
-                let at = NSPoint(
-                    x: picture.minX + point.0 * picture.width, y: picture.minY + point.1 * picture.height
-                )
-                if index == 0 { path.move(to: at) } else { path.line(to: at) }
-            }
-            path.close()
-            NSColor.white.withAlphaComponent(facet.alpha).setFill()
-            path.fill()
-        }
+        Self.meshes[icon]?.draw(
+            in: picture, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+        )
         // The icon's own plate is 40 pt: the image has its shadow's air round
         // it. It swells once on the way to being picked, and rests the same.
         let side: CGFloat = 50 * (chosen ? 1 + 0.24 * fill * (1 - fill) : 1)
@@ -481,13 +480,14 @@ final class SettingsModel: ObservableObject {
     var onReleaseHistory: () -> Void = {}
 
     enum Page: String, CaseIterable {
-        case general, pomodoro, look
+        case general, look, pomodoro, links
 
         var title: String {
             switch self {
             case .general: L10n.Settings.pageGeneral
             case .pomodoro: L10n.Settings.pagePomodoro
             case .look: L10n.Settings.pageLook
+            case .links: L10n.Settings.pageLinks
             }
         }
 
@@ -495,7 +495,8 @@ final class SettingsModel: ObservableObject {
             switch self {
             case .general: "gearshape.fill"
             case .pomodoro: "timer"
-            case .look: "paintbrush.fill"
+            case .look: "checklist"
+            case .links: "link"
             }
         }
 
@@ -504,6 +505,7 @@ final class SettingsModel: ObservableObject {
             case .general: .gray
             case .pomodoro: .red
             case .look: .blue
+            case .links: .green
             }
         }
     }
@@ -868,6 +870,7 @@ private struct SettingsView: View {
             plane(.general) { general }
             plane(.pomodoro) { pomodoro }
             plane(.look) { look }
+            plane(.links) { links }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // One accent for the whole project (owner 2026-12-16): the value
@@ -993,50 +996,36 @@ private struct SettingsView: View {
 
     private var general: some View {
         Group {
-            Titled(L10n.Settings.sectionTasks) {
+            Titled(L10n.Settings.sectionAppearance) {
                 Card {
-                    toggle(L10n.Settings.autoMoveDone, Binding(
-                        get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
-                    ))
-                }
-            }
-            Titled(L10n.Settings.sectionSpaces) {
-                SwipeDemo(on: swipeSpaces)
-                    .frame(height: 120)
-                    .island()
-                    .opacity(swipeSpaces ? 1 : 0.4)
-                Card {
-                    toggle(L10n.Settings.swipeSpaces, $swipeSpaces)
-                }
-            }
-            Titled(L10n.Settings.sectionFocus) {
-                Card {
-                    toggle(L10n.Settings.focusWindow, Binding(get: { focusOn }, set: {
-                                focusOn = $0
-                                NotificationCenter.default.post(name: FocusMode.changed, object: nil)
-                            }))
-                    toggle(L10n.Settings.focusOnPomodoro, $focusAuto)
-                }
-            }
-            Titled(L10n.Settings.sectionAgents) {
-                Card {
-                    toggle(L10n.Settings.agentsAccess, Binding(get: { agents }, set: {
-                        let on = $0
-                        agents = on
-                        UserDefaults.standard.set(on, forKey: AgentSocket.key)
-                        copied = ""
-                        NotificationCenter.default.post(name: AgentSocket.changed, object: nil)
-                    }))
-                    if agents {
-                        Row(L10n.Settings.serverAddress) { copy(AgentHTTP.address, shown: AgentHTTP.address) }
-                        Row(L10n.Settings.claudeCommand) {
-                            copy("claude mcp add --transport http Cherry \(AgentHTTP.address)")
-                        }
+                    menu(L10n.Settings.theme, Binding(get: { model.theme }, set: {
+                        model.theme = $0
+                        UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
+                        $0.apply()
+                    }), AppTheme.allCases) { $0.title }
+                    toggle(L10n.Settings.spaceAccent, Binding(get: { model.spaceAccent }, set: {
+                        model.spaceAccent = $0
+                        SpaceAccent.isOn = $0
+                        model.onSpaceAccent()
+                        // While off the switch presses straight into the space's
+                        // colour; while on it rests in it (owner 2026-12-16).
+                    }), tint: Color(nsColor: model.spaceAccent
+                        ? model.accentColor : model.spaceColor))
+                    if !model.spaceAccent {
+                        // The choice only hides: the saved accent comes back
+                        // with the toggle (owner 2026-12-16).
+                        Row(L10n.Settings.accent) { swatches }
                     }
                 }
             }
-            // DESIGN-TODO: no Notion settings in Sketch; the page's own rows.
-            Titled("Notion") { NotionSettings() }
+            Titled(L10n.Settings.icon) {
+                Card {
+                    TilePictures(accent: model.accent, tiles: { AppIcon.allCases.map(IconTile.init) })
+                        .frame(height: ChoiceTile.size.height)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                }
+            }
             Titled(L10n.Settings.sectionApp) {
                 Card {
                     Row(L10n.Settings.version) {
@@ -1103,6 +1092,15 @@ private struct SettingsView: View {
                 .disabled(!model.sound)
             }
         }
+        Titled(L10n.Settings.sectionFocus) {
+            Card {
+                toggle(L10n.Settings.focusWindow, Binding(get: { focusOn }, set: {
+                            focusOn = $0
+                            NotificationCenter.default.post(name: FocusMode.changed, object: nil)
+                        }))
+                toggle(L10n.Settings.focusOnPomodoro, $focusAuto)
+            }
+        }
         Titled(L10n.Settings.sectionTracking) {
             Card {
                 menu(
@@ -1120,38 +1118,11 @@ private struct SettingsView: View {
     }
 
     @ViewBuilder private var look: some View {
-        Titled(L10n.Settings.sectionAppearance) {
+        Titled(L10n.Settings.sectionTasks) {
             Card {
-                menu(L10n.Settings.theme, Binding(get: { model.theme }, set: {
-                    model.theme = $0
-                    UserDefaults.standard.set($0.rawValue, forKey: AppTheme.key)
-                    $0.apply()
-                }), AppTheme.allCases) { $0.title }
-                if !model.spaceAccent {
-                    // The choice only hides: the saved accent comes back
-                    // with the toggle (owner 2026-12-16).
-                    Row(L10n.Settings.accent) { swatches }
-                }
-            }
-        }
-        Titled(L10n.Settings.icon) {
-            Card {
-                TilePictures(accent: model.accent, tiles: { AppIcon.allCases.map(IconTile.init) })
-                    .frame(height: ChoiceTile.size.height)
-                    .padding(.top, 8)
-                    .padding(.bottom, 10)
-            }
-        }
-        Titled(L10n.Settings.sectionStyling) {
-            Card {
-                toggle(L10n.Settings.spaceAccent, Binding(get: { model.spaceAccent }, set: {
-                    model.spaceAccent = $0
-                    SpaceAccent.isOn = $0
-                    model.onSpaceAccent()
-                    // While off the switch presses straight into the space's
-                    // colour; while on it rests in it (owner 2026-12-16).
-                }), tint: Color(nsColor: model.spaceAccent
-                    ? model.accentColor : model.spaceColor))
+                toggle(L10n.Settings.autoMoveDone, Binding(
+                    get: { model.autoMoveDone }, set: { model.autoMoveDone = $0; model.onAutoMove($0) }
+                ))
             }
         }
         Titled(L10n.Settings.sectionNested) {
@@ -1169,6 +1140,38 @@ private struct SettingsView: View {
                 .padding(.bottom, 10)
             }
         }
+        Titled(L10n.Settings.sectionSpaces) {
+            SwipeDemo(on: swipeSpaces)
+                .frame(height: 120)
+                .island()
+                .opacity(swipeSpaces ? 1 : 0.4)
+            Card {
+                toggle(L10n.Settings.swipeSpaces, $swipeSpaces)
+            }
+        }
+    }
+
+    /// What talks to other programs.
+    @ViewBuilder private var links: some View {
+        Titled(L10n.Settings.sectionAgents) {
+            Card {
+                toggle(L10n.Settings.agentsAccess, Binding(get: { agents }, set: {
+                    let on = $0
+                    agents = on
+                    UserDefaults.standard.set(on, forKey: AgentSocket.key)
+                    copied = ""
+                    NotificationCenter.default.post(name: AgentSocket.changed, object: nil)
+                }))
+                if agents {
+                    Row(L10n.Settings.serverAddress) { copy(AgentHTTP.address, shown: AgentHTTP.address) }
+                    Row(L10n.Settings.claudeCommand) {
+                        copy("claude mcp add --transport http Cherry \(AgentHTTP.address)")
+                    }
+                }
+            }
+        }
+        // DESIGN-TODO: no Notion settings in Sketch; the page's own rows.
+        Titled("Notion") { NotionSettings() }
     }
 
     private var swatches: some View {
