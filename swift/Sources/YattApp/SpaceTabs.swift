@@ -2889,6 +2889,8 @@ final class TabPlate: NSView {
     private var hostedAt = 0
     private var spots: [NSRect] = []
     var onRightClick: (() -> Void)?
+    /// A plate that is only drawn: the pointer goes through it.
+    var passes = false
     var onPress: ((NSEvent) -> Void)?
     var onDrag: ((NSEvent) -> Void)?
     var onRelease: ((NSEvent) -> Void)?
@@ -2903,6 +2905,7 @@ final class TabPlate: NSView {
     /// The glass's own views would let a press fall through to the window,
     /// which then moved instead of the tab.
     override func hitTest(_ point: NSPoint) -> NSView? {
+        if passes { return nil }
         // Inside the glass, so that it feels the touch itself; the press
         // climbs from there to the plate.
         let hit = super.hitTest(point)

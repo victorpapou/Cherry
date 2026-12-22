@@ -196,9 +196,16 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             onSettings?()
             return false
         }
-        return switch items[row] {
-        case .gap: false
-        case .archive, .space, .addSpace: true
+        switch items[row] {
+        case .gap: return false
+        case .archive, .space: return true
+        case .addSpace:
+            // A command, not a place: the plate never moves here. It runs
+            // once the click is over, not inside the table's tracking of it.
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated { self?.onAddSpace?() }
+            }
+            return false
         }
     }
 
@@ -237,10 +244,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             } else {
                 onSpace?(id)
             }
-        case .addSpace:
-            // A command, not a place: the selection goes back.
-            reload()
-            onAddSpace?()
+        case .addSpace: break
         }
     }
 }
@@ -259,6 +263,8 @@ private final class SidebarTable: NSTableView {
             .insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
         let glass = plate ?? {
             let glass = TabPlate()
+            // Only a picture here: the row over it takes every click.
+            glass.passes = true
             plate = glass
             return glass
         }()
