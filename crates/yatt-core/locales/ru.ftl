@@ -204,6 +204,7 @@ settings-theme = Тема
 settings-accent = Акцент
 settings-icon = Иконка приложения
 settings-icon-yellow = Жёлтая
+settings-icon-classic = Классик
 settings-icon-basket = Много
 settings-space-accent = Акцент цветом спейса
 settings-section-nested = Вложенные

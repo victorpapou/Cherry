@@ -19,7 +19,7 @@ enum AppIcon: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .light: L10n.Theme.light
+        case .light: L10n.Settings.iconClassic
         case .dark: L10n.Theme.dark
         case .yellow: L10n.Settings.iconYellow
         case .basket: L10n.Settings.iconBasket

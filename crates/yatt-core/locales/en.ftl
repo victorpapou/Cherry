@@ -206,6 +206,7 @@ settings-theme = Theme
 settings-accent = Accent
 settings-icon = App icon
 settings-icon-yellow = Yellow
+settings-icon-classic = Classic
 settings-icon-basket = Many
 settings-space-accent = Accent from the space's colour
 settings-section-nested = Nested
