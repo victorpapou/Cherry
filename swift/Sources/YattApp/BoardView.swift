@@ -134,13 +134,12 @@ final class BoardView: NSView {
         refreshTimerBars()
     }
 
-    /// With the sidebar the bar's row over the board holds nothing but «?»,
+    /// With the sidebar the bar's row over the board holds nothing,
     /// so the columns' headers stand in it (owner 2026-12-22).
     var raised = false {
         didSet {
             guard raised != oldValue else { return }
             moveHead()
-            columnsContainer.helpRoom = raised ? Self.helpRoom : 0
             needsLayout = true
         }
     }
@@ -148,7 +147,7 @@ final class BoardView: NSView {
     /// 0 — the headers' own row under the bar, 1 — in the bar's row.
     private var lift: CGFloat = 0
     /// In the bar's row the headers are as tall as the bar: their middle on
-    /// the lights' line, «?» with the same margin above, below and beside.
+    /// the lights' line.
     private var headHeight: CGFloat {
         Layout.columnHeaderHeight + (Layout.titlebarHeight - Layout.columnHeaderHeight) * lift
     }
@@ -181,43 +180,6 @@ final class BoardView: NSView {
         }
         Glide.value(self, "head", from: lift, to: to, law: PointSpring(spring: Motion.normal.eased),
                     apply: apply, done: settle)
-    }
-
-    /// What «?» takes of the headers' row: itself and its margin.
-    private static let helpRoom = Layout.titlebarItemSize + Layout.toolbarSpacing
-
-    /// A header scrolled to the right edge goes out before «?», not under it.
-    private func maskForHelp() {
-        guard raised, columnsScroll.bounds.width > Self.helpRoom else {
-            columnsScroll.layer?.mask = nil
-            return
-        }
-        columnsScroll.wantsLayer = true
-        let bounds = columnsScroll.bounds
-        let head = headHeight - Layout.divider
-        let cut = bounds.width - Self.helpRoom
-        let fade: CGFloat = 24
-        // The layer counts from the top only when the view does.
-        let fromTop = columnsScroll.layer?.contentsAreFlipped() ?? columnsScroll.isFlipped
-        let headY = fromTop ? 0 : bounds.height - head
-        let mask = CALayer()
-        mask.frame = bounds
-        for rect in [
-            CGRect(x: 0, y: fromTop ? head : 0, width: bounds.width, height: bounds.height - head),
-            CGRect(x: 0, y: headY, width: cut - fade, height: head),
-        ] {
-            let solid = CALayer()
-            solid.frame = rect
-            solid.backgroundColor = .black
-            mask.addSublayer(solid)
-        }
-        let edge = CAGradientLayer()
-        edge.frame = CGRect(x: cut - fade, y: headY, width: fade, height: head)
-        edge.startPoint = CGPoint(x: 0, y: 0.5)
-        edge.endPoint = CGPoint(x: 1, y: 0.5)
-        edge.colors = [CGColor.black, CGColor.clear]
-        mask.addSublayer(edge)
-        columnsScroll.layer?.mask = mask
     }
 
     /// Where the columns' headers end.
@@ -646,10 +608,7 @@ final class BoardView: NSView {
 
     override func layout() {
         super.layout()
-        defer {
-            layoutHeaderRule()
-            maskForHelp()
-        }
+        defer { layoutHeaderRule() }
         // The sidebar came or went: the first column starts at its edge, not
         // where the old offset left it.
         if columnsScroll.frame.minX != columnsLead {
@@ -932,8 +891,6 @@ private final class ColumnsContainerView: NSView {
         return columnViews.first { $0.column == tracked }?.column
     }
 
-    /// The «+» steps left of «?» while the headers stand in its row.
-    var helpRoom: CGFloat = 0
     var headHeight = Layout.columnHeaderHeight {
         didSet {
             guard headHeight != oldValue else { return }
@@ -970,7 +927,7 @@ private final class ColumnsContainerView: NSView {
         // The «+» stands at the header's right edge, its ink on the margin.
         if let last = columnViews.last {
             addColumn.frame = NSRect(
-                x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5 - helpRoom,
+                x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5,
                 y: (headHeight - 24) / 2, width: 24, height: 24
             )
         }

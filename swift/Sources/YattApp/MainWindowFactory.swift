@@ -53,6 +53,8 @@ final class MainWindowFactory {
         /// The archive over the board, when the sidebar is away.
         var archivePopup: ArchiveWindow? { didSet { dressArchiveButton() } }
         weak var archiveButton: NSView?
+        /// Its place in the bar, gone with it once it has faded.
+        var archiveItem: NSToolbarItem? { window.toolbar?.items.first { $0.itemIdentifier == BoardToolbarDelegate.archiveID } }
         var archiveShutAt: TimeInterval = 0
 
         /// The scene's own callback (the AppDelegate wires it to the

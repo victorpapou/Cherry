@@ -463,36 +463,81 @@ final class SidebarTests: XCTestCase {
         }
     }
 
-    /// In the archive its own button had nowhere to lead.
-    func test_the_archive_button_leaves_while_the_archive_is_open() throws {
+    /// The archive stood in the sidebar and in the bar at once (owner
+    /// 2026-12-23): its button is there only with the sidebar away and the
+    /// archive shut, whatever the pane, the window's width and full screen.
+    func test_the_archive_has_one_way_in_at_a_time() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        let chrome = try XCTUnwrap(scene.window.delegate as? FullScreenChrome)
+        defer { chrome.set(full: false) }
+        let button = try XCTUnwrap(scene.archiveButton)
+        func check(_ shown: Bool, _ state: String) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+            XCTAssertEqual(!button.isHidden, shown, state)
+            XCTAssertEqual(button.alphaValue, shown ? 1 : 0, accuracy: 0.01, state)
+        }
+        for (full, pane, width) in [(false, false, 1173.0), (false, true, 1173), (false, false, 800), (true, true, 1173)] {
+            let state = "full \(full), pane \(pane), width \(width)"
+            scene.window.setContentSize(NSSize(width: width, height: 715))
+            scene.inspectorItem.isCollapsed = !pane
+            chrome.set(full: full)
+            check(true, "board, \(state)")
+            scene.showArchiveWindow()
+            check(false, "archive's window, \(state)")
+            scene.closeArchive()
+            check(true, "window shut, \(state)")
+            scene.setSidebar(true)
+            check(false, "sidebar, \(state)")
+            scene.showArchivePage()
+            check(false, "archive's page, \(state)")
+            scene.board.showLibrary(false)
+            check(false, "page shut, \(state)")
+            NotificationCenter.default.post(name: BoardStore.spaceChanged, object: nil)
+            check(false, "another space, \(state)")
+            scene.setSidebar(false)
+            check(true, "sidebar shut, \(state)")
+        }
+        // Turned back half way: it comes back whole.
+        scene.showArchiveWindow()
+        scene.closeArchive()
+        check(true, "turned back")
+    }
+
+    /// It went in one blink: a fade passes through the middle.
+    func test_the_archive_button_fades_by_steps() throws {
         let scene = makeScene()
         scene.window.orderFrontRegardless()
         defer { scene.window.orderOut(nil) }
         let button = try XCTUnwrap(scene.archiveButton)
-        func wait() { RunLoop.main.run(until: Date().addingTimeInterval(0.8)) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        for on in [true, false] {
+            var steps = [button.alphaValue]
+            scene.setSidebar(on)
+            let end = Date().addingTimeInterval(0.7)
+            while Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(1.0 / 120))
+                if button.alphaValue != steps.last { steps.append(button.alphaValue) }
+            }
+            XCTAssertGreaterThan(steps.filter { $0 > 0.1 && $0 < 0.9 }.count, 5, "\(steps)")
+            XCTAssertEqual(steps, on ? steps.sorted(by: >) : steps.sorted(), "it flickered")
+        }
+    }
+
+    /// With the button away its place is the headers': the last «+» stands at
+    /// the board's own margin and takes the click there.
+    func test_nothing_is_kept_empty_where_the_archive_button_was() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        let button = try XCTUnwrap(scene.archiveButton)
         let place = button.convert(button.bounds, to: nil)
         scene.setSidebar(true)
-        scene.sidebar?.item.isCollapsed = false
-        for (open, close) in [
-            ({ scene.showArchivePage() }, { scene.board.showLibrary(false) }),
-            ({ scene.showArchiveWindow() }, { scene.closeArchive() }),
-        ] as [(() -> Void, () -> Void)] {
-            XCTAssertFalse(button.isHidden)
-            open()
-            wait()
-            XCTAssertTrue(button.isHidden)
-            close()
-            wait()
-            XCTAssertFalse(button.isHidden)
-            XCTAssertEqual(button.alphaValue, 1, accuracy: 0.01)
-            XCTAssertEqual(button.convert(button.bounds, to: nil), place)
-        }
-        // Shut before it had faded: it comes back whole.
-        scene.showArchivePage()
-        scene.board.showLibrary(false)
-        wait()
-        XCTAssertFalse(button.isHidden)
-        XCTAssertEqual(button.alphaValue, 1, accuracy: 0.01)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        let head = try XCTUnwrap(scene.window.contentView?.superview)
+        let hit = try XCTUnwrap(head.hitTest(NSPoint(x: place.midX, y: place.midY)))
+        XCTAssertTrue(hit.isDescendant(of: scene.board), "\(type(of: hit)) swallows the header under it")
     }
 
     /// The line a long note was cut at stood 2 pt left of the others: its

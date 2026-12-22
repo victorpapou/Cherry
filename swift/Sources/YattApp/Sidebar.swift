@@ -772,17 +772,31 @@ extension MainWindowFactory.Scene {
         }
     }
 
-    /// In the archive its button has nowhere to lead: it fades out and keeps
-    /// its place, so nothing in the bar moves (owner 2026-12-23).
+    /// One rule (owner 2026-12-23: «их 2. нахуя их 2»): the bar's button
+    /// stands only while the sidebar, with its own row, is away and the
+    /// archive is not open.
+    var archiveButtonShown: Bool { !sidebarShown && archivePopup == nil && board.library == nil }
+
     func dressArchiveButton() {
         guard let button = archiveButton else { return }
-        let inside = archivePopup != nil || board.library != nil
-        if !inside { button.isHidden = false }
-        Glide.alpha(button, to: inside ? 0 : 1, law: Motion.fast.eased) { [weak self, weak button] in
+        let shown = archiveButtonShown
+        // Only a faded button leaves the bar: the bar's own holder would keep
+        // its sign and take the clicks meant for the header under it.
+        let settle = { [weak self, weak button] in
             guard let self else { return }
-            // Unseen, it takes no clicks.
-            button?.isHidden = archivePopup != nil || board.library != nil
+            button?.isHidden = !archiveButtonShown
+            archiveItem?.isHidden = !archiveButtonShown
         }
+        guard window.isVisible else {
+            Glide.stop(button, "alpha")
+            button.alphaValue = shown ? 1 : 0
+            return settle()
+        }
+        if shown {
+            archiveItem?.isHidden = false
+            button.isHidden = false
+        }
+        Glide.alpha(button, to: shown ? 1 : 0, law: Motion.slow.eased, done: settle)
     }
 
     /// The bar's button. Its own press already shut an open window by taking
@@ -856,6 +870,7 @@ extension MainWindowFactory.Scene {
                 self.board.tabScroller.isHidden = !shut
                 self.board.raised = !shut
                 if shut { self.board.showLibrary(false) }
+                self.dressArchiveButton()
                 if !FocusMode.isOn { SidebarPreference.isOn = !shut }
             }
         })
