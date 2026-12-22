@@ -315,10 +315,11 @@ final class CardView: NSView {
         place.lineBreakMode = .byTruncatingTail
         // The words melt away at their foot, as in the owner's picture.
         words.wantsLayer = true
-        // Smeared over the whole note, slow at first: no line shows where the
-        // melt begins (owner 2026-12-22).
-        fade.colors = (0...8).map { step in
-            NSColor.black.withAlphaComponent(1 - pow(CGFloat(step) / 8, 1.5)).cgColor
+        // Smeared over the whole note and eased at both ends: no line shows
+        // where the melt begins or where it is over (owner 2026-12-22).
+        fade.colors = (0...16).map { step in
+            let at = CGFloat(step) / 16
+            return NSColor.black.withAlphaComponent(1 - at * at * (3 - 2 * at)).cgColor
         }
         fade.startPoint = CGPoint(x: 0.5, y: 0)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
@@ -509,7 +510,9 @@ final class CardView: NSView {
             words.layer?.mask = whole > words.frame.height + 1 ? fade : nil
             fade.frame = words.bounds
         }
-        place.frame = NSRect(x: left, y: end + Card.gap, width: wide, height: height(place))
+        // Right under a bare name, its second line (owner 2026-12-22).
+        let foot = words.isHidden ? end : end + Card.gap
+        place.frame = NSRect(x: left, y: foot, width: wide, height: height(place))
         return (place.frame.maxY + Card.padding).rounded(.up)
     }
 
