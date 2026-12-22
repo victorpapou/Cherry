@@ -71,6 +71,22 @@ final class MotionAndDrumTests: XCTestCase {
 
     // MARK: - Animated (v1 value.rs)
 
+    /// After a rest the clock counted from its last motion: the first frame
+    /// was a 33 ms leap, and quick fades blinked (owner 2026-12-23).
+    @MainActor func test_the_clocks_first_step_after_a_rest_is_one_frame() {
+        let clock = DisplayClock()
+        func first() -> Double {
+            var steps: [Double] = []
+            clock.run { steps.append($0); return steps.count < 3 }
+            let end = Date().addingTimeInterval(1)
+            while steps.count < 3, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            return steps.first ?? .infinity
+        }
+        XCTAssertEqual(first(), 1.0 / 120, accuracy: 0.0001)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(first(), 1.0 / 120, accuracy: 0.0001, "it leapt over the rest")
+    }
+
     @MainActor
     func test_animated_lands_and_fires_done_once() {
         let clock = DisplayClock()

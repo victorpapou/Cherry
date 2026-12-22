@@ -152,6 +152,9 @@ final class DisplayClock {
 
     private func ensureFrames() {
         if frames != nil { return }
+        // Time at rest is not the motion's: counted, it made the first frame a
+        // leap of 33 ms, and short fades blinked (owner 2026-12-23).
+        last = 0
         // The link keeps `Frames` alive until stopped, so it is stopped.
         frames = Frames { [weak self] in
             guard let self else { return }
