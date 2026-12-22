@@ -3223,7 +3223,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // The page's box: left of the title, on its first line.
         if isTitleRow(index) {
             return CGRect(
-                x: originX + boxLead, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
+                x: originX - Self.pageEdge, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
                 width: Self.iconSize, height: Self.iconSize
             )
         }
@@ -4165,8 +4165,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private var titleLead: CGFloat { titleStep ?? textStep }
     /// The title alone may stand off the line of words (see `DetailPaneView.titleStep`).
     var titleStep: CGFloat?
-    /// The big checkbox from the signs' left edge (see `DetailPaneView.boxLead`).
-    var boxLead = -pageEdge
     /// From a sign to its words (see `DetailPaneView.textStep`).
     var textStep = Layout.paneTextStep
     /// The big checkbox shares the small signs' middle, so it stands this far

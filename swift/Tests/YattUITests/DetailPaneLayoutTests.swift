@@ -159,25 +159,24 @@ final class DetailPaneLayoutTests: XCTestCase {
         })
         defer { window.close() }
         let pane = try XCTUnwrap(window.contentView as? DetailPaneView)
-        // The big checkbox stands under the first light, edge to edge; the small
-        // signs middle to middle.
+        // Every sign stands under the first light, middle to middle.
         let editor = try XCTUnwrap(Self.editor(in: pane))
         let red = try XCTUnwrap(window.standardWindowButton(.closeButton))
         XCTAssertEqual(
-            editor.convert(try XCTUnwrap(editor.titleCheckRect()), to: nil).minX,
-            red.convert(red.bounds, to: nil).minX, accuracy: 0.25
+            editor.convert(try XCTUnwrap(editor.titleCheckRect()), to: nil).midX,
+            red.convert(red.bounds, to: nil).midX, accuracy: 0.25
         )
         XCTAssertEqual(
             editor.convert(editor.textContainerOrigin, to: nil).x + Layout.checkboxSize / 2,
             red.convert(red.bounds, to: nil).midX, accuracy: 0.25
         )
-        // The title starts where the second one ends, the other words at its edge.
+        // The title starts at the second one's middle, the other words at its edge.
         let middle = try XCTUnwrap(window.standardWindowButton(.miniaturizeButton))
         let style = try XCTUnwrap(editor.textStorage?.attribute(
             .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         XCTAssertEqual(
             editor.convert(editor.textContainerOrigin, to: nil).x + style.headIndent + Layout.letterBearing,
-            middle.convert(middle.bounds, to: nil).maxX, accuracy: 0.25
+            middle.convert(middle.bounds, to: nil).midX, accuracy: 0.25
         )
         XCTAssertEqual(
             editor.convert(editor.textContainerOrigin, to: nil).x + editor.textStep + Layout.letterBearing,
