@@ -108,6 +108,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// Where the scroller's knob stops, from the list's top and from its foot
     /// (the owner's mark, 2026-12-22).
     static let scrollStop: CGFloat = 23
+    static let scrollHead: CGFloat = 3
     private static let fieldHeight: CGFloat = 56
     private static let rowHeight = SpaceTabs.height
     private static let headerHeight: CGFloat = 28
@@ -560,12 +561,13 @@ final class PaletteWindow: NSObject {
 }
 
 /// The plate's material: the system's glass under a white tone (black on a
-/// The plates' list. The system holds a scroller away from round corners by
-/// its own measure; here the knob stops at the same distance from both ends.
+/// The palette's list. The knob stops clear of the plate's round corner at the
+/// foot; at the head, under the search line, it runs to the rule (owner
+/// 2026-12-22).
 final class PaletteScroll: NSScrollView {
     override func tile() {
         super.tile()
-        stopKnob(at: CommandPalette.scrollStop)
+        stopKnob(at: CommandPalette.scrollStop, top: CommandPalette.scrollHead)
     }
 }
 

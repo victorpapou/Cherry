@@ -75,12 +75,12 @@ final class SoftScrollView: NSScrollView {
 extension NSScrollView {
     /// The knob stops this far from both ends, less the 3 pt it keeps inside
     /// the scroller's own frame.
-    func stopKnob(at stop: CGFloat) {
+    func stopKnob(at stop: CGFloat, top: CGFloat? = nil) {
         guard let bar = verticalScroller else { return }
-        let end = stop - 3
+        let end = stop - 3, head = (top ?? stop) - 3
         var frame = bar.frame
-        frame.origin.y = end
-        frame.size.height = max(0, bounds.height - end * 2)
+        frame.origin.y = head
+        frame.size.height = max(0, bounds.height - head - end)
         bar.frame = frame
     }
 }

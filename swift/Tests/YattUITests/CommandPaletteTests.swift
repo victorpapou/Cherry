@@ -67,13 +67,13 @@ final class CommandPaletteTests: XCTestCase {
         let inset = CommandPalette.inset - 1
         XCTAssertEqual(scroll.frame.minY, 0)
         XCTAssertEqual(scroll.contentView.bounds.minY, -inset, accuracy: 0.5)
-        // The scroller: at the card's right edge, its knob stopping as far
-        // from the list's top as from its foot.
+        // The scroller: at the card's right edge, its knob running up to the
+        // rule and stopping clear of the round corner at the foot.
         let bar = try XCTUnwrap(scroll.verticalScroller)
         XCTAssertEqual(scroll.convert(bar.frame, to: scroll.superview).maxX, CommandPalette.width, accuracy: 1)
         scroll.tile()
         let slot = bar.convert(bar.rect(for: .knobSlot), to: scroll)
-        XCTAssertEqual(slot.minY, CommandPalette.scrollStop, accuracy: 0.5, "\(slot)")
+        XCTAssertEqual(slot.minY, CommandPalette.scrollHead, accuracy: 0.5, "\(slot)")
         XCTAssertEqual(scroll.bounds.height - slot.maxY, CommandPalette.scrollStop, accuracy: 0.5, "\(slot)")
         for _ in 1 ..< 30 { palette.step(1) }
         XCTAssertEqual(scroll.contentView.bounds.maxY, table.frame.maxY + inset, accuracy: 0.5)
