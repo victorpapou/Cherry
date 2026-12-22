@@ -100,7 +100,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// The archive stands in the same plate, wider for its cards.
     static let archiveWidth: CGFloat = 632
     static let maxHeight: CGFloat = 440
-    static let radius: CGFloat = 24
+    static let radius: CGFloat = 28
     static let inset: CGFloat = 8
     /// Where the scroller's knob stops, from the list's top and from its foot
     /// (the owner's mark, 2026-12-22).
@@ -578,6 +578,9 @@ final class PaletteScroll: NSScrollView {
 /// own (owner 2026-12-22). Every plate of ours that floats stands on it.
 final class PaletteMaterial: NSVisualEffectView {
     var radius = CommandPalette.radius { didSet { shape() } }
+    /// Over the blur, under the words: in light an off-white that gives only
+    /// its brightness, the colour stays the blur's. Dark has none.
+    private let fill = NSView()
 
     var contentView: NSView? {
         didSet {
@@ -595,7 +598,21 @@ final class PaletteMaterial: NSVisualEffectView {
         // Its own panel: there is only the desktop and the window behind.
         blendingMode = .behindWindow
         state = .active
+        wantsLayer = true
+        fill.wantsLayer = true
+        fill.layer?.cornerCurve = .continuous
+        fill.frame = bounds
+        fill.autoresizingMask = [.width, .height]
+        addSubview(fill)
         shape()
+        paint()
+    }
+
+    private func paint() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        fill.isHidden = dark
+        fill.layer?.backgroundColor = CGColor(gray: 0.9607843137, alpha: 1)
+        fill.layer?.compositingFilter = "luminosityBlendMode"
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -603,9 +620,69 @@ final class PaletteMaterial: NSVisualEffectView {
         shape()
     }
 
+    override func updateLayer() {
+        super.updateLayer()
+        saturate()
+    }
+
+    override func layout() {
+        super.layout()
+        saturate()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The blur's layers come with the first pass on screen.
+        DispatchQueue.main.async { [weak self] in self?.saturate() }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
+        DispatchQueue.main.async { [weak self] in self?.saturate() }
+    }
+
+    private static let saturationName = "cherry.saturate"
+
+    /// Light only, the blur's colours a quarter richer (owner 2026-12-22).
+    /// `CAFilter` is private: without it, or without the blur's layer, the
+    /// plate simply stays as the system draws it.
+    private func saturate() {
+        guard let layer, let backdrop = Self.backdrop(in: layer) else { return }
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        var filters = backdrop.filters ?? []
+        let has = filters.contains { Self.isOurs($0) }
+        if dark, has {
+            filters.removeAll { Self.isOurs($0) }
+            backdrop.filters = filters
+        } else if !dark, !has, let filter = Self.saturation(1.25) {
+            backdrop.filters = filters + [filter]
+        }
+    }
+
+    private static func isOurs(_ filter: Any) -> Bool {
+        (filter as? NSObject)?.value(forKey: "name") as? String == saturationName
+    }
+
+    private static func backdrop(in layer: CALayer) -> CALayer? {
+        if String(describing: type(of: layer)) == "CABackdropLayer" { return layer }
+        return layer.sublayers?.lazy.compactMap(backdrop(in:)).first
+    }
+
+    private static func saturation(_ amount: CGFloat) -> NSObject? {
+        let make = NSSelectorFromString("filterWithType:")
+        guard let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
+              let filter = type.perform(make, with: "colorSaturate")?.takeUnretainedValue() as? NSObject
+        else { return nil }
+        filter.setValue(saturationName, forKey: "name")
+        filter.setValue(amount, forKey: "inputAmount")
+        return filter
+    }
+
     /// A layer's corner does not cut the blur of what is behind a window; the
     /// mask does.
     private func shape() {
+        fill.layer?.cornerRadius = radius
         let size = bounds.size
         guard size.width > 0, size.height > 0 else { return }
         let radius = radius
@@ -671,10 +748,9 @@ final class PaletteShadow: NSView {
     }
 }
 
-/// The plate's edge as the reference's: a dark hairline outside and a light
-/// rim of one point inside. The material under it is the glass.
+/// The plate's edge: a half point inside and a point outside, a radius more.
 final class PalettePlate: NSView {
-    static let line: CGFloat = 0.5
+    static let line: CGFloat = 1
     var radius = CommandPalette.radius { didSet { needsDisplay = true } }
 
     override init(frame: NSRect) {
@@ -696,8 +772,8 @@ final class PalettePlate: NSView {
             color.setStroke()
             path.stroke()
         }
-        ring(-Self.line / 2, Self.line, .black.withAlphaComponent(dark ? 0.6 : 0.4))
-        ring(0.5, 1, .white.withAlphaComponent(dark ? 0.1 : 0.55))
+        ring(-0.5, 1, .black.withAlphaComponent(dark ? 0.4 : 0.2))
+        ring(0.25, 0.5, .white.withAlphaComponent(dark ? 0.12 : 0.6))
     }
 }
 
