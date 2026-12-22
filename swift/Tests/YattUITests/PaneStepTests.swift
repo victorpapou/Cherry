@@ -168,6 +168,18 @@ final class PaneStepTests: XCTestCase {
     /// A pull by the name carries a property over its neighbours; a click on
     /// the name does not move it (owner 2026-12-22, as in Notion).
     func test_a_property_is_carried_by_its_name() throws {
+        try carry(x: 90)
+    }
+
+    /// The sign and the handle before it carry the same (owner 2026-12-23):
+    /// the handle hangs 18 pt before the title's words, 14 wide.
+    func test_a_property_is_carried_by_its_sign_and_its_handle() throws {
+        let handle = Layout.paneTitleStep - 18
+        try carry(x: handle + 7)
+        try carry(x: handle + 16 + TaskProps.bleed + 8)
+    }
+
+    private func carry(x: CGFloat) throws {
         let layout = PropsLayout.shared, saved = layout.items
         defer { layout.items = saved }
         layout.items = PropsLayout.whole([])
@@ -181,7 +193,7 @@ final class PaneStepTests: XCTestCase {
         let props = try XCTUnwrap(pane.pageEditor?.props)
         func send(_ type: NSEvent.EventType, row: CGFloat) throws {
             let y = TaskProps.row * (row + 1.5)
-            let point = props.convert(NSPoint(x: 40, y: props.isFlipped ? y : props.bounds.height - y), to: nil)
+            let point = props.convert(NSPoint(x: x, y: props.isFlipped ? y : props.bounds.height - y), to: nil)
             NSApp.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
