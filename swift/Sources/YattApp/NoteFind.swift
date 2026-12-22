@@ -55,6 +55,8 @@ final class NoteFind: NSView, NSTextFieldDelegate {
         under.scale = 0.4
         addSubview(under)
         material.contentView = root
+        // In the note's own window: the text under the capsule is what blurs.
+        material.blendingMode = .withinWindow
         addSubview(material)
         addSubview(plate)
         round(Self.height / 2)

@@ -480,14 +480,15 @@ final class PaletteWindow: NSObject {
     func present(over window: NSWindow, focus: NSView) {
         panel.setFrameOrigin(origin(over: window))
         panel.appearance = window.appearance
-        panel.contentView?.alphaValue = 0
+        // At once: no fade of ours and none of the system's.
+        panel.animationBehavior = .none
+        panel.contentView?.alphaValue = 1
         window.addChildWindow(panel, ordered: .above)
         // Over everything of the app's own, as the glass menus stand; set
         // after the adoption, which hands the child its parent's level.
         panel.level = .popUpMenu
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(focus)
-        if let content = panel.contentView { Glide.alpha(content, to: 1, law: Motion.faster.eased) }
     }
 
     func dismiss(keyBack: Bool = true) {
@@ -522,39 +523,62 @@ final class PaletteScroll: NSScrollView {
     }
 }
 
-/// dark window), so it reads white with the back melted through it.
-final class PaletteMaterial: NSGlassEffectView {
-    var radius = CommandPalette.radius { didSet { cornerRadius = radius } }
+/// The system's blur under a veil of the plate's colour. Not the glass: it
+/// puts glints along the top and bottom edges (owner 2026-12-22).
+final class PaletteMaterial: NSVisualEffectView {
+    var radius = CommandPalette.radius { didSet { shape() } }
+
+    var contentView: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            guard let contentView else { return }
+            contentView.frame = bounds
+            contentView.autoresizingMask = [.width, .height]
+            addSubview(contentView)
+            tone()
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        style = .regular
-        cornerRadius = radius
+        material = .popover
+        // Its own panel: there is only the desktop and the window behind.
+        blendingMode = .behindWindow
+        state = .active
+        shape()
         tone()
     }
 
-    override var contentView: NSView? { didSet { tone() } }
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        shape()
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         tone()
     }
 
-    /// The glass keeps the colour it was handed, so the window's own shade is
-    /// picked here.
-    private func tone() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let shade = NSColor.controlBackgroundColor.usingColorSpace(.sRGB) ?? .white
-            tintColor = shade.withAlphaComponent(0.65)
-            // Bare glass burns out to pure white in light and sinks to near
-            // black in dark; the references are 247 and 36, so a veil of each
-            // lies on the glass.
-            contentView?.wantsLayer = true
-            let veil = dark ? NSColor(srgbRed: 42 / 255, green: 42 / 255, blue: 42 / 255, alpha: 0.7)
-                : NSColor(white: 0.955, alpha: 0.7)
-            contentView?.layer?.backgroundColor = veil.cgColor
+    /// A layer's corner does not cut the blur of what is behind a window; the
+    /// mask does.
+    private func shape() {
+        let size = bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        let radius = radius
+        maskImage = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath.smooth(rect, radius: radius).fill()
+            return true
         }
+    }
+
+    /// The references are 247 in light and 36 in dark.
+    private func tone() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        contentView?.wantsLayer = true
+        let veil = dark ? NSColor(srgbRed: 36 / 255, green: 36 / 255, blue: 36 / 255, alpha: 0.85)
+            : NSColor(white: 0.965, alpha: 0.85)
+        contentView?.layer?.backgroundColor = veil.cgColor
     }
 
     @available(*, unavailable)
@@ -565,7 +589,7 @@ final class PaletteMaterial: NSGlassEffectView {
 /// through. The figures are fitted to its pixels: a wide soft one that falls
 /// down and a faint one all round.
 final class PaletteShadow: NSView {
-    private static let layers: [(opacity: Float, blur: CGFloat, drop: CGFloat)] = [(0.22, 38, 20), (0.03, 8, 2)]
+    private static let layers: [(opacity: Float, blur: CGFloat, drop: CGFloat)] = [(0.27, 38, 20), (0.03, 20, 0)]
     private let casts = PaletteShadow.layers.map { _ in CALayer() }
     private let cut = CAShapeLayer()
     var radius = CommandPalette.radius { didSet { needsLayout = true } }
