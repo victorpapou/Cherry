@@ -686,7 +686,7 @@ final class BoardView: NSView {
 }
 
 /// The window-wide footer overlay: the timer island and the toast stack
-/// above it. It covers the window only to
+/// in its row. It covers the window only to
 /// position its children; every empty point falls through to the board or
 /// the inspector underneath (owner 2026-12-21: one footer for the window).
 final class WindowFooter: NSView {
@@ -718,9 +718,6 @@ final class WindowFooter: NSView {
             y: bounds.maxY - (Layout.columnFooterHeight + TimerBar.height) / 2,
             width: width, height: TimerBar.height
         )
-        // Стопка над островком (the view is flipped: above is a smaller
-        // y); раскладка — дело центра, подъём — анимации.
-        toasts.place(centerX: bounds.midX, anchorY: frame.minY - 6)
         // Other buttons: the island flows to its new width about its middle.
         // A resize of the window moves it at once.
         let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
@@ -730,6 +727,12 @@ final class WindowFooter: NSView {
         } else if !Glide.isMoving(timerBar) {
             timerBar.frame = frame
         }
+        // Тосты — по центру в ряду кнопок (the view is flipped), поверх
+        // занявшего центр; после островка, чтобы читать его новое место.
+        toasts.place(
+            centerX: bounds.midX, anchorY: bounds.maxY - (Layout.columnFooterHeight - TimerBar.height) / 2,
+            rowHeight: TimerBar.height
+        )
     }
 
     /// The overlay itself is never a target; only its controls and toasts are.

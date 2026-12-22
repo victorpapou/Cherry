@@ -57,6 +57,7 @@ final class SubtasksPill: PressHoldButton {
             plate = effect
         }
         super.init(frame: NSRect(x: 0, y: 0, width: 100, height: Self.height))
+        FooterSlot.views.add(self)
         title = ""
         isBordered = false
         wantsLayer = true

@@ -485,6 +485,7 @@ final class GlassIsland: NSView {
             surface = effect
         }
         super.init(frame: frame)
+        FooterSlot.views.add(self)
         buttons.wantsLayer = true
         addSubview(surface)
         if #available(macOS 26.0, *), let glass = surface as? NSGlassEffectView {

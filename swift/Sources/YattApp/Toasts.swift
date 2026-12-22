@@ -36,6 +36,30 @@ struct Toast {
     var orientation: Orientation = .horizontal
 }
 
+/// What stands in the window's bottom row. A toast anchors to it the way a
+/// popover does to its button: over whatever holds its place (owner 2026-12-22).
+@MainActor
+enum FooterSlot {
+    static let views = NSHashTable<NSView>.weakObjects()
+
+    /// Their frames in the host (flipped), those that show in the bottom row.
+    static func rects(in host: NSView) -> [NSRect] {
+        views.allObjects.compactMap { view in
+            guard view !== host, view.window === host.window, !view.isHiddenOrHasHiddenAncestor,
+                  view.alphaValue > 0, view.bounds.width > 0 else { return nil }
+            let rect = host.convert(view.bounds, from: view)
+            let row = host.bounds.maxY - Layout.columnFooterHeight
+            return rect.maxY > row && rect.minY < host.bounds.maxY ? rect : nil
+        }
+    }
+
+    /// The bottom of a toast `width` wide: the row's own, or over what is there.
+    static func bottom(_ row: CGFloat, width: CGFloat, centerX: CGFloat, over rects: [NSRect], gap: CGFloat) -> CGFloat {
+        let left = centerX - width / 2 - gap, right = centerX + width / 2 + gap
+        return rects.filter { $0.maxX > left && $0.minX < right }.reduce(row) { min($0, $1.minY - gap) }
+    }
+}
+
 /// Toaster (Nuxt UI `Toaster`): держит стопку, раскладывает её над точкой
 /// привязки, дедуплицирует по id, держит лимит; пришедшие разом тосты
 /// поднимаются волной — каждый следующий на бит позже, с намёком пружины.
@@ -59,6 +83,10 @@ final class ToastCenter {
     private var hoverTimer: Timer?
     private var centerX: CGFloat = 0
     private var anchorY: CGFloat = 0
+    /// The height of the row's buttons: a lower toast stands on their middle.
+    private var rowHeight: CGFloat = 0
+    /// Where the front toast was last put.
+    private var placedBottom: CGFloat = 0
 
     /// Хост добавляет тост в дерево сам: порядок слоёв — его дело.
     private let addSubviewToHost: (NSView) -> Void
@@ -127,13 +155,15 @@ final class ToastCenter {
         view.payload.onDismissed?()
     }
 
-    /// Раскладка стопки: первый тост сидит на якоре (на 6 pt над пилюлей).
+    /// Раскладка стопки: первый тост стоит в ряду нижних кнопок, а если
+    /// место занято — на 6 pt над тем, что его держит.
     /// Свёрнуто — тосты лежат друг на друге, каждый следующий выглядывает
     /// на 10 pt из-под переднего (передний — самый свежий); ховер
     /// раскладывает с зазором 6 pt (owner 2026-12-19).
-    func place(centerX: CGFloat, anchorY: CGFloat) {
+    func place(centerX: CGFloat, anchorY: CGFloat, rowHeight: CGFloat = 0) {
         self.centerX = centerX
         self.anchorY = anchorY
+        self.rowHeight = rowHeight
         layoutStack()
     }
 
@@ -161,14 +191,16 @@ final class ToastCenter {
         let live = toasts.filter { !$0.leaving }
         guard let front = live.last else { return [] }
         let frontSize = front.plateSize
-        var y = anchorY
+        let bottomLine = frontBottom(frontSize)
+        placedBottom = bottomLine
+        var y = bottomLine
         return live.reversed().enumerated().map { depth, toast in
             var size = toast.plateSize
             let behind = !expanded && depth > 0
             var bottom = y
             if behind {
                 size = NSSize(width: frontSize.width - 16 * CGFloat(depth), height: frontSize.height)
-                bottom = anchorY - Self.peek * CGFloat(depth)
+                bottom = bottomLine - Self.peek * CGFloat(depth)
             }
             let frame = NSRect(
                 x: (centerX - size.width / 2).rounded(), y: bottom - size.height,
@@ -177,6 +209,12 @@ final class ToastCenter {
             y = frame.minY - Self.stackGap
             return (toast, frame, behind)
         }
+    }
+
+    private func frontBottom(_ size: NSSize) -> CGFloat {
+        let row = anchorY - Swift.max(0, rowHeight - size.height) / 2
+        guard let host else { return row }
+        return FooterSlot.bottom(row, width: size.width, centerX: centerX, over: FooterSlot.rects(in: host), gap: Self.stackGap)
     }
 
     /// Ховер: 20 Hz опрос курсора над объединением стопки (owner 2026-12-19).
@@ -189,6 +227,10 @@ final class ToastCenter {
 
     private func updateHover() {
         guard let host, !toasts.isEmpty, host.window != nil else { return }
+        // What holds the row came, went or grew: the stack glides after it.
+        if let front = toasts.last(where: { !$0.leaving }), frontBottom(front.plateSize) != placedBottom {
+            layoutStack()
+        }
         let screen = NSEvent.mouseLocation
         let windowPoint = host.window!.convertPoint(fromScreen: screen)
         let point = host.convert(windowPoint, from: nil)
