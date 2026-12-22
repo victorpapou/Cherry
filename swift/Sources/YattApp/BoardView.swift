@@ -339,8 +339,7 @@ final class BoardView: NSView {
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
-                // Cards never run under the bar.
-                view.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+                view.topAnchor.constraint(equalTo: topAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
             view.reload()

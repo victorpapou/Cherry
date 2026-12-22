@@ -244,7 +244,7 @@ final class SidebarTests: XCTestCase {
     func test_a_card_draws_the_note_and_keeps_the_tick_in_its_foot() {
         let preview = CardView.preview(NotesIndex.snippet(["## Head", "- [x] one", "- two", "| a | b |", "| --- | --- |"]))
         let words = preview.string.replacingOccurrences(of: "\u{FFFC}", with: "□")
-        XCTAssertEqual(words, "Head\n□\tone\n•\ttwo\na · b")
+        XCTAssertEqual(words, "Head\n□\tone\n□\ttwo\na · b")
         var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: "T", snippet: "", place: "A · B")
         XCTAssertEqual(CardView.foot(entry).string, "A · B")
         entry.done = true
@@ -350,6 +350,24 @@ final class SidebarTests: XCTestCase {
         XCTAssertGreaterThan(face.layer?.sublayers?.filter { $0 is CAShapeLayer }.count ?? 0, 1, "no ring on the row")
         tabs.revive(other)
         XCTAssertEqual(face.layer?.sublayers?.filter { $0 is CAShapeLayer }.count ?? 0, 0)
+    }
+
+    /// The page stopped short of the bar and cut the cards with a hard edge.
+    func test_the_archive_page_runs_under_the_bar() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        scene.showArchivePage()
+        defer { scene.board.showLibrary(false) }
+        scene.window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let page = try XCTUnwrap(scene.board.subviews.compactMap { $0 as? LibraryView }.first)
+        XCTAssertEqual(page.frame.height, scene.board.bounds.height, accuracy: 0.5)
+        let scroll = try XCTUnwrap(page.subviews.compactMap { $0 as? NSScrollView }.first)
+        XCTAssertGreaterThan(scroll.contentInsets.top, 0)
+        XCTAssertEqual(scroll.contentInsets.top, page.safeAreaInsets.top)
+        XCTAssertEqual(scroll.contentView.bounds.minY, -scroll.contentInsets.top, accuracy: 0.5)
+        XCTAssertTrue(scroll.subviews.contains { String(describing: type(of: $0)) == "NSScrollPocket" }, "no system melt")
     }
 
     func test_the_archive_lists_every_task_and_closes() throws {

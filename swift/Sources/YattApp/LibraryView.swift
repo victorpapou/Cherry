@@ -19,15 +19,18 @@ private enum Card {
     static let ring: CGFloat = 3
     /// One size for the whole card, the properties' (owner 2026-12-22).
     static var font: NSFont { .systemFont(ofSize: Typography.propSize) }
-    /// Between the card's parts, and between the note's lines.
+    /// Between the card's parts.
     static let gap: CGFloat = 4
-    static let leading: CGFloat = 2
-    static let box: CGFloat = 12
+    /// The note's lines are the editor's own, scaled with the words (owner
+    /// 2026-12-22): its line, the air under it, its box and its step.
+    static var scale: CGFloat { Typography.propSize / Typography.taskSize }
+    static var line: CGFloat { (Typography.taskLineHeight * scale).rounded() }
+    static var spacing8: CGFloat { (8 * scale).rounded() }
+    static var box: CGFloat { (Layout.checkboxSize * scale).rounded() }
+    static var mark: CGFloat { (Layout.paneTextStep * scale).rounded() }
     /// A label draws its words this far inside its frame: taken back, so they
     /// stand under the plate's edge.
     static let textInset: CGFloat = 2
-    /// Where a preview's words stand after their box or bullet.
-    static let mark: CGFloat = 17
 }
 
 /// The archive: every task of every space as a card, as Notion's gallery
@@ -87,6 +90,21 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     required init?(coder: NSCoder) { fatalError() }
 
     override func cancelOperation(_ sender: Any?) { onClose?() }
+
+    /// The page runs under the window's bar, and the system melts the cards
+    /// there as everywhere under a toolbar (owner 2026-12-22).
+    override func layout() {
+        let top = safeAreaInsets.top
+        if scroll.contentInsets.top != top {
+            let atTop = scroll.contentView.bounds.minY <= -scroll.contentInsets.top + 0.5
+            scroll.contentInsets.top = top
+            if atTop {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: -top))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        }
+        super.layout()
+    }
 
     func reload() {
         let next = NotesIndex.matching(NotesIndex.all(store), store.filterText)
@@ -313,7 +331,7 @@ final class CardView: NSView {
                 mark = box(checked: item.done, font: font)
                 text = String(item.text)
             } else if line.hasPrefix("- ") {
-                mark = NSAttributedString(string: "•")
+                mark = dot(font: font)
                 text = String(line.dropFirst(2))
             } else if line.hasPrefix("## ") {
                 face = .systemFont(ofSize: size, weight: .semibold)
@@ -331,15 +349,18 @@ final class CardView: NSView {
             }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byWordWrapping
-            paragraph.lineSpacing = Card.leading
+            paragraph.minimumLineHeight = Card.line
+            paragraph.maximumLineHeight = Card.line
+            paragraph.paragraphSpacing = Card.spacing8
             let row = NSMutableAttributedString()
             if let mark {
                 row.append(mark)
                 row.append(NSAttributedString(string: "\t"))
                 paragraph.tabStops = [NSTextTab(textAlignment: .left, location: Card.mark)]
                 paragraph.headIndent = Card.mark
-                // One line each: a long word wrapped whole left its box alone.
-                paragraph.lineBreakMode = .byTruncatingTail
+                // As the editor wraps; only a single long word is cut, wrapped
+                // whole it left its box alone.
+                if !text.contains(" ") { paragraph.lineBreakMode = .byTruncatingTail }
             }
             row.append(NSAttributedString(string: text))
             if result.length > 0 { result.append(NSAttributedString(string: "\n", attributes: [.font: font])) }
@@ -367,10 +388,33 @@ final class CardView: NSView {
         return row
     }
 
+    /// The editor's bullet: its dot on the boxes' own axis.
+    private static func dot(font: NSFont) -> NSAttributedString {
+        let side = Card.box
+        let round = (4 * Card.scale * 2).rounded() / 2
+        return sign(font: font) {
+            NSColor.tertiaryLabelColor.setFill()
+            NSBezierPath(ovalIn: NSRect(x: (side - round) / 2, y: (side - round) / 2, width: round, height: round)).fill()
+        }
+    }
+
+    /// A sign the size of a box, standing on the middle of its line.
+    private static func sign(font: NSFont, _ draw: @escaping @Sendable () -> Void) -> NSAttributedString {
+        let side = Card.box
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+            draw()
+            return true
+        }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: side, height: side)
+        return NSAttributedString(attachment: attachment)
+    }
+
     /// The board's own box, shrunk with the words.
     private static func box(checked: Bool, font: NSFont) -> NSAttributedString {
         let side = Card.box
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+        return sign(font: font) {
             MainActor.assumeIsolated {
                 guard let context = NSGraphicsContext.current?.cgContext else { return }
                 context.scaleBy(x: side / Layout.checkboxSize, y: side / Layout.checkboxSize)
@@ -380,12 +424,7 @@ final class CardView: NSView {
                     appearance: NSAppearance.currentDrawing(), in: context
                 )
             }
-            return true
         }
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: side, height: side)
-        return NSAttributedString(attachment: attachment)
     }
 
     func height(of entry: NoteEntry, width: CGFloat) -> CGFloat {
