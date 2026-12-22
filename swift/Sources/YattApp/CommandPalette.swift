@@ -702,8 +702,6 @@ final class PaletteShadow: NSView {
     private let casts = PaletteShadow.layers.map { _ in CALayer() }
     private let cut = CAShapeLayer()
     var radius = CommandPalette.radius { didSet { needsLayout = true } }
-    /// A small plate throws a shorter shadow.
-    var scale: CGFloat = 1 { didSet { needsLayout = true } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -737,8 +735,8 @@ final class PaletteShadow: NSView {
             cast.frame = bounds
             cast.shadowPath = shape
             cast.shadowOpacity = look.opacity
-            cast.shadowRadius = look.blur * scale
-            cast.shadowOffset = CGSize(width: 0, height: -look.drop * scale)
+            cast.shadowRadius = look.blur
+            cast.shadowOffset = CGSize(width: 0, height: -look.drop)
         }
         cut.path = hole
         CATransaction.commit()
