@@ -152,8 +152,6 @@ class ChoiceTile: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
         TaskImages.continuous(picture, Self.radius).fill()
-        NSColor.labelColor.withAlphaComponent(0.1).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
         let pick = motion()
         // The ring grows into its place and fades in; at rest it stands
         // exactly where it always stood (owner 2026-12-18).
@@ -165,9 +163,13 @@ class ChoiceTile: NSButton {
             ring.stroke()
         }
         NSGraphicsContext.saveGraphicsState()
-        TaskImages.continuous(picture.insetBy(dx: 1, dy: 1), Self.radius - 1).addClip()
+        TaskImages.continuous(picture, Self.radius).addClip()
         drawPicture(in: picture, fill: pick.fill, tick: pick.tick)
         NSGraphicsContext.restoreGraphicsState()
+        // The edge lies over the picture: black darkens it a little in the
+        // light theme, white lightens it in the dark one (owner 2026-12-22).
+        NSColor.labelColor.withAlphaComponent(0.1).setStroke()
+        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
 
         let name = NSAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
