@@ -53,9 +53,7 @@ final class NoteFind: NSView, NSTextFieldDelegate {
         self.text = text
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.height))
         addSubview(under)
-        // In the window, over the board and the page.
-        material.blendingMode = .withinWindow
-        material.addSubview(root)
+        material.contentView = root
         addSubview(material)
         root.addSubview(plate)
         round(Self.height / 2)

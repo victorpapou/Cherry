@@ -81,7 +81,7 @@ enum PaletteSearch {
     }
 }
 
-/// The ⌘P palette: a plate of the menus' material over the window, a field and what it finds.
+/// The ⌘P palette: a white glass plate over the window, a field and what it finds.
 /// DESIGN-TODO: there is no mock of the palette in Sketch.
 @MainActor
 final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
@@ -155,7 +155,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         root.layer?.cornerRadius = Self.radius
         root.layer?.cornerCurve = .continuous
         root.layer?.masksToBounds = true
-        material.addSubview(root)
+        material.contentView = root
         card.addSubview(material)
         panel.contentView?.addSubview(card)
 
@@ -468,34 +468,34 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     }
 }
 
-/// The system menus' material, cut to continuous corners.
-final class PaletteMaterial: NSVisualEffectView {
-    var radius = CommandPalette.radius { didSet { cut() } }
+/// The plate's material: the system's glass under a white tone (black on a
+/// dark window), so it reads white with the back melted through it.
+final class PaletteMaterial: NSGlassEffectView {
+    var radius = CommandPalette.radius { didSet { cornerRadius = radius } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .menu
-        state = .active
-        blendingMode = .behindWindow
+        style = .regular
+        cornerRadius = radius
+        tone()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        tone()
+    }
+
+    /// The glass keeps the colour it was handed, so the window's own shade is
+    /// picked here.
+    private func tone() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let shade = NSColor.controlBackgroundColor.usingColorSpace(.sRGB) ?? .white
+            tintColor = shade.withAlphaComponent(0.65)
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        cut()
-    }
-
-    private func cut() {
-        let size = bounds.size, radius = radius
-        guard size.width > 0, size.height > 0 else { return }
-        maskImage = NSImage(size: size, flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath.smooth(rect, radius: radius).fill()
-            return true
-        }
-    }
 }
 
 /// The soft shadow under the plate, cut out beneath it so it does not show
