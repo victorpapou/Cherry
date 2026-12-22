@@ -151,6 +151,8 @@ final class SpaceTabs: NSView {
 
     /// A tab carried by hand.
     var isCarrying: Bool { lifted != nil }
+    /// The tabs' spaces, left to right.
+    var spaceIds: [String] { tabs.map(\.id) }
 
     private var shown: [SpaceInfo] = []
     private var clock: (space: String, look: PlateTimer)?
@@ -603,7 +605,7 @@ final class SpaceTabs: NSView {
               let from = tabs.firstIndex(where: { $0.id == now.id }) else { return }
         let travel = convert(event.locationInWindow, from: nil).x - now.start
         if !now.moving {
-            guard abs(travel) > 4 else { return }
+            guard abs(travel) > TabCarry.slop else { return }
             now.moving = true
             pull = now
             lifted = now.id
@@ -625,19 +627,12 @@ final class SpaceTabs: NSView {
         let button = tabs[from].button
         let width = button.frame.width
         let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        // On half points: between pixels the plate's sign and its ground
-        // rounded each its own way, and the sign shook.
-        let x = (min(max(now.home + travel, 0), total - width - Self.gap) * 2).rounded() / 2
+        let x = TabCarry.position(home: now.home, travel: travel, total: total - Self.gap, length: width)
         // Under the hand there is no spring: tab and glass stay on it.
         Glide.hold(button, x: x, width: width)
         if now.id == current { Glide.hold(plate, x: x, width: width) }
-        // Its place: past the middles of the tabs before it.
-        var edge: CGFloat = 0
-        var place = 0
-        for (index, tab) in tabs.enumerated() where index != from {
-            if x + width / 2 > edge + width / 2 + tab.face.width / 2 { place += 1 }
-            edge += tab.face.width + Self.gap
-        }
+        let others = tabs.enumerated().filter { $0.offset != from }.map(\.element.face.width)
+        let place = TabCarry.place(at: x, length: width, others: others, gap: Self.gap)
         if place != now.to {
             now.to = place
             settle(from: from, to: place, held: true)
@@ -678,7 +673,7 @@ final class SpaceTabs: NSView {
         if now.to != from { onMove?(now.id, now.to) }
         landing += 1
         let this = landing
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + TabCarry.landing) { [weak self] in
             guard let self, this == landing else { return }
             addSubview(plate, positioned: .below, relativeTo: glassMelt)
             plateOver = false
@@ -767,15 +762,13 @@ final class SpaceTabs: NSView {
     }
 
     private func settle(from: Int, to: Int, held: Bool) {
-        var order = Array(tabs.indices)
-        order.remove(at: from)
-        order.insert(from, at: to)
+        let order = TabCarry.order(tabs.count, from: from, to: to)
         var x: CGFloat = 0
         for index in order {
             let tab = tabs[index]
             if index != from || !held {
                 // Coming to rest is softer than making way.
-                let spring = held ? Motion.faster.bouncy1 : Motion.normal.eased
+                let spring = held ? TabCarry.making : TabCarry.resting
                 Glide.span(tab.button, x: x, width: tab.face.width, spring: spring)
                 if tab.id == current { Glide.span(plate, x: x, width: tab.face.width, spring: spring) }
             }

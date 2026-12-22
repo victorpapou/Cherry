@@ -114,6 +114,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     var onArchive: (() -> Void)?
     var onSpace: ((String) -> Void)?
     var onAddSpace: (() -> Void)?
+    /// A space carried to another place in the list.
+    var onMoveSpace: ((String, Int) -> Void)?
     /// A right click on a space: its own menu, hung on the row.
     var onSpaceMenu: ((String, NSView) -> Void)?
     var isDoomed: (String) -> Bool = { _ in false }
@@ -147,6 +149,15 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             list.setAccessibilityLabel(name)
         }
         table.onRightClick = { [weak self] row in self?.openMenu(row) }
+        table.canCarry = { [weak self] row in
+            guard let self, items.indices.contains(row), case let .space(id) = items[row] else { return false }
+            return !isDoomed(id)
+        }
+        table.onCarried = { [weak self] from, to in
+            guard let self, store.spaces.indices.contains(from) else { return }
+            onMoveSpace?(store.spaces[from].id, to)
+        }
+        table.onLanded = { [weak self] in self?.reload() }
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -173,9 +184,13 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func reload() {
         guard isViewLoaded else { return }
+        // A row in hand keeps the list as it is until it lands.
+        guard !table.busy else { return }
         items = [.archive, .gap] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
         syncing = true
         defer { syncing = false }
+        let spaceRows = items.indices.filter { if case .space = items[$0] { true } else { false } }
+        table.carriable = spaceRows.first.map { $0..<$0 + spaceRows.count } ?? 0..<0
         table.reloadData()
         foot.reloadData()
         let selected: Item = archiveShown ? .archive : .space(id: store.currentSpace)
@@ -302,6 +317,156 @@ private final class SidebarTable: NSTableView {
     /// Where the ride under way is bound.
     private var bound: CGFloat?
 
+    // MARK: Carrying a space, as a tab is carried along the header
+
+    /// The rows that may be carried, one after another.
+    var carriable = 0..<0
+    var canCarry: (Int) -> Bool = { _ in true }
+    /// Told the place among the carriable rows left and the one taken.
+    var onCarried: ((Int, Int) -> Void)?
+    /// The rows stand where they belong again.
+    var onLanded: (() -> Void)?
+
+    private struct Pull {
+        let row: Int
+        let start: CGFloat
+        var to: Int
+        var moving = false
+        var views: [NSTableRowView] = []
+    }
+
+    private var pull: Pull?
+    private var landing: [NSTableRowView]?
+    private var landingCount = 0
+    /// A row is in hand or still coming to rest: the list is not to be rebuilt.
+    var busy: Bool { pull?.moving == true || landing != nil }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+        let point = convert(event.locationInWindow, from: nil)
+        let row = row(at: point)
+        finishLanding()
+        guard carriable.contains(row), canCarry(row) else { return super.mouseDown(with: event) }
+        // The row is picked when let go, not when pressed: carrying a space
+        // does not open it.
+        pull = Pull(row: row, start: point.y, to: row - carriable.lowerBound)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard var now = pull else { return super.mouseDragged(with: event) }
+        let travel = convert(event.locationInWindow, from: nil).y - now.start
+        let from = now.row - carriable.lowerBound
+        if !now.moving {
+            guard carriable.count > 1, abs(travel) > TabCarry.slop else { return }
+            now.views = carriable.compactMap { rowView(atRow: $0, makeIfNecessary: true) }
+            guard now.views.count == carriable.count else { return }
+            now.moving = true
+            // What is carried goes over the rest, its glass just under it.
+            if now.row == plateRow, let plate {
+                Glide.stop(plate, "y")
+                bound = nil
+                addSubview(plate, positioned: .above, relativeTo: nil)
+            }
+            addSubview(now.views[from], positioned: .above, relativeTo: nil)
+            for case let view as SidebarRow in now.views { view.calm() }
+        }
+        let first = rect(ofRow: carriable.lowerBound).minY
+        let height = rect(ofRow: now.row).height
+        let y = TabCarry.position(
+            home: CGFloat(from) * height, travel: travel,
+            total: height * CGFloat(carriable.count), length: height
+        )
+        // Under the hand there is no spring.
+        let view = now.views[from]
+        Glide.stop(view, "y")
+        view.frame.origin.y = first + y
+        if now.row == plateRow { plate?.frame.origin.y = view.frame.minY + SidebarPreference.gap / 2 }
+        let others = [CGFloat](repeating: height, count: carriable.count - 1)
+        let place = TabCarry.place(at: y, length: height, others: others, gap: 0)
+        if place != now.to {
+            now.to = place
+            pull = now
+            settle(now, from: from, held: true)
+        }
+        // The names under it melt away; under the open one they are read
+        // through its glass.
+        for (index, other) in now.views.enumerated() where index != from {
+            let covered = max(0, height - abs(other.frame.minY - view.frame.minY)) / height
+            other.alphaValue = now.row == plateRow ? 1 : 1 - covered
+        }
+        pull = now
+        view.autoscroll(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let now = pull else { return super.mouseUp(with: event) }
+        guard now.moving else {
+            pull = nil
+            // As a button: let go off the row, nothing is picked.
+            if rect(ofRow: now.row).contains(convert(event.locationInWindow, from: nil)) {
+                selectRowIndexes([now.row], byExtendingSelection: false)
+            }
+            return
+        }
+        drop()
+    }
+
+    /// A second button while carrying sets the row down where it is.
+    override func otherMouseDown(with event: NSEvent) {
+        guard pull?.moving == true else { return super.otherMouseDown(with: event) }
+        drop()
+    }
+
+    private func drop() {
+        guard let now = pull else { return }
+        pull = nil
+        let from = now.row - carriable.lowerBound
+        now.views.forEach { $0.alphaValue = 1 }
+        landing = now.views
+        settle(now, from: from, held: false)
+        // Kept at once: the order is the header's too.
+        if now.to != from { onCarried?(from, now.to) }
+        landingCount += 1
+        let this = landingCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + TabCarry.landing) { [weak self] in
+            guard let self, this == landingCount else { return }
+            finishLanding()
+        }
+    }
+
+    private func finishLanding() {
+        guard let views = landing else { return }
+        landing = nil
+        views.forEach { Glide.stop($0, "y") }
+        if let plate {
+            Glide.stop(plate, "y")
+            bound = nil
+            addSubview(plate, positioned: .below, relativeTo: nil)
+        }
+        onLanded?()
+    }
+
+    /// The rows take their places for the order as it would be.
+    private func settle(_ now: Pull, from: Int, held: Bool) {
+        let first = rect(ofRow: carriable.lowerBound).minY
+        let height = rect(ofRow: now.row).height
+        let spring = held ? TabCarry.making : TabCarry.resting
+        for (slot, index) in TabCarry.order(now.views.count, from: from, to: now.to).enumerated() {
+            if held, index == from { continue }
+            let y = first + CGFloat(slot) * height
+            slide(now.views[index], to: y, spring: spring)
+            if carriable.lowerBound + index == plateRow, let plate {
+                slide(plate, to: y + SidebarPreference.gap / 2, spring: spring)
+            }
+        }
+    }
+
+    private func slide(_ view: NSView, to y: CGFloat, spring: Spring) {
+        Glide.value(view, "y", from: view.frame.minY, to: y, law: PointSpring(spring: spring)) {
+            [weak view] in view?.frame.origin.y = $0
+        }
+    }
+
     private var plateRow: Int { lent ? numberOfRows - 1 : selectedRow }
 
     func placePlate(animated: Bool) {
@@ -347,12 +512,8 @@ private final class SidebarTable: NSTableView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        if pull?.moving == true { return drop() }
         onRightClick?(row(at: convert(event.locationInWindow, from: nil)))
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
-        super.mouseDown(with: event)
     }
 }
 
@@ -507,6 +668,9 @@ private final class SidebarRow: NSTableRowView {
 
     override func mouseExited(with event: NSEvent) { hovered = false }
 
+    /// No hover, no dots: the row is in hand, or making way.
+    func calm() { hovered = false }
+
     override var isSelected: Bool { didSet { paint() } }
 
     override func didAddSubview(_ subview: NSView) {
@@ -629,6 +793,17 @@ extension MainWindowFactory.Scene {
             self?.board.selectSpace(id)
         }
         list.onAddSpace = { [weak self] in self?.board.spaceTabs.onAdd?() }
+        // One order for the header's tabs and these rows, whoever moved.
+        let keep = board.spaceTabs.onMove
+        board.spaceTabs.onMove = { [weak list] id, index in
+            keep?(id, index)
+            list?.reload()
+        }
+        list.onMoveSpace = { [weak self] id, index in
+            guard let self else { return }
+            board.spaceTabs.onMove?(id, index)
+            board.spaceTabs.show(board.store.spaces, current: board.store.currentSpace)
+        }
         list.onSpaceMenu = { [weak self, weak list] id, anchor in
             self?.board.spaceTabs.openMenu(id, at: anchor) { color, icon in
                 list?.preview(id, color: color, icon: icon)

@@ -251,6 +251,70 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(CardView.foot(entry).string, "\u{FFFC}  A · B")
     }
 
+    /// The sidebar's spaces are carried as the header's tabs are.
+    func test_a_space_row_is_carried_to_another_place_and_a_click_still_opens_it() throws {
+        let store = SharedBoardFixture.store
+        let before = store.spaces.map(\.id)
+        try store.createSpace(name: "Second")
+        try store.createSpace(name: "Third")
+        defer {
+            for space in store.spaces where !before.contains(space.id) { try? store.deleteSpace(space.id) }
+        }
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        let list = try XCTUnwrap(scene.sidebar?.list)
+        scene.board.spaceTabs.show(store.spaces, current: store.currentSpace)
+        list.reload()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let table = try XCTUnwrap(all(list.view).compactMap { $0 as? NSTableView }.first)
+        func rows() -> [Int] { list.items.indices.filter { if case .space = list.items[$0] { true } else { false } } }
+        func mouse(_ type: NSEvent.EventType, _ row: Int, _ dy: CGFloat = 0) throws -> NSEvent {
+            let rect = table.rect(ofRow: row)
+            let point = table.convert(NSPoint(x: rect.minX + 60, y: rect.midY + dy), to: nil)
+            return try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: scene.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        let order = store.spaces.map(\.id)
+        let first = rows()[0]
+        let height = table.rect(ofRow: first).height
+        let open = store.currentSpace
+        // A click: picked when let go, the little travel is not a carry.
+        let second = rows()[1]
+        table.mouseDown(with: try mouse(.leftMouseDown, second))
+        table.mouseDragged(with: try mouse(.leftMouseDragged, second, 2))
+        XCTAssertEqual(store.currentSpace, open, "a press alone opened the space")
+        table.mouseUp(with: try mouse(.leftMouseUp, second, 2))
+        XCTAssertEqual(store.currentSpace, order[1])
+        XCTAssertEqual(store.spaces.map(\.id), order)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        // A carry, far past the list's end: it stops at the last place, and
+        // the space carried is not opened.
+        table.mouseDown(with: try mouse(.leftMouseDown, first))
+        let up = try mouse(.leftMouseUp, first, 500)
+        table.mouseDragged(with: try mouse(.leftMouseDragged, first, 500))
+        table.mouseUp(with: up)
+        let moved = Array(order.dropFirst()) + [order[0]]
+        XCTAssertEqual(store.spaces.map(\.id), moved)
+        XCTAssertEqual(store.currentSpace, order[1])
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(rows().map { list.items[$0] }, moved.map { .space(id: $0) })
+        for (place, row) in rows().enumerated() {
+            let view = try XCTUnwrap(table.rowView(atRow: row, makeIfNecessary: true))
+            XCTAssertEqual(view.frame.minY, table.rect(ofRow: rows()[0]).minY + CGFloat(place) * height, accuracy: 0.5)
+            XCTAssertEqual(view.alphaValue, 1)
+        }
+        let plate = try XCTUnwrap(table.subviews.first { $0 is TabPlate })
+        XCTAssertEqual(plate.frame.midY, table.rect(ofRow: rows()[0]).midY, accuracy: 1, "the plate is off the open space")
+        // The header's order is the same one.
+        XCTAssertEqual(scene.board.spaceTabs.spaceIds, moved)
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.
