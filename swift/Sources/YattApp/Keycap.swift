@@ -67,16 +67,14 @@ enum Keyboard {
     }
 }
 
-/// A square key, flat until held; held, it sinks into a hollow in the same
+/// A square key, flat until held; held, it darkens and sinks in the same
 /// place (owner 2026-12-23).
 @MainActor
 enum Keycap {
     /// One key for the whole app (owner 2026-12-19): in a line of text, in the
     /// empty pane and in the help sheet.
     private static let face: CGFloat = 17
-    /// Room under the face for the light lip of a held key.
-    private static let lip: CGFloat = 0.5
-    static let height = face + lip
+    static let height = face
     private static var font: NSFont { .systemFont(ofSize: NSFont.smallSystemFontSize) }
 
     static func width(_ text: String) -> CGFloat {
@@ -86,29 +84,19 @@ enum Keycap {
     /// Draws into an unflipped `rect`.
     static func draw(_ text: String, in rect: NSRect, pressed: Bool, lit: Bool = false) {
         let dark = NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let key = NSRect(x: rect.minX, y: rect.minY + lip, width: rect.width, height: face)
+        let key = NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: face)
         let path = TaskImages.continuous(key, 4.5)
-        let fill: CGFloat = dark ? (pressed ? 0.19 : 0.27) : (pressed ? 0.925 : 1)
+        // Held, both themes do the same: the face darkens, with a faint shade
+        // under its upper edge (owner 2026-12-23).
+        let fill: CGFloat = dark ? (pressed ? 0.19 : 0.27) : (pressed ? 0.91 : 1)
         NSColor(white: fill, alpha: 1).setFill()
         if lit { Palette.accent.setFill() }
         path.fill()
-        if pressed {
-            // The hollow: a shadow falling from the upper edge.
-            hollow(path, alpha: dark ? 0.3 : 0.28, blur: dark ? 1 : 3, drop: dark ? 0.75 : 1.5)
-        }
+        if pressed { hollow(path, alpha: dark ? 0.3 : 0.1, blur: 1, drop: 0.75) }
         let rim = TaskImages.continuous(key.insetBy(dx: 0.25, dy: 0.25), 4.25)
-        NSColor(white: dark ? 1 : 0, alpha: dark ? (pressed ? 0.14 : 0.12) : (pressed ? 0.18 : 0.12)).setStroke()
+        NSColor(white: dark ? 1 : 0, alpha: pressed ? 0.14 : 0.12).setStroke()
         rim.lineWidth = 0.5
         rim.stroke()
-        if pressed, !dark {
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(rect: NSRect(x: key.minX - 1, y: rect.minY - 1, width: key.width + 2, height: 5)).addClip()
-            let light = TaskImages.continuous(key.insetBy(dx: -0.25, dy: -0.25), 4.75)
-            light.lineWidth = 0.5
-            NSColor.white.setStroke()
-            light.stroke()
-            NSGraphicsContext.restoreGraphicsState()
-        }
         let label = NSAttributedString(string: text, attributes: [
             .font: font,
             .foregroundColor: lit ? NSColor.white : pressed ? NSColor.labelColor : NSColor.secondaryLabelColor,
