@@ -35,9 +35,6 @@ let package = Package(
                 .process("Resources"),
             ]
         ),
-        // Tasks into Notion: its window, its API, the token. Knows nothing of
-        // the app; the app knows it only through `NotionSend`.
-        .target(name: "NotionDrop"),
         // Tests only: keeps test windows invisible and unfocused.
         .target(
             name: "YattTestQuiet",
@@ -46,7 +43,7 @@ let package = Package(
         ),
         .testTarget(
             name: "YattUITests",
-            dependencies: ["NotionDrop", "YattUI", "YattApp", "YattFFIBindings", "YattTestQuiet"],
+            dependencies: ["YattUI", "YattApp", "YattFFIBindings", "YattTestQuiet"],
             // The Rust static library needs the same frameworks as the app.
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -60,7 +57,6 @@ let package = Package(
         .executableTarget(
             name: "YattApp",
             dependencies: [
-                "NotionDrop",
                 "YattUI",
                 "YattFFIBindings",
                 .product(name: "Sparkle", package: "Sparkle"),

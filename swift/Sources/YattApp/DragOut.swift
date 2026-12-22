@@ -2,19 +2,6 @@ import AppKit
 import YattFFIBindings
 import YattUI
 
-/// An app that throws dropped text away and is written to another way.
-@MainActor
-struct DropTarget {
-    /// Tried in turn as the tasks are let go outside the window.
-    static let all = [NotionSend.target]
-
-    /// The card has left the window.
-    var wake: @MainActor () -> Void
-    /// The rows' ids, the columns and the mouse on the screen; `true` if the
-    /// tasks were taken.
-    var take: @MainActor (_ ids: [String], _ editors: [ColumnTextView], _ screen: NSPoint) -> Bool
-}
-
 /// The system's own drag, under way while the card is out of the window: the
 /// tasks travel as text and any app that takes text gets them (owner
 /// 2026-12-22). Within Cherry the drag offers nothing: there the board's own

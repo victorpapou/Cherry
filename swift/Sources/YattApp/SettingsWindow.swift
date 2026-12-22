@@ -1,5 +1,4 @@
 import AppKit
-import NotionDrop
 import SwiftUI
 import UniformTypeIdentifiers
 import YattFFIBindings
@@ -761,47 +760,6 @@ private struct BlockingSettings: View {
     }
 }
 
-/// The token the tasks go to Notion with, and the access that tells where.
-private struct NotionSettings: View {
-    @State private var draft = ""
-    @State private var saved = NotionToken.read() != nil
-    @State private var trusted = AccessibilityEnforcer.trusted
-    private let look = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        Card {
-            Row(L10n.Notion.token) {
-                if saved {
-                    Button(L10n.Notion.forget) { if NotionToken.save("") { saved = false } }.buttonStyle(Plate())
-                } else {
-                    SecureField(L10n.Notion.tokenHint, text: $draft)
-                        .textFieldStyle(.plain).multilineTextAlignment(.trailing)
-                        .onSubmit {
-                            let token = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !token.isEmpty else { return }
-                            guard NotionToken.save(token) else { return NSSound.beep() }
-                            draft = ""
-                            saved = true
-                        }
-                }
-            }
-            if !saved {
-                Row(L10n.Notion.where_) {
-                    Button(L10n.Notion.create) {
-                        NSWorkspace.shared.open(URL(string: "https://www.notion.so/developers/tokens")!)
-                    }.buttonStyle(Plate())
-                }
-            }
-            if !trusted {
-                Row(L10n.Settings.blockerAccess) {
-                    Button(L10n.Settings.blockerOpenSettings) { AccessibilityEnforcer.open() }.buttonStyle(Plate())
-                }
-            }
-        }
-        .onReceive(look) { _ in trusted = AccessibilityEnforcer.trusted }
-    }
-}
-
 extension View {
     /// Every island of the settings: its wash, its clip, its hairline.
     fileprivate func island() -> some View {
@@ -1247,8 +1205,6 @@ private struct SettingsView: View {
                 }
             }
         }
-        // DESIGN-TODO: no Notion settings in Sketch; the page's own rows.
-        Titled("Notion") { NotionSettings() }
     }
 
     private var swatches: some View {

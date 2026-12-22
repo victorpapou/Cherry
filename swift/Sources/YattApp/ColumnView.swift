@@ -2970,7 +2970,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             #selector(menuAddImage(_:)),
             #selector(menuDelete(_:)),
             #selector(menuDuplicate(_:)),
-            #selector(menuSendToNotion(_:)),
         ]
         // The menu asks here, not `validateUserInterfaceItem`.
         if menuItem.action == #selector(paste(_:)),
@@ -3023,7 +3022,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         if let item = TaskMenu.makeSpaceItem(store: store, from: column, target: self) {
             menu.insertItem(item, at: menu.items.count - 2)
         }
-        menu.insertItem(TaskMenu.makeNotionItem(target: self), at: menu.items.count - 2)
         return menu
     }
 

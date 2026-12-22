@@ -70,22 +70,6 @@ public enum L10n {
         public static var setting: String { L10n.text("telemetry-setting") }
     }
 
-    public enum Notion {
-        public static var send: String { L10n.text("notion-send") }
-        public static var sent: String { L10n.text("notion-sent") }
-        public static var token: String { L10n.text("notion-token") }
-        public static var tokenHint: String { L10n.text("notion-token-hint") }
-        public static var forget: String { L10n.text("notion-forget") }
-        public static var where_: String { L10n.text("notion-where") }
-        public static var create: String { L10n.text("notion-create") }
-        public static var noToken: String { L10n.text("notion-no-token") }
-        public static var badToken: String { L10n.text("notion-bad-token") }
-        public static var noAccess: String { L10n.text("notion-no-access") }
-        public static var noPage: String { L10n.text("notion-no-page") }
-        public static var closedPage: String { L10n.text("notion-closed-page") }
-        public static var failed: String { L10n.text("notion-failed") }
-    }
-
     public enum CrashToast {
         public static var message: String { L10n.text("crash-toast-message") }
         public static var closeTip: String { L10n.text("crash-toast-close-tip") }

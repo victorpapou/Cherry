@@ -222,7 +222,6 @@ final class TaskDrag {
             } else {
                 if out == nil {
                     carry(out: true)
-                    DropTarget.all.forEach { $0.wake() }
                     out = DragOut(face: face, card: view.convert(card.bounds, from: card), at: screen, in: view)
                 }
                 out?.move(to: screen)
@@ -239,9 +238,6 @@ final class TaskDrag {
             let outside = !window.frame.contains(screen)
             out?.close()
             out = nil
-            if outside, !escaped {
-                _ = DropTarget.all.contains { $0.take(self.carried, self.editors.map(\.1), screen) }
-            }
             if outside { place(mouse(), root: root) } else { follow(mouse(), root: root) }
             carry(out: false)
             if outside || escaped {

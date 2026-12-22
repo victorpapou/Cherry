@@ -884,7 +884,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         taskMenu.addItem(NSMenuItem(
             title: L10n.Menu.duplicate, action: #selector(ColumnTextView.menuDuplicate(_:)), keyEquivalent: "d"
         ))
-        taskMenu.addItem(TaskMenu.makeNotionItem(target: nil))
         taskMenu.addItem(.separator())
         let log = NSMenuItem(title: L10n.Menu.timeLog, action: #selector(showTimeLog(_:)), keyEquivalent: "l")
         log.target = self

@@ -455,18 +455,3 @@ palette-card-stopwatch = Секундомер
 palette-card-pomodoro = Помодоро
 palette-card-archive = Архив
 palette-card-log = Лог времени
-
-# Notion
-notion-send = Отправить в Notion
-notion-sent = Отправлено в Notion
-notion-token = Токен
-notion-token-hint = вставь и ↩
-notion-forget = Забыть
-notion-where = Где взять токен
-notion-create = Открыть Notion
-notion-no-token = Добавь токен Notion в настройках
-notion-bad-token = Notion не принял токен
-notion-no-access = Нужен «Универсальный доступ» для Cherry
-notion-no-page = Не вижу открытой страницы Notion
-notion-closed-page = Нет доступа к этой странице Notion
-notion-failed = Не вышло отправить в Notion
