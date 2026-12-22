@@ -306,7 +306,7 @@ final class IconTile: ChoiceTile {
     // DESIGN-TODO: the mesh's colours are mine; there is no Sketch frame.
     private static let meshes: [AppIcon: NSImage] = Dictionary(uniqueKeysWithValues: AppIcon.allCases.compactMap { icon in
         let hex: [UInt32] = switch icon {
-        case .light: [0xDDF8F1, 0xCBF3EC, 0xC6F0F2, 0xC9F3E8, 0xB4EBE4, 0xB0E6EC, 0xD0F5E6, 0xB8ECE2, 0xA8E2E6]
+        case .light: [0xDFF9E6, 0xCBF4D8, 0xC0F0DC, 0xCCF5D2, 0xB2ECC8, 0xA8E8D0, 0xD6F7CE, 0xB9EFC4, 0xA0E5C6]
         case .dark: [0xF1EAFF, 0xEADFFF, 0xF8DFFF, 0xE6DEFF, 0xDFD0FF, 0xF2D2FF, 0xE0DCFF, 0xDACCFF, 0xEBCBFF]
         case .yellow: [0xFFF1C9, 0xFFE8B8, 0xFFDEBA, 0xFFECB8, 0xFFE0A6, 0xFFD3AC, 0xFFEFC0, 0xFFDDA8, 0xFFCFAE]
         case .basket: [0xFFECE4, 0xFFE2DA, 0xFFDCE0, 0xFFE4D4, 0xFFD6CC, 0xFFCFD6, 0xFFE8D8, 0xFFDACC, 0xFFD0D0]
@@ -349,7 +349,7 @@ final class IconTile: ChoiceTile {
                 .insetBy(dx: 0.5, dy: 0.5), plate * 0.225
         )
         let tone = switch icon {
-        case .light: NSColor(srgbRed: 0.01, green: 0.22, blue: 0.26, alpha: 1)
+        case .light: NSColor(srgbRed: 0.01, green: 0.24, blue: 0.16, alpha: 1)
         case .dark: NSColor(srgbRed: 0.16, green: 0.05, blue: 0.34, alpha: 1)
         case .yellow: NSColor(srgbRed: 0.38, green: 0.15, blue: 0.02, alpha: 1)
         case .basket: NSColor(srgbRed: 0.38, green: 0.07, blue: 0.10, alpha: 1)
