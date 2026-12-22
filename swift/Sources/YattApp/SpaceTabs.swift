@@ -1044,7 +1044,7 @@ final class TabFace: NSView {
                     MainActor.assumeIsolated { self?.armDots() }
                 }
                 dwell = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.dwellTime, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + DotsButton.dwell, execute: work)
             }
             tint()
             stepAside()
@@ -1052,9 +1052,6 @@ final class TabFace: NSView {
         }
     }
 
-    /// The dots' dwell: 700 ms of hover before they stand
-    /// (owner 2026-12-18).
-    private static let dwellTime: TimeInterval = 0.7
     private var dwell: DispatchWorkItem?
     private var dotsArmed = false
 
@@ -1824,7 +1821,11 @@ final class BadgeView: NSView {
 }
 
 /// «⋯» with a round fill of its own that fades in under the mouse.
-private final class DotsButton: HoverHoldButton {
+final class DotsButton: HoverHoldButton {
+    /// The pause under the mouse the dots wait out before standing: the
+    /// first, quick click is always the row's own (owner 2026-12-18).
+    static let dwell: TimeInterval = 0.7
+
     private let round = HoverFill(alpha: 0.06)
 
     init() {

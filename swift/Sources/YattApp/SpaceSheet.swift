@@ -15,7 +15,8 @@ enum SpaceSheet {
             PanelSheet.close()
             if let result { done(result.0, result.1) }
         }
-        PanelSheet.present(NSHostingView(rootView: view), over: window)
+        // A click outside is the same as «Cancel» (owner 2026-12-22).
+        PanelSheet.present(NSHostingView(rootView: view), over: window) { PanelSheet.close() }
     }
 
     static func confirmDelete(

@@ -137,6 +137,100 @@ final class SidebarTests: XCTestCase {
         settles(on: chosen)
     }
 
+    /// Picking a space reloads the list right after the ride has begun, and
+    /// the plate stayed on the row it left (owner 2026-12-22).
+    func test_the_plate_follows_the_picked_space_and_the_ride_survives_the_reload() throws {
+        let store = SharedBoardFixture.store
+        let before = Set(store.spaces.map(\.id))
+        try store.createSpace(name: "Second")
+        defer {
+            for space in store.spaces where !before.contains(space.id) { try? store.deleteSpace(space.id) }
+        }
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        let list = try XCTUnwrap(scene.sidebar?.list)
+        list.reload()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        func tables(_ view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+        }
+        let table = try XCTUnwrap(tables(list.view).first)
+        let plate = try XCTUnwrap(table.subviews.first { $0 is TabPlate })
+        let rows = list.items.indices.filter { if case .space = list.items[$0] { true } else { false } }
+        XCTAssertGreaterThan(rows.count, 1)
+        func settles(on row: Int, _ name: String) {
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            XCTAssertEqual(plate.frame.midY, table.rect(ofRow: row).midY, accuracy: 1, name)
+        }
+        for row in [rows[1], rows[0], rows[1]] {
+            table.selectRowIndexes([row], byExtendingSelection: false)
+            list.reload()
+            settles(on: row, "picked row \(row)")
+        }
+        // Quick picks, one over the other.
+        for row in [rows[0], rows[1], rows[0]] {
+            table.selectRowIndexes([row], byExtendingSelection: false)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        settles(on: rows[0], "quick picks")
+    }
+
+    func test_a_space_row_wears_the_tabs_dots_after_a_pause_and_they_open_its_menu() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        scene.setSidebar(true)
+        scene.sidebar?.item.isCollapsed = false
+        let list = try XCTUnwrap(scene.sidebar?.list)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        var asked: [String] = []
+        list.onSpaceMenu = { id, _ in asked.append(id) }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let table = try XCTUnwrap(all(list.view).compactMap { $0 as? NSTableView }.first)
+        let row = try XCTUnwrap(list.items.indices.first { if case .space = list.items[$0] { true } else { false } })
+        let line = try XCTUnwrap(table.rowView(atRow: row, makeIfNecessary: true))
+        let dots = try XCTUnwrap(all(line).first { $0 is DotsButton } as? DotsButton)
+        func hit() -> NSView? {
+            line.layoutSubtreeIfNeeded()
+            let middle = dots.convert(NSPoint(x: dots.bounds.midX, y: dots.bounds.midY), to: table.superview)
+            return table.hitTest(middle)
+        }
+        XCTAssertFalse(hit() === dots, "unseen dots take the row's click")
+        let event = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: scene.window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        line.mouseEntered(with: event)
+        RunLoop.main.run(until: Date().addingTimeInterval(DotsButton.dwell + 0.4))
+        XCTAssertTrue(hit() === dots)
+        dots.performClick(nil)
+        guard case let .space(id) = list.items[row] else { return XCTFail() }
+        XCTAssertEqual(asked, [id])
+    }
+
+    func test_a_click_outside_the_space_sheet_closes_it() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        var done = false
+        SpaceSheet.ask("New", name: "", icon: SpaceIcons.standard, color: .systemGray, in: scene.window) { _, _ in done = true }
+        defer { PanelSheet.close() }
+        XCTAssertFalse(PanelSheet.isFree)
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let frame = try XCTUnwrap(scene.window.contentView?.superview)
+        let scrim = try XCTUnwrap(frame.subviews.last { String(describing: type(of: $0)) == "Scrim" })
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0,
+            windowNumber: scene.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        scrim.mouseDown(with: event)
+        XCTAssertTrue(PanelSheet.isFree)
+        XCTAssertFalse(done, "it closes as «Cancel» does")
+    }
+
     func test_the_archive_lists_every_task_and_closes() throws {
         let scene = makeScene()
         // The archive's window takes the keys only over a window on screen.

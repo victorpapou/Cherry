@@ -239,6 +239,12 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             let cell = SidebarCell(space.name, sign: badge)
             // On its way out: a click takes it back, as on its tab.
             cell.alphaValue = isDoomed(id) ? 0.35 : 1
+            if !isDoomed(id) {
+                cell.onMore = { [weak self, weak cell] in
+                    guard let self, let cell else { return }
+                    self.openMenu(self.table.row(for: cell))
+                }
+            }
             return cell
         }
     }
@@ -268,6 +274,9 @@ private final class SidebarTable: NSTableView {
     /// The plate stands on the last row, «New space», while its sheet is up.
     var lent = false
 
+    /// Where the ride under way is bound.
+    private var bound: CGFloat?
+
     private var plateRow: Int { lent ? numberOfRows - 1 : selectedRow }
 
     func placePlate(animated: Bool) {
@@ -288,10 +297,17 @@ private final class SidebarTable: NSTableView {
         let travel = animated && glass.superview === self && !glass.isHidden && from != target.minY
         addSubview(glass, positioned: .below, relativeTo: nil)
         glass.isHidden = false
-        // A ride still under way would carry it off again.
+        // Laid out again on the way there (a space switch reloads the list
+        // right after the click): the ride goes on.
+        if bound == target.minY, Glide.isMovingY(glass) {
+            glass.frame = NSRect(x: target.minX, y: from, width: target.width, height: target.height)
+            return
+        }
+        // A ride bound elsewhere would carry it off again.
         Glide.stop(glass, "y")
         glass.frame = target
         guard travel else { return }
+        bound = target.minY
         glass.frame.origin.y = from
         Glide.value(glass, "y", from: from, to: target.minY, law: PointSpring(spring: Motion.normal.eased)) {
             [weak glass] in glass?.frame.origin.y = $0
@@ -322,6 +338,66 @@ private final class SidebarCell: NSTableCellView {
     private let title: NSTextField
 
     var lit = false { didSet { paint() } }
+
+    /// The header tab's «⋯», on a space's row: after the same pause under the
+    /// mouse, opening the same menu (owner 2026-12-22).
+    private(set) var more: DotsButton?
+    var onMore: (() -> Void)? { didSet { addMore() } }
+    var hovered = false { didSet { if hovered != oldValue { hoverChanged() } } }
+    private var dotsShown = false
+    private var dwell: DispatchWorkItem?
+    private var room: NSLayoutConstraint?
+
+    private func addMore() {
+        guard more == nil, onMore != nil else { return }
+        let dots = DotsButton()
+        dots.target = self
+        dots.action = #selector(showMore)
+        dots.alphaValue = 0
+        dots.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(dots)
+        more = dots
+        // Concentric with the plate's round end.
+        let side: CGFloat = 22
+        let inset = SidebarPreference.plateInset + (SidebarPreference.row - side) / 2
+        NSLayoutConstraint.activate([
+            dots.widthAnchor.constraint(equalToConstant: side),
+            dots.heightAnchor.constraint(equalToConstant: side),
+            dots.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
+            dots.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        room = title.trailingAnchor.constraint(lessThanOrEqualTo: dots.leadingAnchor)
+    }
+
+    @objc private func showMore() { onMore?() }
+
+    private func hoverChanged() {
+        dwell?.cancel()
+        dwell = nil
+        guard hovered else {
+            more?.dropFill()
+            return showDots(false)
+        }
+        guard more != nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.showDots(true) }
+        }
+        dwell = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + DotsButton.dwell, execute: work)
+    }
+
+    private func showDots(_ on: Bool) {
+        guard let more, on != dotsShown else { return }
+        dotsShown = on
+        room?.isActive = on
+        Glide.alpha(more, to: on ? 1 : 0, law: Motion.faster.eased)
+    }
+
+    /// Unseen dots take no click: it is the row's.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === more && !dotsShown ? self : hit
+    }
     /// The sign's middle from the row's left edge.
     private var middle: NSLayoutConstraint?
 
@@ -415,7 +491,10 @@ private final class SidebarRow: NSTableRowView {
 
     private func paint() {
         fill.show(hovered && !isSelected)
-        subviews.compactMap { $0 as? SidebarCell }.forEach { $0.lit = hovered || isSelected }
+        subviews.compactMap { $0 as? SidebarCell }.forEach {
+            $0.lit = hovered || isSelected
+            $0.hovered = hovered
+        }
     }
 }
 

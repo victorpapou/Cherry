@@ -773,9 +773,13 @@ final class PanelSheet: NSObject {
         shadow.shadowBlurRadius = 28
         shadow.shadowOffset = NSSize(width: 0, height: -10)
         plate.shadow = shadow
-        let holder = NSView(frame: plate.frame.insetBy(dx: -Self.room, dy: -Self.room))
+        // The shadow's margin is the panel's, not the scrim's: a click there
+        // is a click outside too.
+        let holder = Room(frame: plate.frame.insetBy(dx: -Self.room, dy: -Self.room))
         holder.wantsLayer = true
         holder.addSubview(plate)
+        holder.plate = plate
+        holder.onClickOutside = onScrimClick
         panel = PanelWindow(contentRect: holder.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear

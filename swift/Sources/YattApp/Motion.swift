@@ -192,6 +192,7 @@ final class Animated {
         var state = MotionState()
         var target = 0.0
         var running = false
+        var cancelled = false
         let law: MotionLaw
         let apply: (Double) -> Void
         var done: (() -> Void)?
@@ -219,6 +220,13 @@ final class Animated {
 
     var value: Double { shared.state.x }
 
+    /// Lets go for good: nothing more is applied, `done` is never told. A
+    /// value put by hand after this stays where it was put.
+    func cancel() {
+        shared.cancelled = true
+        shared.done = nil
+    }
+
     /// Jumps to `x` with no motion.
     func set(_ x: Double) {
         shared.target = x
@@ -235,6 +243,7 @@ final class Animated {
         shared.running = true
         let shared = self.shared
         clock.run { dt in
+            if shared.cancelled { return false }
             var st = shared.state
             let target = shared.target
             shared.law.step(&st, target: target, dt: dt)
@@ -397,9 +406,7 @@ enum Glide {
 
     /// Drops the motion where it is, its end never told.
     static func stop(_ owner: AnyObject, _ name: String) {
-        guard let value = live.removeValue(forKey: Key(owner: ObjectIdentifier(owner), name: name)) else { return }
-        value.set(value.value)
-        value.to(value.value)
+        live.removeValue(forKey: Key(owner: ObjectIdentifier(owner), name: name))?.cancel()
     }
 
     static func isMoving(_ view: NSView) -> Bool {
