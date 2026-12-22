@@ -107,7 +107,12 @@ final class NoteWindows: NSObject, NSWindowDelegate {
             place?.lead?.constant = pane.barLead ?? 0
         }
         if let red = window.standardWindowButton(.closeButton) {
-            pane.sideInset = red.convert(red.bounds, to: nil).minX
+            // The signs stand under the first light, middle to middle (owner 2026-12-22).
+            pane.sideInset = red.convert(red.bounds, to: nil).midX - Layout.checkboxSize / 2
+        }
+        if let middle = window.standardWindowButton(.miniaturizeButton) {
+            // The words start at the second light's left edge.
+            pane.textStep = middle.convert(middle.bounds, to: nil).minX - pane.sideInset - Layout.letterBearing
         }
         pane.show(taskId: taskId, column: column, store: store)
         window.makeKeyAndOrderFront(nil)

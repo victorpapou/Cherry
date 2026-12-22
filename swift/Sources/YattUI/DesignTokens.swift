@@ -278,8 +278,11 @@ public enum Layout {
     /// Here is the left edge of a 16 pt sign; plain text starts there too.
     public static let paneContentX: CGFloat = 17
     public static let paneTextStep: CGFloat = 30
+    /// The blank a letter carries on its left: taken off where words stand by
+    /// a drawn edge.
+    public static let letterBearing: CGFloat = 1
     /// The air under the properties, before the note.
-    public static let panePropsTail: CGFloat = 12
+    public static let panePropsTail: CGFloat = 24
     public static let paneContentTop: CGFloat = 12
     /// The page column: at most this wide, centred in a wider note window; in
     /// the pane it stays under the bar's sign.

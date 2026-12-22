@@ -19,12 +19,23 @@ enum PageLists {
         init(checked: Bool) {
             self.checked = checked
             super.init(data: nil, ofType: nil)
+            fit(indentStep)
+        }
+
+        /// How far its words stand; a note window has a step of its own.
+        private var step: CGFloat = 0
+
+        @MainActor
+        func fit(_ step: CGFloat) {
+            guard step != self.step else { return }
+            self.step = step
+            let checked = checked
             let size = Layout.checkboxSize
             // Drawn when shown, so it follows the light and dark themes.
             // As wide as the step to the words less the space after it: the
             // room is the box's own, so a caret on an empty line stands there.
             let font = NSFont.systemFont(ofSize: Typography.taskSize)
-            let room = indentStep - (" " as NSString).size(withAttributes: [.font: font]).width
+            let room = step - (" " as NSString).size(withAttributes: [.font: font]).width
             let drawn = NSImage(size: NSSize(width: room, height: size), flipped: false) { _ in
                 let rect = NSRect(x: 0, y: 0, width: size, height: size)
                 MainActor.assumeIsolated {

@@ -297,6 +297,7 @@ struct PropIconPicker: View {
 
 struct TaskPropsView: View {
     let props: TaskProps
+    let textStep: CGFloat
     let move: (ColumnId) -> Void
     let setDue: (Date?) -> Void
     let openParent: (String) -> Void
@@ -345,7 +346,7 @@ struct TaskPropsView: View {
         .buttonStyle(.plain)
         .frame(height: TaskProps.row)
         // Its words start where the title's do.
-        .padding(.leading, Layout.paneTextStep)
+        .padding(.leading, textStep)
         .accessibilityValue(layout.folded ? "0" : "1")
     }
 
@@ -421,7 +422,7 @@ struct TaskPropsView: View {
         let held = carry?.kind == item.kind
         return HStack(spacing: 2) {
             // A click dresses the property, a pull carries it, as in Notion.
-            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: Layout.paneTextStep - Layout.checkboxSize, pull: PullArea(
+            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: textStep - Layout.checkboxSize, pull: PullArea(
                 click: { dressing = item.kind },
                 pull: { way in
                     var now = carry ?? RowCarry(kind: item.kind, from: index, way: 0)

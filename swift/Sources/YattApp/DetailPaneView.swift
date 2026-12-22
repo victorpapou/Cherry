@@ -44,6 +44,9 @@ final class DetailPaneView: NSView {
         }
     }
     private var sides: [NSLayoutConstraint] = []
+    /// From the signs' left edge to the words: a note window's words start at
+    /// its second light (owner 2026-12-22). Set before the page is shown.
+    var textStep = Layout.paneTextStep
     /// The top of a note window: the page melts away under the lights.
     var fadeTop: CGFloat = 0
     /// The fade stands above the page's own top, `fadeTop` high and still.
@@ -236,6 +239,7 @@ final class DetailPaneView: NSView {
         }
         return TaskPropsView(
             props: props,
+            textStep: textStep,
             move: { column in send { .move(ids: [$0], to: column, after: nil) } },
             setDue: { date in send { .setDue(id: $0, due: date.map(TaskProps.day.string(from:))) } },
             openParent: { [weak self] id in
@@ -663,6 +667,7 @@ final class DetailPaneView: NSView {
             editor: ColumnTextView(column: column, store: store, pageTaskId: taskId)
         )
         page = host
+        host.editor.textStep = textStep
         if host.superview == nil {
             contentStack.insertArrangedSubview(host, at: 0)
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
@@ -690,6 +695,7 @@ final class DetailPaneView: NSView {
         // The page body (text with pictures), between title and subtasks.
         let bodyHost = body ?? PageBodyHost(store: store, taskId: taskId)
         body = bodyHost
+        bodyHost.text.textStep = textStep
         host.note = bodyHost
         bodyHost.reload()
         host.editor.onMoveDownPastEnd = { [weak bodyHost] x in
@@ -1008,6 +1014,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private var store: BoardStore?
     private var lit = ""
     private var taskId = ""
+    /// From a sign to its words (see `DetailPaneView.textStep`).
+    var textStep = Layout.paneTextStep
     private var timer: Timer?
     private let overlay = PictureOverlay()
     private var wiggle: Frames?
@@ -1545,7 +1553,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             if let marker = PageLists.marker(textStorage, at: start), marker.next == PageLists.bullet,
                let line = SoftSelection.rects(self, NSRange(location: start + marker.indent, length: 1)).first
             {
-                let x = textContainerOrigin.x + CGFloat(marker.indent) * PageLists.indentStep
+                let x = textContainerOrigin.x + CGFloat(marker.indent) * textStep
                     + Layout.checkboxSize / 2
                 NSBezierPath(ovalIn: NSRect(x: x - 2, y: line.midY - 3, width: 4, height: 4)).fill()
             }
@@ -1578,7 +1586,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             {
                 var bulletAt: Int?
                 if let marker = PageLists.marker(textStorage, at: start) {
-                    style.headIndent = CGFloat(marker.indent) * PageLists.indentStep
+                    style.headIndent = CGFloat(marker.indent) * textStep
                         + textStorage.attributedSubstring(from: NSRange(
                             location: start + marker.indent, length: marker.length - marker.indent
                         )).size().width
@@ -1589,7 +1597,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                     Self.dress(sign, line: line, style: style, in: textStorage)
                 }
                 style.tabStops = []
-                style.defaultTabInterval = PageLists.indentStep
+                style.defaultTabInterval = textStep
                 // A bullet or a number stands a little in, on the icons'
                 // axis, and its words start where a task's do (one step).
                 var sign: (at: Int, length: Int, inset: CGFloat)?
@@ -1611,19 +1619,21 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
                     textStorage.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
                 }
                 if let sign {
-                    let indent = CGFloat(sign.at - start) * PageLists.indentStep
+                    let indent = CGFloat(sign.at - start) * textStep
                     // A box and its space are a step wide by themselves.
+                    (textStorage.attribute(.attachment, at: sign.at, effectiveRange: nil)
+                        as? PageLists.CheckAttachment)?.fit(textStep)
                     let isBox = textStorage.attribute(.attachment, at: sign.at, effectiveRange: nil) != nil
                     let width = isBox
-                        ? PageLists.indentStep
+                        ? textStep
                         : (text.substring(with: NSRange(location: sign.at, length: sign.length)) as NSString)
                             .size(withAttributes: font).width
                     style.firstLineHeadIndent = sign.inset
                     style.tabStops = (1...8).map {
-                        NSTextTab(textAlignment: .left, location: CGFloat($0) * PageLists.indentStep + sign.inset)
+                        NSTextTab(textAlignment: .left, location: CGFloat($0) * textStep + sign.inset)
                     }
-                    let room = PageLists.indentStep - sign.inset - width
-                    style.headIndent = indent + max(PageLists.indentStep, sign.inset + width + min(0, room))
+                    let room = textStep - sign.inset - width
+                    style.headIndent = indent + max(textStep, sign.inset + width + min(0, room))
                     if room != 0 {
                         textStorage.addAttribute(
                             // Not on the last space: a caret leaves that kern out.

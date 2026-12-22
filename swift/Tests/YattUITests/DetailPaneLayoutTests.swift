@@ -159,6 +159,21 @@ final class DetailPaneLayoutTests: XCTestCase {
         })
         defer { window.close() }
         let pane = try XCTUnwrap(window.contentView as? DetailPaneView)
+        // The signs stand under the first light, middle to middle.
+        let editor = try XCTUnwrap(Self.editor(in: pane))
+        let red = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        XCTAssertEqual(
+            editor.convert(try XCTUnwrap(editor.titleCheckRect()), to: nil).midX,
+            red.convert(red.bounds, to: nil).midX, accuracy: 0.25
+        )
+        // And the words start at the second one's left edge.
+        let middle = try XCTUnwrap(window.standardWindowButton(.miniaturizeButton))
+        let style = try XCTUnwrap(editor.textStorage?.attribute(
+            .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(
+            editor.convert(editor.textContainerOrigin, to: nil).x + style.headIndent + Layout.letterBearing,
+            middle.convert(middle.bounds, to: nil).minX, accuracy: 0.25
+        )
         scroll(pane, to: 90)
 
         let pinned = try pinned(in: pane)
@@ -182,6 +197,10 @@ final class DetailPaneLayoutTests: XCTestCase {
         let labelFrame = label.convert(label.alignmentRect(forFrame: label.bounds), to: nil)
         XCTAssertEqual(labelFrame.minX, checkFrame.maxX, accuracy: 0.5)
         XCTAssertEqual(labelFrame.midY, checkFrame.midY, accuracy: 1)
+    }
+
+    private static func editor(in view: NSView) -> ColumnTextView? {
+        (view as? ColumnTextView) ?? view.subviews.lazy.compactMap(editor(in:)).first
     }
 
     func test_the_empty_pane_says_how_to_open_a_task() throws {

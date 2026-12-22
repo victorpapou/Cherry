@@ -1483,7 +1483,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // checkbox x = 8 + 24·depth, task text x = 32 + 24·depth.
     // The pane's rows start at the title's edge; subtasks stand one step in,
     // under the tree that hangs from the «Подзадачи» header.
-    private var checkboxLead: CGFloat { isPage ? Layout.paneTextStep - Layout.nestingStep : 8 }
+    private var checkboxLead: CGFloat { isPage ? textStep - Layout.nestingStep : 8 }
     private var textLead: CGFloat {
         checkboxLead + Layout.checkboxSize + Layout.iconTextGap
     }
@@ -1867,8 +1867,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             style.tailIndent = -(Self.badgeSize.width + 6)
         }
         if isTitleRow(index), let style = attributes[.paragraphStyle] as? NSMutableParagraphStyle {
-            style.firstLineHeadIndent = Self.titleLead
-            style.headIndent = Self.titleLead
+            style.firstLineHeadIndent = titleLead
+            style.headIndent = titleLead
             style.minimumLineHeight = lineHeight(index)
             style.maximumLineHeight = lineHeight(index)
             attributes[.font] = font(index)
@@ -3545,7 +3545,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         if hinted {
             drawEmptyHint(
-                x: origin.x + (isTitleRow(rowIndex) ? Self.titleLead : textLead + depth * Layout.nestingStep),
+                x: origin.x + (isTitleRow(rowIndex) ? titleLead : textLead + depth * Layout.nestingStep),
                 lineTop: origin.y,
                 font: font(rowIndex), lineHeight: lineHeight(rowIndex)
             )
@@ -4158,7 +4158,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// A page's checkbox stands left of its title, as on the board and in
     /// the title's proportion (owner 2026-12-22).
     static let iconSize = Layout.titleCheckboxSize
-    private static let titleLead = Layout.paneTextStep
+    private var titleLead: CGFloat { textStep }
+    /// From a sign to its words (see `DetailPaneView.textStep`).
+    var textStep = Layout.paneTextStep
     /// The big checkbox shares the small signs' middle, so it stands this far
     /// out of their left edge; the page is as much wider on both sides.
     static let pageEdge = (iconSize - Layout.checkboxSize) / 2
