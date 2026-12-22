@@ -391,6 +391,17 @@ enum Glide {
         }
     }
 
+    static func isMoving(_ owner: AnyObject, _ name: String) -> Bool {
+        live[Key(owner: ObjectIdentifier(owner), name: name)] != nil
+    }
+
+    /// Drops the motion where it is, its end never told.
+    static func stop(_ owner: AnyObject, _ name: String) {
+        guard let value = live.removeValue(forKey: Key(owner: ObjectIdentifier(owner), name: name)) else { return }
+        value.set(value.value)
+        value.to(value.value)
+    }
+
     static func isMoving(_ view: NSView) -> Bool {
         live[Key(owner: ObjectIdentifier(view), name: "x")] != nil
     }

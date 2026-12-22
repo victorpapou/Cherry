@@ -1549,7 +1549,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // ниже шапки. По горизонтали listPadX 12 + listInnerPadX 4.
         textContainerInset = isPage
             // Air between the bar's boxes and the title.
-            ? NSSize(width: 0, height: Self.iconArea / 2)
+            ? NSSize(width: 0, height: Self.pageTop / 2)
             : NSSize(width: Layout.listPadX + Layout.listInnerPadX,
                      height: Layout.listPadY + Layout.rowPadY)
         textContainer?.lineFragmentPadding = 0
@@ -1575,7 +1575,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             self, selector: #selector(openTaskMoved), name: Self.openTaskChanged, object: nil
         )
         addSubview(overlay)
-        if isPage { addSubview(addButton) }
+        if isPage {
+            addSubview(addButton)
+            // Hover plates stand a little past the text's edge.
+            clipsToBounds = false
+        }
     }
 
     // MARK: - TextKit 2 fragment factory
@@ -1610,6 +1614,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             }
             column = candidate
             translator = EditTranslator(scope: .task(rootId: page[0].id, column: candidate))
+            subtaskCount = Self.count(page)
+            if folded { page.removeLast(page.count - 1) }
             page[0].images = []
             page[0].parent = nil
             for index in page.indices { page[index].depth -= depth }
@@ -1617,6 +1623,82 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         return []
     }
+
+    /// The page shows its title alone; the subtasks are in the pane's pill.
+    var folded = false {
+        didSet {
+            guard folded != oldValue else { return }
+            addButton.isHidden = folded
+        }
+    }
+
+    /// Folds or unfolds on the spot; the pane makes the way between.
+    func fold(_ on: Bool) {
+        guard on != folded else { return }
+        flushPendingRename()
+        folded = on
+        apply(rows: fetchRows())
+        // The title's own room changed with it.
+        roomForProps()
+        refreshHeight()
+        placeAddButton()
+        layoutSubtreeIfNeeded()
+    }
+
+    /// The direct subtasks, shown or folded.
+    private(set) var subtaskCount = (done: 0, all: 0)
+
+    private static func count(_ page: [TaskRow]) -> (done: Int, all: Int) {
+        let direct = page.dropFirst().filter { $0.depth == page[0].depth + 1 }
+        return (direct.filter(\.done).count, direct.count)
+    }
+
+    /// A new subtask is on its way into a folded page: it must open first.
+    var onUnfold: (() -> Void)?
+
+    /// Where the «Подзадачи» line lies, in the editor's own space.
+    var subtasksLine: NSRect {
+        NSRect(
+            x: 0, y: noteTop() + noteHeight + Self.subtasksLabelTop,
+            width: bounds.width, height: Typography.taskLineHeight
+        )
+    }
+
+    /// The end of the page with its subtasks folded away.
+    var foldedHeight: CGFloat { subtasksLine.minY - Self.subtasksLabelTop + textContainerInset.height }
+
+    /// The pill on its way lays the list out behind it, or takes it along:
+    /// only what is below `front` shows, and the rest comes up to `rest`.
+    func reveal(below front: CGFloat, rest: CGFloat) {
+        let top = subtasksLine.minY - Self.subtasksLabelTop
+        let mask = layer?.mask ?? CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if mask.sublayers == nil {
+            let head = CALayer(), list = CAGradientLayer()
+            head.backgroundColor = .black
+            mask.addSublayer(head)
+            mask.addSublayer(list)
+        }
+        // Wider than the page: plates and buttons stand past its edges.
+        let wide = bounds.insetBy(dx: -100, dy: 0)
+        mask.frame = bounds
+        mask.sublayers?[0].frame = NSRect(x: wide.minX, y: -100, width: wide.width, height: top + 100)
+        let room = max(bounds.height - top, 1), soft: CGFloat = 32
+        if let list = mask.sublayers?[1] as? CAGradientLayer {
+            list.frame = NSRect(x: wide.minX, y: top, width: wide.width, height: room)
+            list.colors = [CGColor(gray: 0, alpha: min(max(rest, 0), 1)), CGColor.black]
+            let edge = (front - top) / room
+            list.locations = [NSNumber(value: Double(edge)), NSNumber(value: Double(edge + soft / room))]
+        }
+        layer?.mask = mask
+        CATransaction.commit()
+    }
+
+    func endReveal() { layer?.mask = nil }
+
+    /// The title's height, all its lines.
+    var titleHeight: CGFloat { max(titleFragment?.textHeight ?? 0, Typography.detailTitleLineHeight) }
 
     /// The indent level drawn.
     private func visualDepth(_ index: Int) -> Int {
@@ -1647,7 +1729,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// Everything that stands between a page's title and its first subtask.
     private var titleExtra: CGFloat {
-        (props != nil ? propsHeight : 0) + Self.noteGap + noteHeight + Self.subtasksHeaderHeight
+        (props != nil ? propsHeight : 0) + Self.noteGap + noteHeight
+            + (folded ? 0 : Self.subtasksHeaderHeight)
     }
 
     private static let noteGap: CGFloat = 16
@@ -1703,6 +1786,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// A new subtask at the end of the list, with the caret in it.
     func addSubtask() {
         flushPendingRename()
+        if folded { onUnfold?() }
         guard let root = fetchRows().first else { return }
         let last = fetchRows().last { $0.depth == 1 }?.id
         do {
@@ -1719,7 +1803,11 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// The room the properties take; changing it lays the title out again.
     var propsHeight: CGFloat = 0 {
-        didSet { if oldValue != propsHeight, props != nil { roomForProps() } }
+        didSet {
+            guard oldValue != propsHeight, props != nil else { return }
+            roomForProps()
+            if !rows.isEmpty { refreshHeight() }
+        }
     }
 
     /// The task's properties, in a room of their own between the page's
@@ -1748,9 +1836,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
               let fragment = manager.textLayoutFragment(for: content.documentRange.location)
         else { return }
         props.frame = NSRect(
-            x: textContainerOrigin.x,
+            x: textContainerOrigin.x - TaskProps.bleed,
             y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + fragment.textHeight + TaskProps.lead,
-            width: bounds.width - textContainerOrigin.x, height: propsHeight - TaskProps.lead - 2
+            width: bounds.width - textContainerOrigin.x + TaskProps.bleed,
+            height: max(propsHeight - TaskProps.lead - 2, 0)
         )
     }
 
@@ -1773,8 +1862,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             style.tailIndent = -(Self.badgeSize.width + 6)
         }
         if isTitleRow(index), let style = attributes[.paragraphStyle] as? NSMutableParagraphStyle {
-            style.firstLineHeadIndent = 0
-            style.headIndent = 0
+            style.firstLineHeadIndent = Self.titleLead
+            style.headIndent = Self.titleLead
             style.minimumLineHeight = lineHeight(index)
             style.maximumLineHeight = lineHeight(index)
             attributes[.font] = font(index)
@@ -2361,6 +2450,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             return true
         }
 
+        if folded, replacement.contains("\n") { onUnfold?() }
         let edit = Edit(range: affectedCharRange, replacement: replacement)
         let caret = affectedCharRange.location + replacement.utf16.count
         switch translator.translate(rows: liveRows(), edit: edit, caret: caret) {
@@ -3100,7 +3190,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard let layoutManager = textLayoutManager else { return nil }
         if isPage, !titleCheckPinned, !rows.isEmpty,
            checkboxRect(0, lineTop: textContainerOrigin.y, originX: textContainerOrigin.x)
-           .insetBy(dx: -10, dy: -10).contains(point)
+           .insetBy(dx: -6, dy: -6).contains(point)
         {
             return rows[0]
         }
@@ -3125,10 +3215,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // MARK: - Decoration
 
     private func checkboxRect(_ index: Int, lineTop: CGFloat, originX: CGFloat) -> CGRect {
-        // The page's big box: above the title, in the scroll container.
+        // The page's box: left of the title, on its first line.
         if isTitleRow(index) {
             return CGRect(
-                x: originX + iconShift, y: lineTop - Self.iconArea + Self.iconTop,
+                x: originX, y: lineTop + (lineHeight(index) - Self.iconSize) / 2,
                 width: Self.iconSize, height: Self.iconSize
             )
         }
@@ -3142,9 +3232,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         )
     }
 
-    /// The dashed rule and, under it, «Подзадачи 2/3» (owner 2026-12-22).
-    /// `top` is where the note's room ends; the «+» is a button of its own.
-    private func drawSubtasksHeader(top: CGFloat, originX: CGFloat) {
+    /// The dashed rule over «Подзадачи 2/3», which is the pane's own pill
+    /// lying on the page. `top` is where the note's room ends.
+    private func drawSubtasksRule(top: CGFloat, originX: CGFloat) {
         let y = top + Self.subtasksRuleTop + 0.5
         let path = NSBezierPath()
         path.move(to: NSPoint(x: originX, y: y))
@@ -3154,23 +3244,6 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         path.setLineDash([4, 4], count: 2, phase: 0)
         Palette.divider.setStroke()
         path.stroke()
-
-        let font = NSFont.systemFont(ofSize: Typography.detailTaskSize, weight: .semibold)
-        let label = NSAttributedString(
-            string: L10n.Column.subtasks, attributes: [.font: font, .foregroundColor: Palette.textPrimary]
-        )
-        let lineTop = top + Self.subtasksLabelTop
-        let textTop = lineTop + (Typography.taskLineHeight - label.size().height) / 2
-        label.draw(at: CGPoint(x: originX, y: textTop))
-        let direct = rows.filter { $0.depth == 1 }
-        guard !direct.isEmpty else { return }
-        NSAttributedString(
-            string: "\(direct.filter(\.done).count)/\(direct.count)",
-            attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: Typography.detailTaskSize, weight: .regular),
-                .foregroundColor: Palette.textSecondary,
-            ]
-        ).draw(at: CGPoint(x: originX + ceil(label.size().width) + 8, y: textTop))
     }
 
     private static let badgeSize = NSSize(width: 19, height: 15)
@@ -3455,8 +3528,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         if rowIndex >= 0 {
         }
-        if rowIndex >= 0, isTitleRow(rowIndex) {
-            drawSubtasksHeader(
+        if rowIndex >= 0, isTitleRow(rowIndex), !folded {
+            drawSubtasksRule(
                 top: noteTop(titleTop: origin.y, textHeight: textHeight) + noteHeight,
                 originX: origin.x
             )
@@ -3467,7 +3540,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         if hinted {
             drawEmptyHint(
-                x: origin.x + (isTitleRow(rowIndex) ? 0 : textLead + depth * Layout.nestingStep),
+                x: origin.x + (isTitleRow(rowIndex) ? Self.titleLead : textLead + depth * Layout.nestingStep),
                 lineTop: origin.y,
                 font: font(rowIndex), lineHeight: lineHeight(rowIndex)
             )
@@ -4077,25 +4150,15 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// the note while the page scrolls.
     var titleCheckPinned = false
 
-    /// A page's title checkbox is its icon, above the title as in Notion
-    /// (owner 2026-12-21: the box lives in the scroll container again, this
-    /// big, as it did before the bar took it).
-    static let iconSize: CGFloat = 32
-    /// The page head's rhythm: 12 pt above the box, 16 pt between it and the
-    /// title (owner 2026-12-21).
-    private static let iconTop: CGFloat = 12
-    private static let iconTitleGap: CGFloat = 16
-    private static let iconArea: CGFloat = iconTop + iconSize + iconTitleGap
+    /// A page's checkbox stands left of its title, as on the board and in
+    /// the title's proportion (owner 2026-12-22).
+    static let iconSize = Layout.titleCheckboxSize
+    private static let titleLead = iconSize + Layout.titleCheckboxGap
+    /// The air above the title.
+    private static let pageTop: CGFloat = 12
 
-    /// The whole icon area sits above the text, none below it.
     override var textContainerOrigin: NSPoint {
-        isPage ? NSPoint(x: 0, y: Self.iconArea) : super.textContainerOrigin
-    }
-
-    /// Moves the page's big checkbox sideways: a note window stands it under
-    /// its yellow light.
-    var iconShift: CGFloat = 0 {
-        didSet { needsDisplay = true }
+        isPage ? NSPoint(x: 0, y: Self.pageTop) : super.textContainerOrigin
     }
 
     /// Where the big checkbox stands on the page, in the editor's own space.

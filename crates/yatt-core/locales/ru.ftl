@@ -92,6 +92,10 @@ column-icon-column = Значок колонки
 column-sweep-done = Убрать готовые в «Готово»
 subtasks = Подзадачи
 add-subtask = Добавить подзадачу
+fold-subtasks = Свернуть подзадачи
+unfold-subtasks = Развернуть подзадачи
+pane-previous-task = Предыдущая задача
+pane-next-task = Следующая задача
 
 # Стандартная шапка окна.
 help-title = Справка
@@ -204,6 +208,7 @@ settings-accent = Акцент
 settings-icon = Иконка приложения
 settings-space-accent = Акцент цветом спейса
 settings-section-nested = Вложенные
+settings-section-props = Свойства задачи
 
 # Блокировка (страница «Общие»).
 settings-section-blocker = Блокировка
@@ -350,6 +355,9 @@ table-delete-row = Удалить строку
 table-delete-column = Удалить столбец
 table-delete = Удалить таблицу
 
+props-title = Свойства
+props-hide = Скрыть свойство
+props-icon = Иконка
 props-column = Колонка
 props-parent = Родитель
 props-due = Срок

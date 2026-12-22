@@ -85,17 +85,26 @@ final class NoteWindows: NSObject, NSWindowDelegate {
             if let pane { self?.turn(pane, to: id) }
         }
         let dock = addDockButton(to: window)
-        let header = addHeader(to: window, before: dock)
+        let stepper = addStepper(to: window, pane: pane, before: dock)
+        let header = addHeader(to: window, before: stepper ?? dock)
+        let place = addPlace(to: window, before: stepper ?? dock)
+        pane.onPlace = { [weak stepper, weak place] at in
+            stepper?.set(at)
+            place?.set(at)
+        }
         header?.title.stringValue = row.title
         headers[taskId] = header
-        pane.onScrolled = { [weak pane, weak header] in
+        pane.onScrolled = { [weak pane, weak header, weak place] in
             guard let pane, let header else { return }
             header.leading?.constant = pane.barEnd
-            header.show(pane.titleGone(under: Self.headerHeight))
+            let gone = pane.titleGone(under: Self.headerHeight)
+            header.show(gone)
+            place?.show(!gone)
         }
         window.layoutIfNeeded()
         if let zoom = window.standardWindowButton(.zoomButton) {
             pane.barLead = zoom.convert(zoom.bounds, to: nil).maxX + 12
+            place?.lead?.constant = pane.barLead ?? 0
         }
         if let red = window.standardWindowButton(.closeButton) {
             pane.sideInset = red.convert(red.bounds, to: nil).minX
@@ -150,6 +159,37 @@ final class NoteWindows: NSObject, NSWindowDelegate {
     }
 
     private static let headerHeight: CGFloat = 52
+
+    /// «2/8» and the chevrons, left of the dock button.
+    private func addStepper(to window: NSWindow, pane: DetailPaneView, before dock: NSView?) -> PaneStepper? {
+        guard let dock, let titlebar = dock.superview else { return nil }
+        let step = PaneStepper()
+        step.step = { [weak pane] in pane?.step($0) }
+        titlebar.addSubview(step, positioned: .above, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            step.trailingAnchor.constraint(equalTo: dock.leadingAnchor, constant: -Layout.buttonGap / 2),
+            step.centerYAnchor.constraint(equalTo: dock.centerYAnchor),
+            step.widthAnchor.constraint(equalToConstant: PaneStepper.width),
+            step.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+        ])
+        return step
+    }
+
+    /// The column's name, where the folded title comes after it.
+    private func addPlace(to window: NSWindow, before end: NSView?) -> PlaceLabel? {
+        guard let end, let titlebar = end.superview else { return nil }
+        let place = PlaceLabel()
+        titlebar.addSubview(place, positioned: .above, relativeTo: nil)
+        let lead = place.leadingAnchor.constraint(equalTo: titlebar.leadingAnchor)
+        place.lead = lead
+        NSLayoutConstraint.activate([
+            lead,
+            place.trailingAnchor.constraint(equalTo: end.leadingAnchor, constant: -Layout.toolbarSpacing),
+            place.centerYAnchor.constraint(equalTo: end.centerYAnchor),
+            place.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+        ])
+        return place
+    }
 
     /// The title, in the bar beside the box once it has scrolled away.
     private func addHeader(to window: NSWindow, before dock: NSView?) -> NoteHeader? {

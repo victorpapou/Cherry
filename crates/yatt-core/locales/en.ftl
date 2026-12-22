@@ -94,6 +94,10 @@ column-icon-column = Column icon
 column-sweep-done = Sweep done into “Done”
 subtasks = Subtasks
 add-subtask = Add subtask
+fold-subtasks = Fold subtasks
+unfold-subtasks = Show subtasks
+pane-previous-task = Previous task
+pane-next-task = Next task
 
 # The window's standard chrome.
 help-title = Help
@@ -206,6 +210,7 @@ settings-accent = Accent
 settings-icon = App icon
 settings-space-accent = Accent from the space's colour
 settings-section-nested = Nested
+settings-section-props = Task properties
 
 # Blocker (general page).
 settings-section-blocker = Blocking
@@ -352,6 +357,9 @@ table-delete-row = Delete row
 table-delete-column = Delete column
 table-delete = Delete table
 
+props-title = Properties
+props-hide = Hide property
+props-icon = Icon
 props-column = Column
 props-parent = Parent
 props-due = Due

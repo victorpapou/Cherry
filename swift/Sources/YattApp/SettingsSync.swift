@@ -17,6 +17,7 @@ struct SyncedSettings: Codable, Equatable {
     var phaseSoundName: String? = nil
     var spaceAccentOn: Bool? = nil
     var appIcon: String? = nil
+    var props: [PropItem]? = nil
 }
 
 /// Which way to carry a change: the file's, if it moved since the last look,
@@ -160,7 +161,8 @@ final class SettingsSync {
             spaceIcons: SpaceIcons.chosen.isEmpty ? nil : SpaceIcons.chosen,
             phaseSoundName: PomodoroNotifications.soundName,
             spaceAccentOn: SpaceAccent.isOn,
-            appIcon: AppIcon.current.rawValue
+            appIcon: AppIcon.current.rawValue,
+            props: PropsLayout.shared.items
         )
     }
 
@@ -194,6 +196,7 @@ final class SettingsSync {
         SpaceAccent.apply(store.spaces, current: store.currentSpace)
         if let name = new.phaseSoundName { defaults.set(name, forKey: PomodoroNotifications.soundNameKey) }
         if let icons = new.spaceIcons { defaults.set(icons, forKey: SpaceIcons.key) }
+        if let props = new.props { PropsLayout.shared.items = PropsLayout.whole(props) }
         if let icon = new.appIcon { defaults.set(icon, forKey: AppIcon.key) }
         AppTheme.current.apply()
         AppIcon.current.apply()

@@ -191,6 +191,8 @@ public enum L10n {
         public static var checkUpdates: String { L10n.text("help-check-updates") }
         public static var openOwnWindow: String { L10n.text("help-open-own-window") }
         public static var openInSidebar: String { L10n.text("help-open-in-sidebar") }
+        public static var previousTask: String { L10n.text("pane-previous-task") }
+        public static var nextTask: String { L10n.text("pane-next-task") }
     }
 
     /// Search on the board.
@@ -242,6 +244,8 @@ public enum L10n {
         public static var sweepDone: String { L10n.text("column-sweep-done") }
         public static var subtasks: String { L10n.text("subtasks") }
         public static var addSubtask: String { L10n.text("add-subtask") }
+        public static var foldSubtasks: String { L10n.text("fold-subtasks") }
+        public static var unfoldSubtasks: String { L10n.text("unfold-subtasks") }
         public static var placeholder: String { L10n.text("column-placeholder") }
     }
 
@@ -325,6 +329,7 @@ public enum L10n {
         public static var icon: String { L10n.text("settings-icon") }
         public static var spaceAccent: String { L10n.text("settings-space-accent") }
         public static var sectionNested: String { L10n.text("settings-section-nested") }
+        public static var sectionProps: String { L10n.text("settings-section-props") }
         public static var sectionBlocker: String { L10n.text("settings-section-blocker") }
         public static var blockerBlock: String { L10n.text("settings-blocker-block") }
         public static var blockerAccess: String { L10n.text("settings-blocker-access") }
@@ -423,6 +428,9 @@ public enum L10n {
 
     /// The properties block of a task's page (owner 2026-12-19).
     public enum Props {
+        public static var title: String { L10n.text("props-title") }
+        public static var hide: String { L10n.text("props-hide") }
+        public static var icon: String { L10n.text("props-icon") }
         public static var column: String { L10n.text("props-column") }
         public static var parent: String { L10n.text("props-parent") }
         public static var due: String { L10n.text("props-due") }

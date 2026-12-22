@@ -18,10 +18,28 @@ struct TaskProps: Equatable {
     var copy = ""
     var created: String?
 
-    var height: CGFloat { CGFloat(3 + (parent == nil ? 0 : 1) + (created == nil ? 0 : 1)) * Self.row + Self.lead + 2 }
-    /// The air between the title and the first property.
-    static let lead: CGFloat = 22
+    /// The heading and the rows under it; nothing at all with every row hidden.
+    @MainActor
+    var height: CGFloat {
+        let layout = PropsLayout.shared
+        let rows = layout.visible(self).count
+        guard rows > 0 else { return 0 }
+        return Self.lead + CGFloat(layout.folded ? 1 : rows + 1) * Self.row + 2
+    }
+    /// The air between the title and the properties.
+    static let lead: CGFloat = 12
     static let row: CGFloat = 26
+    /// The hover plates stand this far past the page's edge, so that the
+    /// signs themselves lie on it.
+    static let bleed: CGFloat = 6
+
+    func has(_ kind: PropKind) -> Bool {
+        switch kind {
+        case .parent: parent != nil
+        case .created: created != nil
+        case .column, .due, .time: true
+        }
+    }
 
     static func == (a: TaskProps, b: TaskProps) -> Bool {
         a.columns.map(\.id) == b.columns.map(\.id) && a.columns.map(\.name) == b.columns.map(\.name)
@@ -115,126 +133,443 @@ struct TaskProps: Equatable {
     }
 }
 
+/// What a task's page tells about it.
+enum PropKind: String, Codable, CaseIterable {
+    case column, parent, due, time, created
+
+    var title: String {
+        switch self {
+        case .column: L10n.Props.column
+        case .parent: L10n.Props.parent
+        case .due: L10n.Props.due
+        case .time: L10n.Props.time
+        case .created: L10n.Props.created
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .column: "square.split.2x1"
+        case .parent: "arrow.turn.left.up"
+        case .due: "calendar"
+        case .time: "clock"
+        case .created: "plus.circle"
+        }
+    }
+}
+
+struct PropItem: Codable, Equatable {
+    var kind: PropKind
+    /// SF Symbol chosen by hand; the kind's own without one.
+    var icon: String?
+    var hidden = false
+
+    var symbol: String { icon ?? kind.symbol }
+}
+
+/// The order, the signs and the choice of properties, one for every page
+/// (owner 2026-12-22: «пропы должны настраиваться в настройках доски»).
+@MainActor
+final class PropsLayout: ObservableObject {
+    static let shared = PropsLayout()
+    static let changed = Notification.Name("CherryPropsLayout")
+    private static let key = "cherry.props"
+    private static let foldKey = "cherry.propsFolded"
+
+    @Published var items: [PropItem] {
+        didSet {
+            guard items != oldValue else { return }
+            UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: Self.key)
+            NotificationCenter.default.post(name: Self.changed, object: nil)
+        }
+    }
+
+    @Published var folded: Bool {
+        didSet {
+            guard folded != oldValue else { return }
+            UserDefaults.standard.set(folded, forKey: Self.foldKey)
+            NotificationCenter.default.post(name: Self.changed, object: nil)
+        }
+    }
+
+    private init() {
+        let saved = UserDefaults.standard.data(forKey: Self.key)
+            .flatMap { try? JSONDecoder().decode([PropItem].self, from: $0) }
+        items = Self.whole(saved ?? [])
+        folded = UserDefaults.standard.bool(forKey: Self.foldKey)
+    }
+
+    /// Every kind once: a newer version's properties join at the end.
+    static func whole(_ items: [PropItem]) -> [PropItem] {
+        var seen: Set<PropKind> = []
+        let known = items.filter { seen.insert($0.kind).inserted }
+        return known + PropKind.allCases.filter { !seen.contains($0) }.map { PropItem(kind: $0) }
+    }
+
+    /// The rows a task's page shows.
+    func visible(_ props: TaskProps) -> [PropItem] { items.filter { !$0.hidden && props.has($0.kind) } }
+
+    /// Puts `kind` at `index` among `shown`; the rest keep their slots.
+    func move(_ kind: PropKind, to index: Int, among shown: [PropKind]) {
+        var order = shown
+        guard let from = order.firstIndex(of: kind), order.indices.contains(index), from != index else { return }
+        order.insert(order.remove(at: from), at: index)
+        let by = Dictionary(uniqueKeysWithValues: items.map { ($0.kind, $0) })
+        var next = order.makeIterator()
+        items = items.map { item in
+            shown.contains(item.kind) ? next.next().flatMap { by[$0] } ?? item : item
+        }
+    }
+
+    func edit(_ kind: PropKind, _ change: (inout PropItem) -> Void) {
+        guard let index = items.firstIndex(where: { $0.kind == kind }) else { return }
+        change(&items[index])
+    }
+}
+
+/// A row carried up or down by the hand: it follows the pointer, the others
+/// make way.
+struct RowCarry {
+    var kind: PropKind
+    /// Where the row stood when it was picked up.
+    var from: Int
+    var way: CGFloat
+
+    @MainActor
+    mutating func pull(_ way: CGFloat, step: CGFloat, among shown: [PropKind]) {
+        self.way = way
+        let to = min(max(from + Int((way / step).rounded()), 0), shown.count - 1)
+        withAnimation(.smooth(duration: Motion.Time.fast)) {
+            PropsLayout.shared.move(kind, to: to, among: shown)
+        }
+    }
+
+    /// How far off its present place the row is held.
+    func offset(at index: Int, step: CGFloat) -> CGFloat { way - CGFloat(index - from) * step }
+}
+
+/// The signs to choose from, and a way to put the property away.
+struct PropIconPicker: View {
+    let item: PropItem
+    let done: () -> Void
+
+    private static let signs = [
+        "tag", "star", "flag", "bolt", "bookmark", "person", "folder", "bell", "hourglass", "timer",
+        "target", "lightbulb", "paperclip", "link", "number", "checkmark.circle", "sparkles",
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 2), count: 6), spacing: 2) {
+                ForEach([item.kind.symbol] + Self.signs, id: \.self) { name in
+                    Button {
+                        PropsLayout.shared.edit(item.kind) { $0.icon = name == item.kind.symbol ? nil : name }
+                        done()
+                    } label: {
+                        PropertyCell(inset: 0, height: 28, lit: name == item.symbol) {
+                            Image(systemName: name).frame(width: 28)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                }
+            }
+            Divider()
+            Button {
+                done()
+                PropsLayout.shared.edit(item.kind) { $0.hidden = true }
+            } label: {
+                PropertyCell(height: 26) {
+                    Image(systemName: "eye.slash").frame(width: 16)
+                    Text(L10n.Props.hide)
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .font(.system(size: Typography.propSize))
+        .padding(8)
+        .fixedSize()
+    }
+}
+
 struct TaskPropsView: View {
     let props: TaskProps
     let move: (ColumnId) -> Void
     let setDue: (Date?) -> Void
     let openParent: (String) -> Void
+    @ObservedObject private var layout = PropsLayout.shared
     @State private var picking = false
+    @State private var carry: RowCarry?
+    @State private var dressing: PropKind?
 
     var body: some View {
+        let shown = layout.visible(props)
         VStack(alignment: .leading, spacing: 0) {
-            row("square.split.2x1", L10n.Props.column) {
-                Menu {
-                    ForEach(props.columns, id: \.id) { column in
-                        Button(column.name) { move(column.id) }
-                    }
-                } label: {
-                    PropertyCell { Text(props.column) }
+            if !shown.isEmpty { heading }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.element.kind) { index, item in
+                    row(item, at: index, among: shown.map(\.kind))
                 }
-                .propertyMenu()
             }
+            .opacity(layout.folded ? 0 : 1)
+            .animation(.smooth(duration: Motion.Time.normal), value: layout.folded)
+            .allowsHitTesting(!layout.folded)
+            .accessibilityHidden(layout.folded)
+        }
+        .font(.system(size: Typography.propSize))
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        // The page gives and takes the room; the rows are cut by its edge.
+        .clipped()
+    }
+
+    private var heading: some View {
+        Button { layout.folded.toggle() } label: {
+            PropertyCell(inset: TaskProps.bleed) {
+                Text(L10n.Props.title)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(layout.folded ? -90 : 0))
+                    .animation(.smooth(duration: Motion.Time.normal), value: layout.folded)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .frame(height: TaskProps.row)
+        .accessibilityValue(layout.folded ? "0" : "1")
+    }
+
+    @ViewBuilder private func value(_ kind: PropKind) -> some View {
+        switch kind {
+        case .column:
+            Menu {
+                ForEach(props.columns, id: \.id) { column in
+                    Button(column.name) { move(column.id) }
+                }
+            } label: {
+                PropertyCell { Text(props.column) }
+            }
+            .propertyMenu()
+        case .parent:
             if let parent = props.parent {
-                row("arrow.turn.left.up", L10n.Props.parent) {
-                    Button { openParent(parent.taskId) } label: {
-                        PropertyCell {
-                            Text(parent.title.isEmpty ? L10n.Props.untitled : parent.title).underline()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            row("calendar", L10n.Props.due) {
-                Menu {
-                    Button(L10n.Common.today) { setDue(Date()) }
-                    Button(L10n.Props.tomorrow) { setDue(in: 1) }
-                    Button(L10n.Props.inWeek) { setDue(in: 7) }
-                    Button(L10n.Props.pickDate) { picking = true }
-                    if props.due != nil {
-                        Divider()
-                        Button(L10n.Props.noDue) { setDue(nil) }
-                    }
-                } label: {
+                Button { openParent(parent.taskId) } label: {
                     PropertyCell {
-                        if let due = props.due {
-                            Text(TaskProps.date(due))
-                                .foregroundStyle(props.overdue ? Color(nsColor: .systemRed) : Color.primary)
-                        } else {
-                            Text(L10n.Props.empty).foregroundStyle(.tertiary)
-                        }
+                        Text(parent.title.isEmpty ? L10n.Props.untitled : parent.title).underline()
                     }
                 }
-                .propertyMenu()
-                .popover(isPresented: $picking, arrowEdge: .bottom) {
-                    DatePicker("", selection: Binding(
-                        get: { props.due ?? Date() },
-                        set: { setDue($0); picking = false }
-                    ), displayedComponents: .date)
-                    .datePickerStyle(.graphical).labelsHidden().padding(8)
+                .buttonStyle(.plain)
+            }
+        case .due: due
+        case .time:
+            // The whole value is the copy button, as a Notion cell is.
+            CopyCell(text: props.copy) {
+                Text(props.time).monospacedDigit()
+                if let note = props.timeNote {
+                    Text(note).foregroundStyle(.tertiary).help(note)
                 }
             }
-            row("clock", L10n.Props.time) {
-                // The whole value is the copy button, as a Notion cell is.
-                CopyCell(text: props.copy) {
-                    Text(props.time).monospacedDigit()
-                    if let note = props.timeNote {
-                        Text(note).foregroundStyle(.tertiary).help(note)
-                    }
-                }
+        case .created:
+            if let created = props.created { PropertyCell { Text(created) } }
+        }
+    }
+
+    private var due: some View {
+        Menu {
+            Button(L10n.Common.today) { setDue(Date()) }
+            Button(L10n.Props.tomorrow) { setDue(in: 1) }
+            Button(L10n.Props.inWeek) { setDue(in: 7) }
+            Button(L10n.Props.pickDate) { picking = true }
+            if props.due != nil {
+                Divider()
+                Button(L10n.Props.noDue) { setDue(nil) }
             }
-            if let created = props.created {
-                row("plus.circle", L10n.Props.created) {
-                    PropertyCell { Text(created) }
+        } label: {
+            PropertyCell {
+                if let due = props.due {
+                    Text(TaskProps.date(due))
+                        .foregroundStyle(props.overdue ? Color(nsColor: .systemRed) : Color.primary)
+                } else {
+                    Text(L10n.Props.empty).foregroundStyle(.tertiary)
                 }
             }
         }
-        .font(.system(size: Typography.taskSize))
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .propertyMenu()
+        .popover(isPresented: $picking, arrowEdge: .bottom) {
+            DatePicker("", selection: Binding(
+                get: { props.due ?? Date() },
+                set: { setDue($0); picking = false }
+            ), displayedComponents: .date)
+            .datePickerStyle(.graphical).labelsHidden().padding(8)
+        }
     }
 
     private func setDue(in days: Int) {
         setDue(Calendar.current.date(byAdding: .day, value: days, to: Date()))
     }
 
-    private func row(_ symbol: String, _ name: String, @ViewBuilder value: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            // The sign stands in the checkbox's column, the name starts where
-            // the subtasks' words do.
-            HStack(spacing: 8) {
-                Image(systemName: symbol).frame(width: 16, height: 16)
-                Text(name)
+    private func row(_ item: PropItem, at index: Int, among shown: [PropKind]) -> some View {
+        let held = carry?.kind == item.kind
+        return HStack(spacing: 2) {
+            // A click dresses the property, a pull carries it, as in Notion.
+            PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, pull: PullArea(
+                click: { dressing = item.kind },
+                pull: { way in
+                    var now = carry ?? RowCarry(kind: item.kind, from: index, way: 0)
+                    now.pull(way, step: TaskProps.row, among: shown)
+                    carry = now
+                },
+                end: { withAnimation(.smooth(duration: Motion.Time.normal)) { carry = nil } }
+            )) {
+                Image(systemName: item.symbol).frame(width: 16, height: 16)
+                Text(item.kind.title)
+                Spacer(minLength: 0)
             }
-            .foregroundStyle(.tertiary)
-            .frame(width: 120, alignment: .leading)
-            value()
+            .foregroundStyle(.secondary)
+            .frame(width: 124)
+            .popover(isPresented: Binding(
+                get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
+            ), arrowEdge: .bottom) {
+                PropIconPicker(item: item) { dressing = nil }
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { dressing = item.kind }
+            value(item.kind)
             Spacer(minLength: 0)
         }
         .frame(height: TaskProps.row)
+        .offset(y: held ? carry?.offset(at: index, step: TaskProps.row) ?? 0 : 0)
+        .zIndex(held ? 1 : 0)
+    }
+}
+
+/// The same properties in the settings: what shows, in what order, under
+/// what sign.
+struct PropsSettings: View {
+    let row: CGFloat
+    let tint: Color
+    @ObservedObject private var layout = PropsLayout.shared
+    @State private var carry: RowCarry?
+    @State private var dressing: PropKind?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(layout.items.enumerated()), id: \.element.kind) { index, item in
+                line(item, at: index)
+            }
+        }
+        .font(.system(size: 13))
+    }
+
+    private func line(_ item: PropItem, at index: Int) -> some View {
+        let held = carry?.kind == item.kind
+        return HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.tertiary)
+                .frame(width: 20, height: row)
+                .overlay(PullArea(
+                    pull: { way in
+                        var now = carry ?? RowCarry(kind: item.kind, from: index, way: 0)
+                        now.pull(way, step: row, among: layout.items.map(\.kind))
+                        carry = now
+                    },
+                    end: { withAnimation(.smooth(duration: Motion.Time.normal)) { carry = nil } }
+                ))
+            Button { dressing = item.kind } label: {
+                PropertyCell(inset: 0, height: 26, lit: dressing == item.kind) {
+                    Image(systemName: item.symbol).frame(width: 26)
+                }
+            }
+            .buttonStyle(.plain)
+            .help(L10n.Props.icon)
+            .popover(isPresented: Binding(
+                get: { dressing == item.kind }, set: { if !$0 { dressing = nil } }
+            ), arrowEdge: .bottom) {
+                PropIconPicker(item: item) { dressing = nil }
+            }
+            Text(item.kind.title)
+            Spacer(minLength: 8)
+            Toggle(item.kind.title, isOn: Binding(
+                get: { !item.hidden }, set: { on in layout.edit(item.kind) { $0.hidden = !on } }
+            ))
+            .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(tint)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: row)
+        .overlay(alignment: .top) {
+            if index > 0 { Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1) }
+        }
+        .offset(y: held ? carry?.offset(at: index, step: row) ?? 0 : 0)
+        .zIndex(held ? 1 : 0)
     }
 }
 
 /// A value of a property: plain words that light up under the pointer. Every
 /// value starts at the same `x`, whatever it does on a click.
 struct PropertyCell<Content: View>: View {
-    static var inset: CGFloat { 8 }
+    var inset: CGFloat = 6
+    var height: CGFloat = 22
+    var lit = false
+    var pull: PullArea?
     @ViewBuilder let content: Content
     @State private var hovered = false
 
-    /// A link chip's fill, under the pointer only (owner 2026-12-19).
+    /// A squarish plate, under the pointer only (owner 2026-12-22).
     private var fill: Color {
-        hovered ? Color(nsColor: .labelColor).opacity(0.08) : .clear
+        hovered || lit ? Color(nsColor: .labelColor).opacity(0.08) : .clear
     }
 
     var body: some View {
         HStack(spacing: 6) { content }
-            .padding(.horizontal, Self.inset)
-            .frame(height: 22)
-            .background(Capsule(style: .continuous).fill(fill))
+            .padding(.horizontal, inset)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(fill))
             .contentShape(Rectangle())
+            .overlay { pull }
             .onHover { over in
                 withAnimation(.smooth(duration: Motion.Time.faster)) { hovered = over }
             }
+    }
+}
+
+// CUSTOM-VIEW: takes a click and a pull itself, also as the first click on a
+// window behind; no AppKit control does both.
+struct PullArea: NSViewRepresentable {
+    var click: () -> Void = {}
+    /// How far down from where it was pressed.
+    let pull: (CGFloat) -> Void
+    let end: () -> Void
+
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) { view.area = self }
+
+    final class Area: NSView {
+        fileprivate var area: PullArea?
+        private var start: CGFloat?
+        private var pulling = false
+
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            start = event.locationInWindow.y
+            pulling = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let start else { return }
+            let way = start - event.locationInWindow.y
+            if !pulling, abs(way) < 4 { return }
+            pulling = true
+            area?.pull(way)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard start != nil else { return }
+            start = nil
+            if pulling { area?.end() } else { area?.click() }
+            pulling = false
+        }
     }
 }
 

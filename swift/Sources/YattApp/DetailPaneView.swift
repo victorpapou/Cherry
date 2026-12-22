@@ -12,7 +12,7 @@ import YattUI
 /// same in both places.
 final class DetailPaneView: NSView {
     private let contentStack = NSStackView()
-    let scrollView = PaneScrollView()
+    let scrollView = NSScrollView()
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
@@ -68,15 +68,16 @@ final class DetailPaneView: NSView {
     var barEnd: CGFloat { boxX + Self.checkSide }
     var onScrolled: (() -> Void)?
 
-    /// The title's first line has gone up under a header `height` tall.
+    /// The title, all of it, has gone up under a header `height` tall.
     func titleGone(under height: CGFloat) -> Bool {
         guard let editor = page?.editor else { return false }
-        let foot = NSPoint(x: 0, y: editor.textContainerOrigin.y + Typography.detailTitleLineHeight)
+        let foot = NSPoint(x: 0, y: editor.textContainerOrigin.y + editor.titleHeight)
         return editor.convert(foot, to: self).y > bounds.maxY - height
     }
 
     @objc private func scrolledPage() {
         placeCheck()
+        placePill()
         fadeHead()
         onScrolled?()
     }
@@ -109,7 +110,8 @@ final class DetailPaneView: NSView {
             barCheck?(nil, nil)
             return
         }
-        let stuck = titleGone(under: Layout.titlebarHeight)
+        // The main window's page starts below the bar and melts inside it.
+        let stuck = titleGone(under: bleeds ? -12 : Layout.titlebarHeight)
         if let barCheck {
             pinned.isHidden = true
             barCheck(stuck ? editor.titleDone : nil, stuck ? editor.pageTitle : nil)
@@ -149,7 +151,8 @@ final class DetailPaneView: NSView {
         let up = max(0, scrolled)
         // Gone under the bar, so it never reads together with what is there.
         let solid = bleeds ? fadeTop : min(fadeTop, inset + up)
-        let clear = max(0, solid - Self.fadeRamp)
+        // In the main window it is gone before it reaches the bar's words.
+        let clear = max(0, solid - (bleeds ? Self.fadeRamp / 2 : Self.fadeRamp))
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
@@ -179,18 +182,44 @@ final class DetailPaneView: NSView {
               let props = TaskProps.make(taskId: taskId, store: store)
         else { return }
         if let shown = shownProps, shown.taskId == taskId, editor.props === shown.host {
-            guard shown.props != props else { return }
-            shown.host.rootView = propsView(props, taskId: taskId, store: store)
-            editor.propsHeight = props.height
-            shownProps = (props, shown.host, taskId)
+            if shown.props != props {
+                shown.host.rootView = propsView(props, taskId: taskId, store: store)
+                shownProps = (props, shown.host, taskId)
+            }
+            glideProps(editor, to: props.height)
         } else {
+            Glide.stop(self, "props")
+            propsGoal = props.height
             let host = NSHostingView(rootView: propsView(props, taskId: taskId, store: store))
+            // Its room is the page's to give.
+            host.sizingOptions = []
             editor.propsHeight = props.height
             editor.props = host
             shownProps = (props, host, taskId)
         }
     }
 
+    /// Folded, hidden or shown elsewhere: the room follows.
+    @objc private func propsMoved() { refreshProps() }
+
+    /// The note and the list below ride on the properties' foot.
+    private func glideProps(_ editor: ColumnTextView, to height: CGFloat) {
+        guard propsGoal != height || editor.propsHeight != height && !Glide.isMoving(self, "props") else { return }
+        propsGoal = height
+        let set = { [weak self, weak editor] (value: CGFloat) in
+            guard let self, let editor, editor === page?.editor else { return }
+            editor.propsHeight = value
+            page?.needsLayout = true
+            layoutSubtreeIfNeeded()
+        }
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return set(height) }
+        Glide.value(
+            self, "props", from: editor.propsHeight, to: height, law: PointSpring(spring: Motion.slow.eased),
+            apply: set, done: { set(height) }
+        )
+    }
+
+    private var propsGoal: CGFloat?
     private weak var propsStore: BoardStore?
 
     private func propsView(_ props: TaskProps, taskId: String, store: BoardStore) -> TaskPropsView {
@@ -234,6 +263,194 @@ final class DetailPaneView: NSView {
     private var parentId: String? { lastPath.dropLast().last }
     private var aheadId: String? {
         trail.count > lastPath.count && trail.starts(with: lastPath) ? trail[lastPath.count] : nil
+    }
+
+    // MARK: - The neighbours
+
+    /// Told where the open task stands, `nil` with nothing open.
+    var onPlace: ((PanePlace?) -> Void)?
+    var onWidth: ((CGFloat) -> Void)?
+    /// The tasks of the open one's own level, itself among them.
+    private var level: [String] = []
+    /// The way a chevron is taking the page.
+    private var stepping = 0
+
+    /// To the task `by` places down its own level.
+    func step(_ by: Int) {
+        guard let id = page?.editor.pageTaskId, let at = level.firstIndex(of: id),
+              level.indices.contains(at + by)
+        else { return }
+        stepping = by
+        openTask(level[at + by])
+        stepping = 0
+    }
+
+    private func place(taskId: String, column: ColumnId, store: BoardStore) {
+        let rows = store.snapshot(column)
+        guard let row = rows.first(where: { $0.taskId == taskId }),
+              let info = store.spaces.lazy.flatMap(\.columns).first(where: { $0.id == column })
+        else {
+            level = []
+            onPlace?(nil)
+            return
+        }
+        level = rows.filter { $0.parent == row.parent }.map(\.taskId)
+        onPlace?(PanePlace(
+            icon: info.icon, column: info.name,
+            index: level.firstIndex(of: taskId) ?? 0, count: level.count
+        ))
+    }
+
+    // MARK: - The subtasks, folded and not
+
+    private let pill = SubtasksPill()
+    /// The pill's right limit in the given view, where something stands there.
+    var pillRoom: ((NSView) -> CGFloat?)?
+    /// 1 with the subtasks folded into the pill, 0 with them on the page.
+    private var foldPart: CGFloat = SubtasksFold.isOn ? 1 : 0
+    private var foldTarget: CGFloat = SubtasksFold.isOn ? 1 : 0
+    private var folding = false
+    /// The flight under way: where it began, and the page's scroll at both ends.
+    private var flight = (part: CGFloat(0), from: CGFloat(0), to: CGFloat(0))
+
+    /// At the pane's foot, its middle level with the timer's.
+    private func pillAfloat() -> NSRect {
+        let limit = pillRoom?(self) ?? bounds.width
+        pill.compact = Layout.toolbarSpacing + pill.width(compact: false) > limit
+        return NSRect(
+            x: Layout.toolbarSpacing, y: (Layout.columnFooterHeight - SubtasksPill.height) / 2,
+            width: pill.width, height: SubtasksPill.height
+        )
+    }
+
+    /// Over the list's heading, its words on the page's edge.
+    private func pillAtRest(_ editor: ColumnTextView) -> NSRect {
+        let line = editor.subtasksLine
+        return NSRect(
+            x: line.minX - SubtasksPill.pad, y: line.midY - SubtasksPill.height / 2,
+            width: pill.width(compact: false), height: SubtasksPill.height
+        )
+    }
+
+    func placePill() {
+        guard let editor = page?.editor, !editor.rows.isEmpty else {
+            pill.isHidden = true
+            return
+        }
+        pill.isHidden = false
+        let count = editor.subtaskCount
+        pill.show(done: count.done, all: count.all, folded: foldTarget > 0)
+        if folding { return }
+        pill.lift = foldPart
+        if foldPart > 0 {
+            if pill.superview !== self { addSubview(pill) }
+            let frame = pillAfloat()
+            if pill.frame != frame { pill.frame = frame }
+        } else {
+            // On the page it scrolls, melts and is clicked as the page's own.
+            pill.compact = false
+            if pill.superview !== editor { editor.addSubview(pill) }
+            let frame = pillAtRest(editor)
+            if pill.frame != frame { pill.frame = frame }
+        }
+    }
+
+    /// The pill lies down into the page as the list's heading and the list
+    /// unrolls from under it; folding goes the same way back.
+    func fold(_ on: Bool, animated: Bool = true) {
+        let target: CGFloat = on ? 1 : 0
+        guard target != foldTarget else { return }
+        foldTarget = target
+        guard let editor = page?.editor else {
+            foldPart = target
+            return
+        }
+        if on, window?.firstResponder === editor, editor.caretRow ?? 0 > 0 { window?.makeFirstResponder(nil) }
+        editor.fold(false)
+        page?.needsLayout = true
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        guard animated, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            folding = false
+            Glide.stop(self, "fold")
+            landFold()
+            return
+        }
+        // Lifted off the page where it lies.
+        if pill.superview !== self {
+            let frame = convert(pill.bounds, from: pill)
+            addSubview(pill)
+            pill.frame = frame
+        }
+        folding = true
+        let scroll = scrollView.contentView.bounds.minY
+        flight = (foldPart, scroll, foldScroll(editor, on: on, from: scroll))
+        Glide.value(
+            self, "fold", from: foldPart, to: target, law: Motion.slow.bouncy1,
+            apply: { [weak self] in self?.passFold($0) }, done: { [weak self] in self?.landFold() }
+        )
+    }
+
+    private func passFold(_ part: CGFloat) {
+        guard folding, let editor = page?.editor else { return }
+        foldPart = part
+        let way = foldTarget - flight.part
+        let gone = abs(way) < 0.001 ? 1 : min(max((part - flight.part) / way, 0), 1)
+        let scroll = flight.from + (flight.to - flight.from) * gone
+        let clip = scrollView.contentView
+        if abs(clip.bounds.minY - scroll) > 0.1 {
+            clip.scroll(to: NSPoint(x: 0, y: scroll))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        pill.compact = false
+        let down = convert(pillAtRest(editor), from: editor), up = pillAfloat()
+        pill.lift = part
+        pill.frame = NSRect(
+            x: down.minX + (up.minX - down.minX) * part, y: down.minY + (up.minY - down.minY) * part,
+            width: pill.width, height: SubtasksPill.height
+        )
+        // The rule and the «+» come up only as the pill lies down between them.
+        editor.reveal(below: editor.convert(pill.bounds, from: pill).maxY - 8, rest: 1 - part * 5)
+    }
+
+    private func landFold() {
+        folding = false
+        foldPart = foldTarget
+        page?.editor.endReveal()
+        page?.editor.fold(foldTarget > 0)
+        page?.needsLayout = true
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        placePill()
+    }
+
+    /// Where the page must stand at the end: unfolded, with the heading and a
+    /// good part of the list in sight; folded, no lower than its shorter self.
+    private func foldScroll(_ editor: ColumnTextView, on: Bool, from: CGFloat) -> CGFloat {
+        guard let document = scrollView.documentView else { return from }
+        let height = scrollView.contentView.bounds.height
+        let top = -scrollView.contentInsets.top
+        let sheet = editor.convert(editor.bounds, to: document)
+        if on {
+            let end = sheet.minY + editor.foldedHeight + (document.frame.height - sheet.maxY)
+            return min(from, max(top, end + scrollView.contentInsets.bottom - height))
+        }
+        let head = editor.convert(editor.subtasksLine, to: document).minY
+        let sight = height - scrollView.contentInsets.top - scrollView.contentInsets.bottom
+        let foot = min(sheet.maxY, head + sight * 0.6) + scrollView.contentInsets.bottom
+        let last = max(top, document.frame.height + scrollView.contentInsets.bottom - height)
+        return min(max(from, foot - height), last)
+    }
+
+    @objc private func foldChanged(_ note: Notification) {
+        guard note.object as? DetailPaneView !== self else { return }
+        fold(SubtasksFold.isOn)
+    }
+
+    private func press(fold on: Bool) {
+        SubtasksFold.isOn = on
+        fold(on)
+        NotificationCenter.default.post(name: SubtasksFold.changed, object: self)
     }
 
     func canTurn(forward: Bool) -> Bool {
@@ -295,11 +512,15 @@ final class DetailPaneView: NSView {
             scrollView.contentInsets.top = top
             if atTop { scrollView.contentView.scroll(to: NSPoint(x: 0, y: -top)) }
         }
-        if scrollView.contentInsets.bottom != bottomRoom {
-            scrollView.contentInsets.bottom = bottomRoom
+        // A note window has no timer: its foot is kept clear for the pill alone.
+        let foot = max(bottomRoom, foldTarget > 0 ? Layout.columnFooterHeight : 0)
+        if scrollView.contentInsets.bottom != foot {
+            scrollView.contentInsets.bottom = foot
         }
         super.layout()
+        onWidth?(bounds.width)
         placeCheck()
+        placePill()
         fadeHead()
     }
 
@@ -338,6 +559,16 @@ final class DetailPaneView: NSView {
         addSubview(emptyHint)
         pinned.isHidden = true
         addSubview(pinned)
+        pill.press = { [weak self] in
+            guard let self else { return }
+            press(fold: foldTarget == 0)
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(foldChanged), name: SubtasksFold.changed, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(propsMoved), name: PropsLayout.changed, object: nil
+        )
         // Placed again whenever the page scrolls or takes a new size.
         scrollView.contentView.postsBoundsChangedNotifications = true
         document.postsFrameChangedNotifications = true
@@ -355,7 +586,6 @@ final class DetailPaneView: NSView {
         let cap = contentStack.widthAnchor.constraint(
             lessThanOrEqualTo: document.widthAnchor, constant: -2 * Layout.paneContentX
         )
-        scrollView.swipe = PaneSwipe(pane: self, page: scrollView)
         sides = [fill, cap]
         contentStack.topAnchor.constraint(equalTo: document.topAnchor).isActive = true
         NSLayoutConstraint.activate([
@@ -393,7 +623,8 @@ final class DetailPaneView: NSView {
         if !sameTask {
             // Deeper to the left, back to the right.
             let before = lastPath, after = new
-            if !before.isEmpty, after.starts(with: before) { push(1) }
+            if stepping != 0 { push(CGFloat(stepping), sideways: false) }
+            else if !before.isEmpty, after.starts(with: before) { push(1) }
             else if !after.isEmpty, before.starts(with: after) { push(-1) }
         }
         if !sameTask {
@@ -415,7 +646,10 @@ final class DetailPaneView: NSView {
             page = nil
             body = nil
             lastPath = []
+            level = []
+            onPlace?(nil)
             placeCheck()
+            placePill()
             return
         }
         let host = page ?? PageEditorHost(
@@ -427,8 +661,16 @@ final class DetailPaneView: NSView {
             host.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
         }
         propsStore = store
+        host.editor.onUnfold = { [weak self] in self?.press(fold: false) }
+        if !sameTask {
+            folding = false
+            Glide.stop(self, "fold")
+            foldPart = foldTarget
+            host.editor.fold(foldTarget > 0)
+        }
         refreshProps()
         host.reload()
+        place(taskId: taskId, column: column, store: store)
         host.editor.onOpenRow = { [weak self] id in self?.openTask(id) }
         // The way walked down is kept, to step forward along it again; a
         // task taken out of it is dropped.
@@ -493,14 +735,14 @@ final class DetailPaneView: NSView {
 
     /// The pages move side by side and fade on the way, deeper from the right and back from the left (owner 2026-12-20,
     /// Radian's settings). Called before the page changes.
-    private func push(_ way: CGFloat) {
+    private func push(_ way: CGFloat, sideways: Bool = true) {
         guard way != 0, window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         scrollView.wantsLayer = true
         // The system holds the old page's picture: drawn by hand, its
         // SwiftUI rows take the wrong inks.
         let turn = CATransition()
         turn.type = .push
-        turn.subtype = way > 0 ? .fromRight : .fromLeft
+        turn.subtype = sideways ? (way > 0 ? .fromRight : .fromLeft) : (way > 0 ? .fromBottom : .fromTop)
         turn.duration = Motion.Time.normal
         turn.timingFunction = CAMediaTimingFunction(name: .easeOut)
         scrollView.layer?.add(turn, forKey: "pageTurn")
@@ -509,6 +751,23 @@ final class DetailPaneView: NSView {
         fade.toValue = 1
         fade.duration = Motion.Time.normal
         scrollView.layer?.add(fade, forKey: "pageFade")
+        if !sideways { veilHead() }
+    }
+
+    /// Pages that pass up or down melt short of the bar's words.
+    private func veilHead() {
+        let veil = CAGradientLayer()
+        let top = bleeds ? 0 : Layout.titlebarHeight - 8
+        veil.frame = bounds
+        veil.startPoint = CGPoint(x: 0.5, y: 1)
+        veil.endPoint = CGPoint(x: 0.5, y: 0)
+        veil.colors = [CGColor.clear, CGColor.black]
+        let height = max(bounds.height, 1)
+        veil.locations = [NSNumber(value: Double(top / height)), NSNumber(value: Double((top + 16) / height))]
+        layer?.mask = veil
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.normal) { [weak self, weak veil] in
+            if let self, layer?.mask === veil { layer?.mask = nil }
+        }
     }
 
     /// The page editor, for tests.
@@ -582,17 +841,39 @@ final class FoldedTaskHeader: NSView {
     /// bar stops trailing the buttons at narrow pane widths and pushes them
     /// left (measured at 350…355 pt, owner screenshot 2026-12-22).
     static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
+        - PaneStepper.width - Layout.toolbarSpacing
     static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
 
     let check = PinnedCheck()
     let title = FadingLabel(labelWithString: "")
+    /// The column's name, there while the page's own title is in sight.
+    let place = PlaceLabel()
+    /// The box and the title, which come in its stead.
+    let fold = NSView()
     private var shown = false
+    /// In a wider pane the words run on past the bar's item, whose own width
+    /// must stay put.
+    private lazy var room = fold.widthAnchor.constraint(equalToConstant: Self.width)
+
+    func fit(pane width: CGFloat) {
+        let wide = max(Self.width, Self.width + width - Layout.paneMinWidth)
+        if room.constant != wide { room.constant = wide }
+    }
 
     init() {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        alphaValue = 0
-        wantsLayer = true
+        fold.translatesAutoresizingMaskIntoConstraints = false
+        fold.alphaValue = 0
+        fold.wantsLayer = true
+        for view in [place, fold] {
+            addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: leadingAnchor),
+                view.topAnchor.constraint(equalTo: topAnchor),
+                view.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
         title.font = .systemFont(ofSize: Typography.taskSize, weight: .semibold)
         title.textColor = Palette.textPrimary
         title.lineBreakMode = .byClipping
@@ -601,15 +882,17 @@ final class FoldedTaskHeader: NSView {
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         check.translatesAutoresizingMaskIntoConstraints = false
         title.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(check)
-        addSubview(title)
+        fold.addSubview(check)
+        fold.addSubview(title)
         NSLayoutConstraint.activate([
+            room,
+            place.widthAnchor.constraint(equalTo: fold.widthAnchor),
             check.leadingAnchor.constraint(equalTo: leadingAnchor),
             check.centerYAnchor.constraint(equalTo: centerYAnchor),
             check.widthAnchor.constraint(equalToConstant: Self.checkSide),
             check.heightAnchor.constraint(equalToConstant: Self.checkSide),
             title.leadingAnchor.constraint(equalTo: check.trailingAnchor),
-            title.trailingAnchor.constraint(equalTo: trailingAnchor),
+            title.trailingAnchor.constraint(equalTo: fold.trailingAnchor),
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
@@ -630,7 +913,8 @@ final class FoldedTaskHeader: NSView {
     func show(_ on: Bool) {
         guard on != shown else { return }
         shown = on
-        Glide.alpha(self, to: on ? 1 : 0, law: Motion.fast.eased)
+        Glide.alpha(fold, to: on ? 1 : 0, law: Motion.fast.eased)
+        place.show(!on)
     }
 }
 

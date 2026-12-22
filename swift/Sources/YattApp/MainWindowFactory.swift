@@ -365,9 +365,23 @@ final class MainWindowFactory {
             paneCheck?.update(done: done, title: title)
         }
         pane.barCheck?(nil, nil)
+        pane.onWidth = { [weak paneCheck] in paneCheck?.fit(pane: $0) }
+        let paneStep = PaneStepper()
+        paneStep.step = { [weak pane] in pane?.step($0) }
+        pane.onPlace = { [weak paneCheck, weak paneStep] place in
+            paneCheck?.place.set(place)
+            paneStep?.set(place)
+        }
+        // The subtasks' pill gives up its words where the timer needs the room.
+        pane.pillRoom = { [weak board] view in
+            guard let timer = board?.footer.timerBar, timer.window === view.window else { return nil }
+            return timer.convert(timer.bounds, to: view).minX - Layout.toolbarSpacing
+        }
+        board.footer.onTimer = { [weak pane] in pane?.timerMoved() }
 
         let delegate = BoardToolbarDelegate(
             paneCheck: paneCheck,
+            paneStep: paneStep,
             help: help,
             paneToggle: paneToggle,
             paneClose: paneClose
@@ -512,10 +526,11 @@ final class MainWindowFactory {
         if let ask = delegate.control(BoardToolbarDelegate.helpID),
            let toggle = delegate.control(BoardToolbarDelegate.paneToggleID),
            let check = delegate.control(BoardToolbarDelegate.paneCheckID),
+           let step = delegate.control(BoardToolbarDelegate.paneStepID),
            let close = delegate.control(BoardToolbarDelegate.paneCloseID) {
             let chrome = FullScreenChrome(
                 window: window, split: split, help: ask,
-                toggle: toggle, close: close, check: check, tabs: mountTabs)
+                toggle: toggle, close: close, check: check, step: step, tabs: mountTabs)
             scene.fullScreen = chrome
             window.delegate = chrome
         }
@@ -554,6 +569,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     static let paneToggleID = NSToolbarItem.Identifier("cherry.paneToggle")
     static let paneCloseID = NSToolbarItem.Identifier("cherry.paneClose")
     static let paneCheckID = NSToolbarItem.Identifier("cherry.paneCheck")
+    static let paneStepID = NSToolbarItem.Identifier("cherry.paneStep")
     /// The system's inspector tracking separator (its identifier is a stable
     /// string constant; the split view controller manages the item itself).
     private static let inspectorSeparatorID = NSToolbarItem.Identifier(
@@ -564,14 +580,14 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     /// pane's width, then «в отдельном окне» right beside the close, 8 apart
     /// like any two neighbours (owner 2026-12-14).
     private static let sectionIDs: [NSToolbarItem.Identifier] = [
-        inspectorSeparatorID, paneCheckID, .flexibleSpace, paneToggleID, paneCloseID,
+        inspectorSeparatorID, paneCheckID, .flexibleSpace, paneStepID, paneToggleID, paneCloseID,
     ]
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     static let helpID = NSToolbarItem.Identifier("cherry.help")
 
-    init(paneCheck: FoldedTaskHeader, help: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
+    init(paneCheck: FoldedTaskHeader, paneStep: PaneStepper, help: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
         super.init()
         items[Self.paneCheckID] = Self.plain(
             Self.paneCheckID,
@@ -601,6 +617,15 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
             )
         )
         let paneGapPad = Layout.buttonGap / 2
+        items[Self.paneStepID] = Self.plain(
+            Self.paneStepID,
+            view: Self.hosted(
+                paneStep,
+                capsuleWidth: PaneStepper.width,
+                capsuleHeight: Layout.titlebarItemSize,
+                leadingPad: 0, trailingPad: 0
+            )
+        )
         items[Self.paneToggleID] = Self.plain(
             Self.paneToggleID,
             view: Self.hosted(
@@ -720,8 +745,8 @@ final class BareButton: PressHoldButton {
     /// stands the shade's padding inside, as on the glass neighbours.
     private let shade: HoverShade
 
-    init(symbol: String, hoverPadding: CGFloat = 4) {
-        let size = NSImage.SymbolConfiguration(pointSize: Typography.toolbarPaneIconSize, weight: .regular)
+    init(symbol: String, hoverPadding: CGFloat = 4, pointSize: CGFloat = Typography.toolbarPaneIconSize) {
+        let size = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
         let image = (NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(named: symbol))?
             .withSymbolConfiguration(size)
         shade = HoverShade(hoverPadding: hoverPadding)
@@ -742,7 +767,7 @@ final class BareButton: PressHoldButton {
             guard let self else { return }
             shade.paint()
             let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-            Glide.alpha(self, to: inside ? 1 : Self.rest, law: Motion.faster.eased)
+            Glide.alpha(self, to: !isEnabled ? Self.off : inside ? 1 : Self.rest, law: Motion.faster.eased)
         }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
@@ -757,8 +782,23 @@ final class BareButton: PressHoldButton {
     @objc private func pressed() { press?() }
     private static let rest: CGFloat = 0.55
     // Quick to come, softer to go, as the «+».
-    override func mouseEntered(with event: NSEvent) { Glide.alpha(self, to: 1, law: Motion.faster.eased) }
+    override func mouseEntered(with event: NSEvent) {
+        if isEnabled { Glide.alpha(self, to: 1, law: Motion.faster.eased) }
+    }
+
+    /// Nothing to press: it steps back and shows no hover.
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            shade.isHidden = !isEnabled
+            Glide.alpha(self, to: isEnabled ? Self.rest : Self.off, law: Motion.fast.eased)
+        }
+    }
+
+    private static let off: CGFloat = 0.2
+
     override func mouseExited(with event: NSEvent) {
+        guard isEnabled else { return }
         // A press carried outside keeps the hover look until the release,
         // exactly as the glass buttons' ink does.
         guard !isHighlighted else { return }

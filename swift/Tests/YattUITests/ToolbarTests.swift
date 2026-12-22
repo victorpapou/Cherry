@@ -205,7 +205,8 @@ final class ToolbarTests: XCTestCase {
         )
         let header = try XCTUnwrap(host.subviews.first as? FoldedTaskHeader)
         XCTAssertEqual(header.title.stringValue, "Почитать реддит")
-        XCTAssertGreaterThan(header.alphaValue, 0.9)
+        XCTAssertGreaterThan(header.fold.alphaValue, 0.9)
+        XCTAssertLessThan(header.place.alphaValue, 0.1)
         XCTAssertEqual(header.bounds.width, FoldedTaskHeader.width, accuracy: 0.5)
         XCTAssertEqual(header.check.frame.width, FoldedTaskHeader.checkSide, accuracy: 0.5)
         let titleRect = header.title.convert(

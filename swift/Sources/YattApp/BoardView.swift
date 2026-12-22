@@ -610,6 +610,8 @@ final class WindowFooter: NSView {
     let timerBar = TimerBar()
     let searchGlass = SearchGlass()
     private var timerWidth: CGFloat = 0
+    /// The timer took another width.
+    var onTimer: (() -> Void)?
 
     /// Стопка тостов над островком (owner 2026-12-19).
     lazy var toasts: ToastCenter = ToastCenter(host: self) { [weak self] view in
@@ -649,6 +651,7 @@ final class WindowFooter: NSView {
         // A resize of the window moves it at once.
         let changed = timerWidth > 0 && abs(width - timerWidth) > 0.5
         timerWidth = width
+        if changed { onTimer?() }
         if changed, window != nil, !timerBar.isMorphing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             Glide.span(timerBar, x: frame.minX, width: width, spring: Motion.slow.eased)
         } else if !Glide.isMoving(timerBar) {

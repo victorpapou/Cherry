@@ -27,14 +27,22 @@ final class TaskPageTests: XCTestCase {
         XCTAssertEqual(view.column, .inProgress)
     }
 
-    /// Owner 2026-12-21: the page head breathes — 12 pt above the big box
-    /// and 16 pt between it and the title's line.
-    func test_the_page_head_spacing() throws {
+    /// Owner 2026-12-22: the page's checkbox stands left of the title, as on
+    /// the board, on the title's first line and clear of its words.
+    func test_the_title_checkbox_stands_left_of_the_title() throws {
         defer { SharedBoardFixture.clearBoard() }
         let view = try page()
         let box = try XCTUnwrap(view.titleCheckRect())
-        XCTAssertEqual(box.minY, 12, accuracy: 0.5)
-        XCTAssertEqual(view.textContainerOrigin.y - box.maxY, 16, accuracy: 0.5)
+        XCTAssertEqual(box.minX, 0, accuracy: 0.5)
+        XCTAssertEqual(box.midY, view.textContainerOrigin.y + Typography.detailTitleLineHeight / 2, accuracy: 0.5)
+        let style = try XCTUnwrap(view.textStorage?.attribute(
+            .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(style.firstLineHeadIndent, box.maxX + Layout.titleCheckboxGap, accuracy: 0.5)
+        XCTAssertEqual(style.headIndent, style.firstLineHeadIndent)
+        // The board's 16 at 15 pt, at the title's size.
+        XCTAssertEqual(
+            box.width / Typography.detailTitleSize, Layout.checkboxSize / Typography.taskSize, accuracy: 0.03
+        )
     }
 
     func test_ordinary_text_is_saved_on_the_page() throws {

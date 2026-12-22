@@ -1125,6 +1125,10 @@ private struct SettingsView: View {
                 ))
             }
         }
+        // DESIGN-TODO: no such list in Sketch; the page's own rows.
+        Titled(L10n.Settings.sectionProps) {
+            PropsSettings(row: Metrics.row, tint: Color(nsColor: model.accentColor)).island()
+        }
         Titled(L10n.Settings.sectionNested) {
             Card {
                 TilePictures(accent: model.accent, tiles: { TreeStyle.allCases.map(TreeTile.init) }) {

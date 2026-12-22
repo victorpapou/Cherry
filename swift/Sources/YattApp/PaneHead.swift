@@ -1,0 +1,127 @@
+import AppKit
+import YattUI
+
+/// Where the open task stands: its column, and its place among the tasks of
+/// its own level there.
+struct PanePlace: Equatable {
+    var icon: String
+    var column: String
+    var index: Int
+    var count: Int
+}
+
+/// The column's sign and name at the head of a page (owner 2026-12-22); it
+/// gives way upward to the task's title once that has scrolled off.
+final class PlaceLabel: NSView {
+    private let icon = NSImageView()
+    private let name = FadingLabel(labelWithString: "")
+    private var middle: NSLayoutConstraint?
+    private var shown = true
+    /// Where it starts, in a note window's bar.
+    var lead: NSLayoutConstraint?
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        icon.contentTintColor = Palette.textSecondary
+        icon.symbolConfiguration = .init(pointSize: Typography.columnIconSymbolSize, weight: .regular)
+        name.font = .systemFont(ofSize: Typography.taskSize, weight: .semibold)
+        name.textColor = Palette.textPrimary
+        name.lineBreakMode = .byClipping
+        name.maximumNumberOfLines = 1
+        name.wantsLayer = true
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [icon, name] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        let middle = icon.centerYAnchor.constraint(equalTo: centerYAnchor)
+        self.middle = middle
+        NSLayoutConstraint.activate([
+            middle,
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PinnedCheck.margin),
+            icon.widthAnchor.constraint(equalToConstant: 20),
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            name.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Words only: the bar under them drags the window.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func set(_ place: PanePlace?) {
+        icon.image = place.flatMap { NSImage(systemSymbolName: $0.icon, accessibilityDescription: nil) }
+        name.stringValue = place?.column ?? ""
+    }
+
+    func show(_ on: Bool) {
+        guard on != shown else { return }
+        shown = on
+        Glide.alpha(self, to: on ? 1 : 0, law: Motion.fast.eased)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let middle else { return }
+        Glide.value(
+            self, "rise", from: middle.constant, to: on ? 0 : -8, law: PointSpring(spring: Motion.fast.eased)
+        ) { [weak middle] in middle?.constant = $0 }
+    }
+}
+
+/// «2/8» and two chevrons: the neighbours on the open task's own level
+/// (owner 2026-12-22, in place of the two-finger swipe).
+final class PaneStepper: NSView {
+    static let side: CGFloat = 26
+    private static let numbers: CGFloat = 44
+    static let width = numbers + 4 + 2 * side
+
+    /// −1 is the task above, 1 the one below.
+    var step: ((Int) -> Void)?
+    let count = NSTextField(labelWithString: "")
+    let up = BareButton(symbol: "chevron.up", hoverPadding: 0, pointSize: 14)
+    let down = BareButton(symbol: "chevron.down", hoverPadding: 0, pointSize: 14)
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        count.font = .monospacedDigitSystemFont(ofSize: Typography.propSize, weight: .regular)
+        count.textColor = Palette.textSecondary
+        count.alignment = .right
+        up.press = { [weak self] in self?.step?(-1) }
+        down.press = { [weak self] in self?.step?(1) }
+        for (button, tip) in [(up, L10n.Chrome.previousTask), (down, L10n.Chrome.nextTask)] {
+            button.toolTip = tip
+            button.setAccessibilityLabel(tip)
+        }
+        for view in [count, up, down] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+            view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            count.leadingAnchor.constraint(equalTo: leadingAnchor),
+            count.widthAnchor.constraint(equalToConstant: Self.numbers),
+            up.leadingAnchor.constraint(equalTo: count.trailingAnchor, constant: 4),
+            down.leadingAnchor.constraint(equalTo: up.trailingAnchor),
+            down.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+        for button in [up, down] {
+            button.widthAnchor.constraint(equalToConstant: Self.side).isActive = true
+            button.heightAnchor.constraint(equalToConstant: Self.side).isActive = true
+        }
+        set(nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(_ place: PanePlace?) {
+        isHidden = place == nil
+        guard let place else { return }
+        count.stringValue = "\(place.index + 1)/\(place.count)"
+        up.isEnabled = place.index > 0
+        down.isEnabled = place.index + 1 < place.count
+    }
+}

@@ -180,6 +180,10 @@ public enum Layout {
     /// Sketch: Stack 3 ряда на y=8 (Basic 6C325A2F 276×40 = 8+24+8).
     public static let rowPadY: CGFloat = 8
     public static let checkboxSize: CGFloat = 16
+    /// The page title's box and its gap: a board row's 16 and 10 at 15 pt,
+    /// grown to the title's 22 (owner 2026-12-22).
+    public static let titleCheckboxSize: CGFloat = 24
+    public static let titleCheckboxGap: CGFloat = 14
     public static let checkboxRadius: CGFloat = 5
     /// Рамка чекбокса 1 pt Inside (owner 2026-12-13).
     public static let checkboxBorderWidth: CGFloat = 0.5
@@ -309,6 +313,8 @@ public enum Typography {
 
     public static let detailTitleSize: CGFloat = 22
     public static let detailTitleLineHeight: CGFloat = 28
+    /// The names and values of a task's properties (owner 2026-12-22: smaller).
+    public static let propSize: CGFloat = 13
 
     public static let detailSectionSize: CGFloat = 15
     public static let detailSectionLineHeight: CGFloat = 22

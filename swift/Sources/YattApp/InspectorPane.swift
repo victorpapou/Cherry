@@ -58,6 +58,24 @@ final class InspectorViewController: NSViewController {
         content.bodyEditor?.closeVideos()
     }
 
+    var onPlace: ((PanePlace?) -> Void)? {
+        get { content.onPlace }
+        set { content.onPlace = newValue }
+    }
+
+    var onWidth: ((CGFloat) -> Void)? {
+        get { content.onWidth }
+        set { content.onWidth = newValue }
+    }
+
+    var pillRoom: ((NSView) -> CGFloat?)? {
+        get { content.pillRoom }
+        set { content.pillRoom = newValue }
+    }
+
+    func step(_ by: Int) { content.step(by) }
+    func timerMoved() { content.placePill() }
+
     var onEscape: (() -> Void)? {
         get { content.onEscape }
         set { content.onEscape = newValue }
