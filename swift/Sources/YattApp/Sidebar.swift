@@ -15,9 +15,9 @@ enum SidebarPreference {
     static let minWidth: CGFloat = 180
     static let maxWidth: CGFloat = 300
     /// The rows as in Radian (owner 2026-12-22, his picture).
-    static let row: CGFloat = 40
+    static let row: CGFloat = 30
+    static let gap: CGFloat = 2
     static let plateInset: CGFloat = 8
-    static let plateRadius: CGFloat = 12
 }
 
 /// One card of the archive: every task is a note (owner 2026-12-22).
@@ -109,7 +109,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             list.headerView = nil
             list.style = .plain
             list.backgroundColor = .clear
-            list.intercellSpacing = NSSize(width: 0, height: 2)
+            // The gap between the plates is inside each row's own height.
+            list.intercellSpacing = .zero
             // The plates are ours: glass for the chosen row, ink on hover.
             list.selectionHighlightStyle = .none
             list.dataSource = self
@@ -135,7 +136,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             scroll.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -Layout.toolbarSpacing),
             foot.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             foot.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            foot.heightAnchor.constraint(equalToConstant: SidebarPreference.row + 2),
+            foot.heightAnchor.constraint(equalToConstant: SidebarPreference.row + SidebarPreference.gap),
             foot.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Layout.toolbarSpacing),
         ])
         view = root
@@ -173,7 +174,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        tableView === table && items[row] == .gap ? 12 : SidebarPreference.row
+        tableView === table && items[row] == .gap ? 12 : SidebarPreference.row + SidebarPreference.gap
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -190,43 +191,22 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if tableView === foot {
-            return cell(L10n.Sidebar.settings, symbol: "gearshape", tint: .secondaryLabelColor)
+            return SidebarCell(L10n.Sidebar.settings, symbol: "gearshape")
         }
         switch items[row] {
         case .gap:
             return nil
         case .archive:
-            return cell(L10n.Sidebar.archive, symbol: "archivebox", tint: .secondaryLabelColor)
+            return SidebarCell(L10n.Sidebar.archive, symbol: "archivebox")
         case .addSpace:
-            return cell(L10n.Space.new, symbol: "plus", tint: .tertiaryLabelColor, text: .secondaryLabelColor)
+            return SidebarCell(L10n.Space.new, symbol: "plus")
         case let .space(id):
             guard let space = store.spaces.first(where: { $0.id == id }) else { return nil }
-            return cell(space.name, symbol: SpaceIcons.of(id), tint: SpacePalette.tint(space.color))
+            let badge = BadgeView()
+            badge.icon = SpaceIcons.of(id)
+            badge.tint = SpacePalette.color(space.color)
+            return SidebarCell(space.name, sign: badge)
         }
-    }
-
-    private func cell(_ title: String, symbol: String, tint: NSColor, text: NSColor = .labelColor) -> NSTableCellView {
-        let cell = NSTableCellView()
-        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-        image.contentTintColor = tint
-        let label = NSTextField(labelWithString: title)
-        label.textColor = text
-        label.lineBreakMode = .byTruncatingTail
-        for view in [image, label] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(view)
-        }
-        cell.imageView = image
-        cell.textField = label
-        NSLayoutConstraint.activate([
-            image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 20),
-            image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 20),
-            label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -20),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
-        return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -247,17 +227,17 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 /// One glass plate lies under the chosen row and travels to the next one.
 private final class SidebarTable: NSTableView {
     var menuForRow: ((Int) -> NSMenu?)?
-    private var plate: NSView?
+    private var plate: TabPlate?
 
     func placePlate(animated: Bool) {
         guard selectedRow >= 0 else {
             plate?.isHidden = true
             return
         }
-        let target = rect(ofRow: selectedRow).insetBy(dx: SidebarPreference.plateInset, dy: 0)
+        let target = rect(ofRow: selectedRow)
+            .insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
         let glass = plate ?? {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = SidebarPreference.plateRadius
+            let glass = TabPlate()
             plate = glass
             return glass
         }()
@@ -285,19 +265,80 @@ private final class SidebarTable: NSTableView {
     }
 }
 
-/// The hover: an even translucent plate, the chosen row's shape.
+/// A header tab laid flat: the sign in the плашка's seat, the name at 13 pt,
+/// quiet until it is chosen or under the mouse.
+private final class SidebarCell: NSTableCellView {
+    private let sign: NSView
+    private let title: NSTextField
+
+    var lit = false { didSet { paint() } }
+    /// The sign's middle from the row's left edge.
+    private var middle: NSLayoutConstraint?
+
+    init(_ name: String, sign: NSView) {
+        self.sign = sign
+        title = NSTextField(labelWithString: name)
+        super.init(frame: .zero)
+        title.font = .systemFont(ofSize: 13)
+        title.textColor = Palette.textPrimary
+        title.lineBreakMode = .byTruncatingTail
+        for view in [sign, title] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        textField = title
+        let edge = SidebarPreference.plateInset + 8
+        let middle = sign.centerXAnchor.constraint(equalTo: leadingAnchor, constant: edge + 10)
+        self.middle = middle
+        NSLayoutConstraint.activate([
+            middle,
+            sign.centerYAnchor.constraint(equalTo: centerYAnchor),
+            sign.widthAnchor.constraint(equalToConstant: 21),
+            sign.heightAnchor.constraint(equalToConstant: 17),
+            // The label's own 2 pt make it the tab's 6 from the sign.
+            title.leadingAnchor.constraint(equalTo: sign.trailingAnchor, constant: 6),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -edge),
+            title.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -1),
+        ])
+        paint()
+    }
+
+    convenience init(_ name: String, symbol: String) {
+        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        image.contentTintColor = Palette.textPrimary
+        image.imageScaling = .scaleNone
+        self.init(name, sign: image)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// The signs stand under the red light's middle (owner 2026-12-22).
+    override func layout() {
+        if let button = window?.standardWindowButton(.closeButton), !button.isHiddenOrHasHiddenAncestor {
+            let x = convert(button.bounds, from: button).midX
+            // In full screen the light is elsewhere; the sign stays put.
+            if (20 ... 34).contains(x), middle?.constant != x { middle?.constant = x }
+        }
+        super.layout()
+    }
+
+    private func paint() {
+        title.alphaValue = lit ? 1 : 0.6
+        sign.alphaValue = lit ? 1 : (sign is BadgeView ? 0.9 : 0.6)
+    }
+}
+
+/// The hover: the header tab's soft capsule.
 private final class SidebarRow: NSTableRowView {
     private let hovers: Bool
-    private let ink = NSView()
+    private let fill = HoverFill(alpha: 0.07)
+    private var hovered = false { didSet { paint() } }
 
     init(hovers: Bool) {
         self.hovers = hovers
         super.init(frame: .zero)
-        ink.wantsLayer = true
-        ink.layer?.cornerRadius = SidebarPreference.plateRadius
-        ink.layer?.cornerCurve = .continuous
-        ink.alphaValue = 0
-        addSubview(ink, positioned: .below, relativeTo: nil)
+        addSubview(fill, positioned: .below, relativeTo: nil)
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
         ))
@@ -308,20 +349,24 @@ private final class SidebarRow: NSTableRowView {
 
     override func layout() {
         super.layout()
-        ink.frame = bounds.insetBy(dx: SidebarPreference.plateInset, dy: 0)
+        fill.frame = bounds.insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        guard hovers, !isSelected else { return }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            ink.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.07).cgColor
-        }
-        Glide.alpha(ink, to: 1, law: Motion.faster.eased)
+    override func mouseEntered(with event: NSEvent) { hovered = hovers }
+
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
+    override var isSelected: Bool { didSet { paint() } }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        paint()
     }
 
-    override func mouseExited(with event: NSEvent) { Glide.alpha(ink, to: 0, law: Motion.fast.eased) }
-
-    override var isSelected: Bool { didSet { if isSelected { ink.alphaValue = 0 } } }
+    private func paint() {
+        fill.show(hovered && !isSelected)
+        subviews.compactMap { $0 as? SidebarCell }.forEach { $0.lit = hovered || isSelected }
+    }
 }
 
 /// A menu item that runs a closure.

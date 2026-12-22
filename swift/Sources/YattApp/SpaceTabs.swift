@@ -1533,7 +1533,8 @@ private struct BadgeSignView: View {
 /// a 0.5 pt ring of shade outside, a flat bluish face 20×16, a radial glow
 /// hanging from the top edge's middle (twice as wide as tall), and a 0.5 pt
 /// rim 0.5 pt inside the face, brightest along the top.
-private final class BadgeView: NSView {
+/// The space's плашка; the sidebar's rows wear the same one.
+final class BadgeView: NSView {
     private static let radius: CGFloat = 6
     /// The space's colour; none is the grey measured off Rex.
     var tint: NSColor? {
