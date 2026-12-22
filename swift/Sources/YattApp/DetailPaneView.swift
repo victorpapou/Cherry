@@ -837,13 +837,11 @@ final class FoldedTaskHeader: NSView {
     static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
         - PaneStepper.width - Layout.toolbarSpacing
     static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
-    /// The middle of the page's big checkbox, from the bar item's edge.
-    static let axis: CGFloat = 27
 
     let check = PinnedCheck()
     let title = FadingLabel(labelWithString: "")
     /// The column's name, there while the page's own title is in sight.
-    let place = PlaceLabel(axis: axis)
+    let place = PlaceLabel()
     /// The box and the title, which come in its stead.
     let fold = NSView()
     private var shown = false
@@ -883,7 +881,7 @@ final class FoldedTaskHeader: NSView {
         NSLayoutConstraint.activate([
             room,
             place.widthAnchor.constraint(equalTo: fold.widthAnchor),
-            check.centerXAnchor.constraint(equalTo: leadingAnchor, constant: Self.axis),
+            check.leadingAnchor.constraint(equalTo: leadingAnchor),
             check.centerYAnchor.constraint(equalTo: centerYAnchor),
             check.widthAnchor.constraint(equalToConstant: Self.checkSide),
             check.heightAnchor.constraint(equalToConstant: Self.checkSide),

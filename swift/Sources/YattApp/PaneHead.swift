@@ -23,8 +23,7 @@ final class PlaceLabel: NSView {
     /// Where it starts, in a note window's bar.
     var lead: NSLayoutConstraint?
 
-    /// `axis` is where the middle of the sign stands.
-    init(axis: CGFloat = PinnedCheck.margin + side / 2) {
+    init() {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
@@ -44,7 +43,7 @@ final class PlaceLabel: NSView {
         self.middle = middle
         NSLayoutConstraint.activate([
             middle,
-            icon.centerXAnchor.constraint(equalTo: leadingAnchor, constant: axis),
+            icon.centerXAnchor.constraint(equalTo: leadingAnchor, constant: PinnedCheck.margin + Self.side / 2),
             icon.widthAnchor.constraint(equalToConstant: Self.side + 8),
             name.leadingAnchor.constraint(equalTo: icon.centerXAnchor, constant: Self.side / 2 + 8),
             name.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
