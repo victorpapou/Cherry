@@ -563,17 +563,9 @@ final class PaletteWindow: NSObject {
 /// The plates' list. The system holds a scroller away from round corners by
 /// its own measure; here the knob stops at the same distance from both ends.
 final class PaletteScroll: NSScrollView {
-    /// The knob stops this far inside the scroller's own frame.
-    private static let pad: CGFloat = 3
-
     override func tile() {
         super.tile()
-        guard let bar = verticalScroller else { return }
-        let end = CommandPalette.scrollStop - Self.pad
-        var frame = bar.frame
-        frame.origin.y = end
-        frame.size.height = max(0, bounds.height - end * 2)
-        bar.frame = frame
+        stopKnob(at: CommandPalette.scrollStop)
     }
 }
 

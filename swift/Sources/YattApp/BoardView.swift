@@ -339,7 +339,9 @@ final class BoardView: NSView {
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
-                view.topAnchor.constraint(equalTo: topAnchor),
+                // Clear of the bar: run under it, the system lays its own
+                // plate there. The cards melt just before it instead.
+                view.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
             view.reload()

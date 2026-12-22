@@ -352,22 +352,39 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(face.layer?.sublayers?.filter { $0 is CAShapeLayer }.count ?? 0, 0)
     }
 
-    /// The page stopped short of the bar and cut the cards with a hard edge.
-    func test_the_archive_page_runs_under_the_bar() throws {
+    /// The page cut its cards with a hard edge, and its knob ran down beside
+    /// the timer: the ends melt and the knob stops as in the columns.
+    func test_the_archive_melts_at_both_ends_and_its_knob_clears_the_footer() throws {
+        let store = SharedBoardFixture.store
         let scene = makeScene()
+        scene.window.setContentSize(NSSize(width: 800, height: 600))
         scene.window.orderFrontRegardless()
         defer { scene.window.orderOut(nil) }
+        let before = Set(store.snapshot(.backlog).map(\.id))
+        for index in 0..<40 { try store.dispatch([.create(column: .backlog, after: nil, parent: nil, title: "Card \(index)")]) }
+        defer { try? store.dispatch([.delete(ids: store.snapshot(.backlog).map(\.id).filter { !before.contains($0) })]) }
         scene.showArchivePage()
         defer { scene.board.showLibrary(false) }
-        scene.window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         let page = try XCTUnwrap(scene.board.subviews.compactMap { $0 as? LibraryView }.first)
-        XCTAssertEqual(page.frame.height, scene.board.bounds.height, accuracy: 0.5)
-        let scroll = try XCTUnwrap(page.subviews.compactMap { $0 as? NSScrollView }.first)
-        XCTAssertGreaterThan(scroll.contentInsets.top, 0)
-        XCTAssertEqual(scroll.contentInsets.top, page.safeAreaInsets.top)
-        XCTAssertEqual(scroll.contentView.bounds.minY, -scroll.contentInsets.top, accuracy: 0.5)
-        XCTAssertTrue(scroll.subviews.contains { String(describing: type(of: $0)) == "NSScrollPocket" }, "no system melt")
+        let scroll = try XCTUnwrap(page.subviews.compactMap { $0 as? SoftScrollView }.first)
+        let knob = try XCTUnwrap(scroll.verticalScroller)
+        XCTAssertEqual(page.frame.minY, scene.board.safeAreaInsets.top, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(knob.frame.maxY, scroll.bounds.height - Layout.columnFooterHeight + 0.5)
+        func ink(_ down: CGFloat) throws -> CGFloat {
+            let mask = try XCTUnwrap(scroll.contentView.layer?.mask as? CAGradientLayer)
+            let at = down / scroll.bounds.height
+            let places = try XCTUnwrap(mask.locations).map { CGFloat(truncating: $0) }
+            let colors = try XCTUnwrap(mask.colors as? [CGColor]).map(\.alpha)
+            let next = places.firstIndex { $0 >= at } ?? places.count - 1
+            return colors[next]
+        }
+        XCTAssertEqual(try ink(1), 1, "at rest the first cards are whole")
+        XCTAssertEqual(try ink(scroll.bounds.height - 4), 0, "the foot melts over the footer")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        XCTAssertLessThan(try ink(1), 0.1, "scrolled, the head melts")
+        XCTAssertEqual(try ink(60), 1)
     }
 
     func test_the_archive_lists_every_task_and_closes() throws {
