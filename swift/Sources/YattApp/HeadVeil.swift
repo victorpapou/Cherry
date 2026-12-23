@@ -7,8 +7,9 @@ struct HeadRecipe: Codable, Equatable {
     var on = true
     var material = NSVisualEffectView.Material.headerView.rawValue
     var within = true
-    /// The blur's radius, pt; the system's own is 30.
-    var blur = 3.0
+    /// The blur's radius, pt; the system's own is 30. At 3 it was too weak,
+    /// at 6 and 8 too strong (owner 2026-12-23).
+    var blur = 5.0
     /// Of the material over the sharp rows.
     var opacity = 0.8
     /// A colour over it, sRGB, and how much of it. `nil` is the page's own:
