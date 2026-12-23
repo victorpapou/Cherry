@@ -98,8 +98,8 @@ final class PlaceLabel: NSView {
 /// Two chevrons: the neighbours on the open task's own level
 /// (owner 2026-12-22, in place of the two-finger swipe).
 final class PaneStepper: NSView {
-    static let side = TimerBar.segment
-    static let width = 2 * GlassIsland.inset + 2 * side.width + GlassIsland.split
+    static let side = Layout.titlebarItemSize
+    static let width = 2 * side + GlassIsland.split
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
@@ -108,9 +108,6 @@ final class PaneStepper: NSView {
     /// One ink in two halves, as the pomodoro's and its chevron's (owner
     /// 2026-12-23): no glass, the other half answers more faintly.
     private let upInk = FillView()
-    /// The pill under both, not glass: the resting ink, there without a
-    /// pointer (owner 2026-12-23).
-    private let plate = FillView()
     private let downInk = FillView()
 
     init() {
@@ -122,7 +119,6 @@ final class PaneStepper: NSView {
             button.toolTip = tip
             button.setAccessibilityLabel(tip)
         }
-        addSubview(plate)
         upInk.inner = .right
         downInk.inner = .left
         for (button, ink) in [(up, upInk), (down, downInk)] {
@@ -137,13 +133,13 @@ final class PaneStepper: NSView {
             view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
-            up.leadingAnchor.constraint(equalTo: leadingAnchor, constant: GlassIsland.inset),
+            up.leadingAnchor.constraint(equalTo: leadingAnchor),
             down.leadingAnchor.constraint(equalTo: up.trailingAnchor, constant: GlassIsland.split),
-            down.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -GlassIsland.inset),
+            down.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
         for button in [up, down] {
-            button.widthAnchor.constraint(equalToConstant: Self.side.width).isActive = true
-            button.heightAnchor.constraint(equalToConstant: Self.side.height).isActive = true
+            button.widthAnchor.constraint(equalToConstant: Self.side).isActive = true
+            button.heightAnchor.constraint(equalToConstant: Self.side).isActive = true
         }
         set(nil)
     }
@@ -154,7 +150,6 @@ final class PaneStepper: NSView {
     override func layout() {
         super.layout()
         // The footer's pair stands 3 apart.
-        plate.frame = bounds
         upInk.frame = up.frame
         downInk.frame = down.frame
     }
@@ -164,7 +159,8 @@ final class PaneStepper: NSView {
             let own = button.over || button.isHighlighted
             let shared: CGFloat = other.isEnabled && (other.over || other.isHighlighted) ? 0.6 : 0
             ink.pressed = button.isHighlighted
-            HoverShade.fade(ink, !button.isEnabled ? 0 : own ? 1 : shared)
+            // A spent arrow answers only as its neighbour's other half.
+            HoverShade.fade(ink, own && button.isEnabled ? 1 : shared)
         }
     }
 
