@@ -3238,6 +3238,23 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         )
     }
 
+    /// How far above the properties' room's end the tear line runs: midway
+    /// between the last property and the note.
+    private static let tearLift: CGFloat = 4
+
+    /// The dotted line under the properties, as a tear-off sheet's
+    /// (owner 2026-12-23).
+    private func drawTearLine(y: CGFloat, originX: CGFloat) {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: originX + 1, y: y))
+        path.line(to: NSPoint(x: bounds.width - Self.pageEdge - 1, y: y))
+        path.lineWidth = 2
+        path.lineCapStyle = .round
+        path.setLineDash([0, 6], count: 2, phase: 0)
+        Palette.divider.setStroke()
+        path.stroke()
+    }
+
     /// The dashed rule over «Подзадачи 2/3», which is the pane's own pill
     /// lying on the page. `top` is where the note's room ends.
     private func drawSubtasksRule(top: CGFloat, originX: CGFloat) {
@@ -3533,6 +3550,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             drawCheckbox(rect, frame: frame, in: context)
         }
         if rowIndex >= 0 {
+        }
+        if rowIndex >= 0, isTitleRow(rowIndex), props != nil {
+            drawTearLine(
+                y: noteTop(titleTop: origin.y, textHeight: textHeight) - Self.noteGap - Self.tearLift,
+                originX: origin.x
+            )
         }
         if rowIndex >= 0, isTitleRow(rowIndex), !folded {
             drawSubtasksRule(
@@ -4215,7 +4238,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// out of their left edge; the page is as much wider on both sides.
     static let pageEdge = (Layout.titleCheckboxSize - Layout.checkboxSize) / 2
     /// The air above the title.
-    private static let pageTop: CGFloat = 12
+    private static let pageTop: CGFloat = 20
 
     override var textContainerOrigin: NSPoint {
         isPage ? NSPoint(x: Self.pageEdge, y: Self.pageTop) : super.textContainerOrigin
