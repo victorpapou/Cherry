@@ -650,8 +650,8 @@ private final class SidebarCell: NSTableCellView {
 /// A section's name, as a system source list writes it; it starts where the
 /// signs under it do.
 private final class SidebarTitle: NSTableCellView {
-    /// The words' line and 4 under it, to the first plate.
-    static let height: CGFloat = 18
+    /// The words' line and 8 under it, to the first plate.
+    static let height: CGFloat = 22
     private static let line: CGFloat = 14
     private let label: NSTextField
     private var signAt = SidebarPreference.signRest
