@@ -96,6 +96,12 @@ enum ResizeHandle {
         bar.wantsLayer = true
         bar.layer?.cornerRadius = 2.5
         bar.layer?.cornerCurve = .continuous
+        // A light shadow like the icon's in the settings keeps it on a
+        // mid-tone picture (owner 2026-12-23).
+        bar.layer?.shadowColor = NSColor.black.cgColor
+        bar.layer?.shadowOpacity = 0.35
+        bar.layer?.shadowRadius = 3
+        bar.layer?.shadowOffset = .zero
         bar.tone = 1
         bar.isHidden = true
         return bar
