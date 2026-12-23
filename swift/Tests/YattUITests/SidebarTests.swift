@@ -394,6 +394,9 @@ final class SidebarTests: XCTestCase {
         let bar = scene.board.safeAreaInsets.top
         XCTAssertEqual(page.frame.minY, 0, accuracy: 0.5, "the cards go up under the bar")
         XCTAssertEqual(scroll.contentInsets.top, bar, accuracy: 0.5)
+        let title = scene.board.libraryTitle
+        XCTAssertEqual(title.stringValue, L10n.Sidebar.archive)
+        XCTAssertEqual(title.frame.midY + Typography.columnTitleInkLift, bar / 2, accuracy: 0.5, "on the lights' line")
         XCTAssertEqual(scroll.contentView.bounds.minY, -bar, accuracy: 0.5, "at rest they stand below it")
         XCTAssertFalse(scene.window.titlebarAppearsTransparent, "the system blurs only under an ordinary bar")
         XCTAssertGreaterThanOrEqual(knob.frame.minY, bar - 0.5)
@@ -425,6 +428,7 @@ final class SidebarTests: XCTestCase {
         XCTAssertFalse(scene.window.titlebarAppearsTransparent)
         scene.board.showLibrary(false)
         XCTAssertTrue(scene.window.titlebarAppearsTransparent, "the board's bar is clear again")
+        XCTAssertNil(title.superview, "the name goes with the page")
     }
 
     /// The foot's tick stood off the bullets above it and its words off

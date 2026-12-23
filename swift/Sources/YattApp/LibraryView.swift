@@ -166,6 +166,9 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
 
     var list: NSView { collection }
 
+    /// Between the page's side and its first card.
+    static let margin = Card.inset
+
     /// As a page the cards run up under the window's bar, where the system
     /// lays its own scroll edge: nothing of ours melts there.
     var runsUnderBar = false {

@@ -282,6 +282,16 @@ final class BoardView: NSView {
     /// Stands over the columns while the sidebar's «Archive» is chosen.
     private(set) var library: LibraryView?
     var onLibraryShown: ((Bool) -> Void)?
+    /// The page's name in the bar's row, on the columns' names' line
+    /// (owner 2026-12-23).
+    private(set) lazy var libraryTitle: NSTextField = {
+        let label = designLabel(
+            L10n.Sidebar.archive, size: Typography.columnTitleSize,
+            lineHeight: Typography.columnTitleLineHeight, color: Palette.textPrimary, dropsCellPadding: true
+        )
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
     /// A space's sign changed; the store has no word of it.
     var onSpaceSign: (() -> Void)?
 
@@ -290,6 +300,7 @@ final class BoardView: NSView {
     ) {
         guard on != (library != nil) else { return }
         library?.removeFromSuperview()
+        libraryTitle.removeFromSuperview()
         library = nil
         if on {
             flushPendingEdits()
@@ -303,6 +314,15 @@ final class BoardView: NSView {
                 view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
+            ])
+            addSubview(libraryTitle, positioned: .above, relativeTo: view)
+            NSLayoutConstraint.activate([
+                libraryTitle.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: LibraryView.margin),
+                libraryTitle.topAnchor.constraint(
+                    equalTo: topAnchor,
+                    constant: (Layout.titlebarHeight - Typography.columnTitleLineHeight) / 2
+                        - Typography.columnTitleInkLift
+                ),
             ])
             library = view
             dressBar()
