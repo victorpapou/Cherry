@@ -23,7 +23,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     private let store: BoardStore
     private var presentation: ColumnPresentation
     private let header = NSView()
-    private let headVeil = HeadVeil()
+    private let headVeil = HeadVeil(ruled: true)
     /// Counted from the string: the header may not be laid out yet.
     private var titleWidth: CGFloat { ceil(titleField.attributedStringValue.size().width) + 1 }
     private static let titleLeft: CGFloat = 48
@@ -560,15 +560,18 @@ final class HeadVeil: NSView {
     private let copyLayer = CALayer()
     private let haloLayer = CALayer()
     private let tintLayer = CALayer()
-    /// The line at the head's foot: none at rest, it comes with the first
-    /// points of the scroll (owner 2026-12-23).
+    /// The line at the head's foot. On the board it always stands; in the
+    /// archive it comes with the first points of the scroll (owner 2026-12-23).
     private let line = HeadLine()
 
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
-    init(clear: Bool = false) {
+    private let ruled: Bool
+
+    init(clear: Bool = false, ruled: Bool = false) {
         self.clear = clear
+        self.ruled = ruled
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -603,7 +606,7 @@ final class HeadVeil: NSView {
     /// or the halo would smear the first row over the line.
     func follow(_ down: CGFloat) {
         let come = min(1, max(0, down / Layout.toolbarSpacing))
-        line.alphaValue = come
+        line.alphaValue = ruled ? 1 : come
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         haloLayer.opacity = Self.haloShare * Float(come)
