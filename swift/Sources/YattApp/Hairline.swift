@@ -20,8 +20,10 @@ final class Hairline: NSBox {
 
     /// Half a point, a whole pixel on any screen.
     static func width(in view: NSView) -> CGFloat {
-        max(Layout.hairline, 1 / (view.window?.backingScaleFactor ?? 2))
+        width(scale: view.window?.backingScaleFactor ?? 2)
     }
+
+    static func width(scale: CGFloat) -> CGFloat { max(Layout.hairline, 1 / scale) }
 
     /// The nearest place where a pixel begins.
     static func snap(_ value: CGFloat, in view: NSView) -> CGFloat {

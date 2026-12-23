@@ -174,8 +174,11 @@ class ChoiceTile: NSButton {
         // The edge lies just outside the plate, on the island's wash, as the
         // rows' lines do. It gives way to the ring, never doubling it.
         if pick.ring < 1 {
-            let width = Metrics.lineWidth
-            Metrics.lineInk.withAlphaComponent(Metrics.lineInk.alphaComponent * (1 - pick.ring)).setStroke()
+            let width = Hairline.width(in: self)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current?.cgContext.setAlpha(1 - pick.ring)
+            Palette.divider.setStroke()
             let edge = TaskImages.continuous(picture.insetBy(dx: -width / 2, dy: -width / 2), Self.radius + width / 2)
             edge.lineWidth = width
             edge.stroke()
@@ -703,12 +706,6 @@ enum Metrics {
     /// Measured off the owner's reference picture, as the row and insets
     /// are.
     static let radius: CGFloat = 16
-    /// The one line of the settings: between rows, round the islands and
-    /// round the select cards. Always laid over the island's wash or the
-    /// island's own edge, so it reads alike.
-    static var lineInk: NSColor { NSColor.labelColor.withAlphaComponent(0.08) }
-    static var line: Color { Color(nsColor: lineInk) }
-    static let lineWidth: CGFloat = 0.5
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
@@ -842,16 +839,32 @@ private struct BlockingSettings: View {
 
 extension View {
     /// Every island of the settings: its wash, its clip, its hairline.
-    @ViewBuilder fileprivate func island(clips: Bool = true) -> some View {
+    fileprivate func island(clips: Bool = true) -> some View { modifier(Island(clips: clips)) }
+}
+
+/// The line between two rows of an island.
+struct SettingsRule: View {
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        Rectangle().fill(Color(nsColor: Palette.divider)).frame(height: Hairline.width(scale: scale))
+    }
+}
+
+private struct Island: ViewModifier {
+    let clips: Bool
+    @Environment(\.displayScale) private var scale
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-        let ground = background(Metrics.card, in: shape)
+        let ground = content.background(Metrics.card, in: shape)
         Group {
             // Rows coming and going stay within the island.
             if clips { ground.clipShape(shape) } else { ground }
         }
-            // The line lies on the fill, as the rows' do: outside it, over
-            // the window's glass, the same ink read as another colour.
-            .overlay(shape.strokeBorder(Metrics.line, lineWidth: Metrics.lineWidth))
+        // The line lies on the fill, as the rows' do: outside it, over
+        // the window's glass, the same ink read as another colour.
+        .overlay(shape.strokeBorder(Color(nsColor: Palette.divider), lineWidth: Hairline.width(scale: scale)))
     }
 }
 
@@ -882,7 +895,7 @@ private struct Card<Content: View>: View {
             Group(subviews: content) { rows in
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
-                        Rectangle().fill(Metrics.line).frame(height: Metrics.lineWidth)
+                        SettingsRule()
                     }
                     row
                 }
@@ -1552,8 +1565,8 @@ final class SettingsWindow {
             width: ground.bounds.width, height: row
         )
         chromeRule?.frame = NSRect(
-            x: 0, y: height - lineTop - Layout.divider,
-            width: ground.bounds.width, height: Layout.divider
+            x: 0, y: Hairline.snap(height - lineTop, in: ground) - Hairline.width(in: ground),
+            width: ground.bounds.width, height: Hairline.width(in: ground)
         )
     }
 
