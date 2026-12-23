@@ -198,7 +198,26 @@ final class HelpSheetTests: XCTestCase {
         let toolbar = try XCTUnwrap(scene.window.toolbar)
         let allowed = try XCTUnwrap(toolbar.delegate?.toolbarDefaultItemIdentifiers?(toolbar))
             .map(\.rawValue)
-        XCTAssertEqual(allowed.last, "cherry.archive")
+        XCTAssertEqual(allowed.suffix(2), ["cherry.archive", "cherry.archiveFilter"])
+        // The filter is the archive page's: on the board it takes no room, the
+        // archive button stands where it would with no such item at all.
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        let button = try XCTUnwrap(scene.archiveButton)
+        func edge() -> CGFloat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            return button.convert(button.bounds, to: nil).maxX
+        }
+        func filterIndex() -> Int? { toolbar.items.firstIndex { $0.itemIdentifier.rawValue == "cherry.archiveFilter" } }
+        for pane in [true, false] {
+            scene.inspectorItem.isCollapsed = !pane
+            let with = edge()
+            let index = try XCTUnwrap(filterIndex())
+            XCTAssertTrue(toolbar.items[index].isHidden, "pane \(pane)")
+            toolbar.removeItem(at: index)
+            XCTAssertEqual(with, edge(), accuracy: 0.5, "it keeps a place on the board, pane \(pane)")
+            toolbar.insertItem(withItemIdentifier: .init("cherry.archiveFilter"), at: index)
+        }
         XCTAssertNotNil(scene.board.onArchive)
         let menu = AppDelegate().makeMainMenu()
         let help = try XCTUnwrap(menu.items.last?.submenu)
