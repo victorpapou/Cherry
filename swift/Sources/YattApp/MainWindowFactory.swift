@@ -451,6 +451,7 @@ final class MainWindowFactory {
                 // of the column icons (owner 2026-12-20).
                 edge = full ? Layout.columnHeaderPadX - 9 : windowedEdge
                 board.headRoom = windowedEdge - edge
+                board.barAway = full
                 updateBadge.translatesAutoresizingMaskIntoConstraints = false
                 if board.tabScroller.superview !== head {
                     head.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)

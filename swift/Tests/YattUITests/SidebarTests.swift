@@ -391,7 +391,12 @@ final class SidebarTests: XCTestCase {
         let page = try XCTUnwrap(scene.board.subviews.compactMap { $0 as? LibraryView }.first)
         let scroll = try XCTUnwrap(page.subviews.compactMap { $0 as? SoftScrollView }.first)
         let knob = try XCTUnwrap(scroll.verticalScroller)
-        XCTAssertEqual(page.frame.minY, scene.board.safeAreaInsets.top, accuracy: 0.5)
+        let bar = scene.board.safeAreaInsets.top
+        XCTAssertEqual(page.frame.minY, 0, accuracy: 0.5, "the cards go up under the bar")
+        XCTAssertEqual(scroll.contentInsets.top, bar, accuracy: 0.5)
+        XCTAssertEqual(scroll.contentView.bounds.minY, -bar, accuracy: 0.5, "at rest they stand below it")
+        XCTAssertFalse(scene.window.titlebarAppearsTransparent, "the system blurs only under an ordinary bar")
+        XCTAssertGreaterThanOrEqual(knob.frame.minY, bar - 0.5)
         XCTAssertLessThanOrEqual(knob.frame.maxY, scroll.bounds.height - Layout.columnFooterHeight + 0.5)
         func ink(_ down: CGFloat) throws -> CGFloat {
             let mask = try XCTUnwrap(scroll.contentView.layer?.mask as? CAGradientLayer)
@@ -401,24 +406,25 @@ final class SidebarTests: XCTestCase {
             let next = places.firstIndex { $0 >= at } ?? places.count - 1
             return colors[next]
         }
-        func strength(_ down: CGFloat) throws -> CGFloat {
-            let filter = try XCTUnwrap(scroll.layer?.filters?.first as? NSObject)
-            let picture = NSBitmapImageRep(cgImage: filter.value(forKey: "inputMaskImage") as! CGImage)
-            return try XCTUnwrap(picture.colorAt(x: 0, y: Int(down))).alphaComponent
-        }
-        XCTAssertEqual(try strength(1), 0, accuracy: 0.01, "at rest the first cards are sharp")
-        XCTAssertEqual(try strength(scroll.bounds.height - 2), 1, accuracy: 0.02, "the foot blurs")
-        XCTAssertEqual(try strength(200), 0, accuracy: 0.01)
-        XCTAssertNil(scroll.contentView.layer?.filters?.first, "a clip's ramp rides off with the scroll")
-        XCTAssertEqual(try ink(1), 1, "at rest the first cards are whole")
         XCTAssertEqual(try ink(scroll.bounds.height - 4), 0, "the foot melts over the footer")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
         scroll.reflectScrolledClipView(scroll.contentView)
-        XCTAssertLessThan(try ink(1), 0.1, "scrolled, the head melts")
-        XCTAssertGreaterThan(try strength(1), 0.9, "scrolled, the head blurs")
-        XCTAssertGreaterThan(try strength(16), 0.3, "past the melt it still blurs")
-        XCTAssertEqual(try strength(60), 0, accuracy: 0.01)
-        XCTAssertEqual(try ink(60), 1)
+        XCTAssertEqual(try ink(1), 1, "nothing of ours melts under the system's bar")
+
+        // Full screen has no bar over the page: below the controls, melting.
+        let chrome = try XCTUnwrap(scene.window.delegate as? FullScreenChrome)
+        chrome.set(full: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(page.frame.minY, scene.board.safeAreaInsets.top, accuracy: 0.5)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        XCTAssertLessThan(try ink(1), 0.1)
+        chrome.set(full: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(page.frame.minY, 0, accuracy: 0.5)
+        XCTAssertFalse(scene.window.titlebarAppearsTransparent)
+        scene.board.showLibrary(false)
+        XCTAssertTrue(scene.window.titlebarAppearsTransparent, "the board's bar is clear again")
     }
 
     /// The foot's tick stood off the bullets above it and its words off

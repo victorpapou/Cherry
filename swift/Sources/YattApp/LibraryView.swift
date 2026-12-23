@@ -47,11 +47,8 @@ private enum Card {
     static let lead = bearing + box + signGap
     /// How deep the window's foot melts, and the head of both: low and light,
     /// the bar above it is empty already (owner 2026-12-23).
-    static let melt: CGFloat = 20
+    static let melt: CGFloat = 32
     static let headMelt: CGFloat = 14
-    /// The cards blur over this much of an end first, so the melt itself can
-    /// be short (owner 2026-12-23).
-    static let blur: CGFloat = 40
 
     /// The card's one way to set words.
     static func style() -> NSMutableParagraphStyle {
@@ -133,9 +130,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.contentInsets.bottom = Layout.columnFooterHeight
         scroll.fadeTop = Card.headMelt
         scroll.growsTop = true
-        scroll.blurTop = Card.blur
-        scroll.blurBottom = Layout.columnFooterHeight + Card.blur
-        scroll.fadeBottom = Layout.columnFooterHeight + 4
+        scroll.fadeBottom = Layout.columnFooterHeight + 16
         scroll.clearBottom = Layout.columnFooterHeight * 0.25 / scroll.fadeBottom
         empty.textColor = .secondaryLabelColor
         for view in [scroll, empty] {
@@ -171,11 +166,23 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
 
     var list: NSView { collection }
 
+    /// As a page the cards run up under the window's bar, where the system
+    /// lays its own scroll edge: nothing of ours melts there.
+    var runsUnderBar = false {
+        didSet {
+            scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
+            scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
+            scroll.automaticallyAdjustsContentInsets = runsUnderBar
+            if !runsUnderBar {
+                scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Layout.columnFooterHeight, right: 0)
+            }
+        }
+    }
+
     /// In the plate the cards end at its foot, with no bar to clear.
     func fitFoot() {
         scroll.contentInsets.bottom = 0
         scroll.fadeBottom = Card.melt
-        scroll.blurBottom = Card.blur
         scroll.clearBottom = 0
         scroll.growsBottom = true
         scroll.knobStop = CommandPalette.scrollStop

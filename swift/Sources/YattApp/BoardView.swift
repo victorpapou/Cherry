@@ -302,18 +302,35 @@ final class BoardView: NSView {
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
-                // Clear of the bar: run under it, the system lays its own
-                // plate there. The cards melt just before it instead.
-                view.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
-            view.reload()
             library = view
+            dressBar()
+            view.reload()
             view.focusList()
         }
         columnsScroll.isHidden = on
         headerRule.isHidden = on
+        dressBar()
         onLibraryShown?(on)
+    }
+
+    /// Full screen: the system's bar is away and only slides over.
+    var barAway = false { didSet { dressBar() } }
+    private var libraryTop: NSLayoutConstraint?
+
+    /// The archive's cards run up under the bar, where the system blurs them,
+    /// and it does so only under an ordinary bar (owner 2026-12-23). The
+    /// board's own bar stays clear. With no bar there the cards end below the
+    /// controls and melt.
+    private func dressBar() {
+        libraryTop?.isActive = false
+        libraryTop = library.map {
+            $0.topAnchor.constraint(equalTo: barAway ? safeAreaLayoutGuide.topAnchor : topAnchor)
+        }
+        libraryTop?.isActive = true
+        library?.runsUnderBar = !barAway
+        window?.titlebarAppearsTransparent = !barAway && library == nil
     }
 
     // MARK: - Cross-column focus (фаза 3b)
