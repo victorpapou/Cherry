@@ -44,8 +44,8 @@ private enum Card {
     /// 2026-12-23), and the words in its middle.
     static let line: CGFloat = 18
     static let smallLine: CGFloat = 16
-    /// The note's lines a card shows, items and their wraps together; what
-    /// goes past them melts (owner 2026-12-22).
+    /// The name's and the note's lines together: two read, and the third, if
+    /// there is one, melts away (owner 2026-12-23).
     static let lines = 3
     static func shift(_ font: NSFont, _ line: CGFloat) -> CGFloat {
         ((line - (font.ascender - font.descender)) / 2 * 2).rounded() / 2
@@ -462,7 +462,6 @@ final class CardView: NSView {
             let at = CGFloat(step) / 16
             return NSColor.black.withAlphaComponent(1 - at * at * (3 - 2 * at)).cgColor
         }
-        fade.startPoint = CGPoint(x: 0.5, y: 0)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
         words.layer?.mask = fade
         addSubview(plate)
@@ -493,7 +492,6 @@ final class CardView: NSView {
         title.attributedStringValue = Card.words(entry.title, .labelColor)
         title.maximumNumberOfLines = 2
         words.attributedStringValue = Self.preview(entry.snippet)
-        words.maximumNumberOfLines = Card.lines
         words.isHidden = entry.snippet.isEmpty
         place.attributedStringValue = Self.foot(entry)
     }
@@ -662,17 +660,22 @@ final class CardView: NSView {
         cut()
         title.frame = NSRect(x: left, y: chip.frame.maxY + Card.chipGap, width: wide, height: height(title))
         var end = title.frame.maxY
+        var melted = false
         if !words.isHidden {
+            let named = Int((title.frame.height / Card.line).rounded())
+            words.maximumNumberOfLines = max(1, Card.lines - named)
             words.frame = NSRect(x: left, y: end + Card.gap, width: wide, height: height(words))
             end = words.frame.maxY
-            let whole = words.attributedStringValue.boundingRect(
-                with: NSSize(width: inner - 4, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin
-            ).height
-            words.layer?.mask = whole > words.frame.height + 1 ? fade : nil
+            let shown = Int((words.frame.height / Card.smallLine).rounded())
+            melted = named + shown >= Card.lines
             fade.frame = words.bounds
+            // Only the last line goes: what is over it is whole.
+            fade.startPoint = CGPoint(x: 0.5, y: max(0, 1 - Card.smallLine / max(words.frame.height, 1)))
         }
         // Right under a bare name, its second line (owner 2026-12-22).
-        let foot = words.isHidden ? end : end + Card.gap
+        words.layer?.mask = melted ? fade : nil
+        // A melted line is a faint spot: the foot comes up to the ink.
+        let foot = words.isHidden || melted ? end : end + Card.gap
         place.frame = NSRect(x: left, y: foot, width: wide, height: height(place))
         return (place.frame.maxY + Card.footPadding).rounded(.up)
     }

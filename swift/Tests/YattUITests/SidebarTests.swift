@@ -254,7 +254,7 @@ final class SidebarTests: XCTestCase {
 
     /// Cards came out nearly square: a long note ends at three lines and
     /// melts, a short one does not, and the tallest card is still wide.
-    func test_a_card_stops_at_three_lines_and_stays_wide() {
+    func test_a_card_reads_two_lines_melts_the_third_and_stays_wide() {
         func card(_ lines: Int, title: String = "Name", cover: String? = nil) -> (height: CGFloat, melts: Bool) {
             let note = (0..<lines).map { "- [ ] item \($0)" }.joined(separator: "\n")
             var entry = NoteEntry(spaceId: "s", taskId: "t", sectionId: "t", title: title, snippet: note, place: "A · B")
@@ -267,9 +267,15 @@ final class SidebarTests: XCTestCase {
             let labels = (card.subviews.first?.subviews ?? []).compactMap { $0 as? NSTextField }
             return (height, labels.contains { $0.layer?.mask != nil })
         }
-        XCTAssertFalse(card(3).melts)
-        XCTAssertTrue(card(4).melts)
-        XCTAssertEqual(card(4).height, card(3).height)
+        // The name and one line read whole; a third line melts.
+        XCTAssertFalse(card(1).melts)
+        XCTAssertTrue(card(2).melts)
+        XCTAssertEqual(card(9).height, card(2).height)
+        // A name on two lines leaves the note one, and it is the third.
+        XCTAssertTrue(card(1, title: String(repeating: "long name ", count: 4)).melts)
+        XCTAssertFalse(card(0, title: String(repeating: "long name ", count: 4)).melts)
+        // The foot comes up to a melted line.
+        XCTAssertEqual(card(2).height - card(1).height, 16 - 4)
         let tallest = card(9, title: String(repeating: "long name ", count: 20), cover: "cover.png").height
         XCTAssertLessThan(tallest, 280 * 0.85)
     }
@@ -944,7 +950,7 @@ final class SidebarTests: XCTestCase {
             let scale = CGFloat(rep.pixelsWide) / words.bounds.width
             // Past the sign, before the words' first letter ends.
             let from = Int(17 * scale)
-            let edges = (0..<3).map { line -> Int? in
+            let edges = (0..<2).map { line -> Int? in
                 let rows = Int((CGFloat(line) * 16 + 3) * scale)..<Int((CGFloat(line) * 16 + 13) * scale)
                 return (from..<rep.pixelsWide).first { x in
                     rows.contains { (rep.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.2 }
@@ -952,7 +958,6 @@ final class SidebarTests: XCTestCase {
             }
             XCTAssertNotNil(edges[0])
             XCTAssertEqual(edges[1], edges[0], item)
-            XCTAssertEqual(edges[2], edges[0], item)
         }
     }
 
