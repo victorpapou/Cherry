@@ -17,8 +17,7 @@ final class TimerBar: NSView, PointerZones {
     var onMenu: ((NSView) -> Void)?
 
     static let height: CGFloat = 36
-    /// A segment's hover fill, the tomato's: also the size of the task head's
-    /// bare signs (owner 2026-12-23).
+    /// A segment's hover fill inside an island, the tomato's.
     static let segment = NSSize(width: height - 6, height: height - 2 * GlassIsland.inset)
 
     private let island = GlassIsland()

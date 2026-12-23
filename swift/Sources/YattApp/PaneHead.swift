@@ -99,15 +99,18 @@ final class PlaceLabel: NSView {
 /// (owner 2026-12-22, in place of the two-finger swipe).
 final class PaneStepper: NSView {
     static let side = TimerBar.segment
-    static let width = 2 * side.width + GlassIsland.split
+    static let width = 2 * GlassIsland.inset + 2 * side.width + GlassIsland.split
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
-    let up = BareButton(symbol: "chevron.up", hoverPadding: 0, pointSize: 14)
-    let down = BareButton(symbol: "chevron.down", hoverPadding: 0, pointSize: 14)
+    let up = BareButton(symbol: "chevron.up", hoverPadding: 0)
+    let down = BareButton(symbol: "chevron.down", hoverPadding: 0)
     /// One ink in two halves, as the pomodoro's and its chevron's (owner
     /// 2026-12-23): no glass, the other half answers more faintly.
     private let upInk = FillView()
+    /// The pill under both, not glass: the resting ink, there without a
+    /// pointer (owner 2026-12-23).
+    private let plate = FillView()
     private let downInk = FillView()
 
     init() {
@@ -119,6 +122,7 @@ final class PaneStepper: NSView {
             button.toolTip = tip
             button.setAccessibilityLabel(tip)
         }
+        addSubview(plate)
         upInk.inner = .right
         downInk.inner = .left
         for (button, ink) in [(up, upInk), (down, downInk)] {
@@ -133,9 +137,9 @@ final class PaneStepper: NSView {
             view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
-            up.leadingAnchor.constraint(equalTo: leadingAnchor),
+            up.leadingAnchor.constraint(equalTo: leadingAnchor, constant: GlassIsland.inset),
             down.leadingAnchor.constraint(equalTo: up.trailingAnchor, constant: GlassIsland.split),
-            down.trailingAnchor.constraint(equalTo: trailingAnchor),
+            down.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -GlassIsland.inset),
         ])
         for button in [up, down] {
             button.widthAnchor.constraint(equalToConstant: Self.side.width).isActive = true
@@ -150,9 +154,9 @@ final class PaneStepper: NSView {
     override func layout() {
         super.layout()
         // The footer's pair stands 3 apart.
-        let y = ((bounds.height - Self.side.height) / 2).rounded()
-        upInk.frame = NSRect(origin: NSPoint(x: 0, y: y), size: Self.side)
-        downInk.frame = NSRect(origin: NSPoint(x: Self.side.width + GlassIsland.split, y: y), size: Self.side)
+        plate.frame = bounds
+        upInk.frame = up.frame
+        downInk.frame = down.frame
     }
 
     private func paintInk() {

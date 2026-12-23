@@ -326,8 +326,6 @@ final class MainWindowFactory {
         // (owner 2026-12-14).
         let paneToggle = BareButton(symbol: "interface.window.on.rectangle.dashed", hoverPadding: 0)
         let paneClose = BareButton(symbol: SymbolName.xmark, hoverPadding: 0)
-        paneToggle.sizeInk()
-        paneClose.sizeInk()
         // The archive stays in the bar, where «?» stood; what it borrows from
         // the footer buttons is the interactive glass itself (owner 2026-12-21).
         let archive = GlassButton(
@@ -768,16 +766,6 @@ final class BareButton: PressHoldButton {
     var onInk: (() -> Void)?
     private(set) var over = false {
         didSet { onInk?() }
-    }
-
-    /// The ink as big as a segment of the footer, about the sign's middle.
-    func sizeInk() {
-        let size = TimerBar.segment
-        shade.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
-        shade.frame = NSRect(
-            x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
-            width: size.width, height: size.height
-        )
     }
 
     /// Its own ink goes; the pair's takes its place.
