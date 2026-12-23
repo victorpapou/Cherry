@@ -221,7 +221,7 @@ final class CapsuleButton: HoverView {
     private let fill = FillView()
     private let model = PillModel()
     private lazy var content: NSHostingView<PillFace> = {
-        let view = NSHostingView(rootView: PillFace(model: model))
+        let view = PillHost(rootView: PillFace(model: model))
         view.sizingOptions = []
         // Near a title bar the glyph sank by its safe area.
         view.safeAreaRegions = []
@@ -335,6 +335,12 @@ final class CapsuleButton: HoverView {
         run?()
         return true
     }
+}
+
+/// The face takes the glass's vibrancy as the image view of a `GlassButton`
+/// does; a hosting view declines it by default. The cherry keeps its colours.
+private final class PillHost: NSHostingView<PillFace> {
+    override var allowsVibrancy: Bool { !rootView.model.logo }
 }
 
 /// The hover fill: round, but for the corners that face the other half of a
