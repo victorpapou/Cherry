@@ -147,7 +147,6 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         addSubview(scrollView)
         addSubview(headVeil, positioned: .above, relativeTo: scrollView)
         addSubview(header, positioned: .above, relativeTo: headVeil)
-        headVeil.lend(to: scrollView)
         scrollView.onScroll = { [weak self] in self?.headVeil.follow($0) }
 
         editor.onUpOut = { [weak self] x in
@@ -537,22 +536,30 @@ extension NSScrollView {
 }
 
 /// Under a column's header and the archive page's bar, over what scrolls
-/// there. Lent to a scroll view it draws nothing itself: the system lays its
-/// own scroll edge there, the same on both pages (owner 2026-12-23). The
-/// blur below is for the archive's window, on glass, and for a system
-/// without that edge.
+/// there: thin glass as the system's own bar lays it, a faint copy of the
+/// content, barely blurred, with a wide halo of itself. Its numbers are
+/// fitted to pictures of that bar. The bar itself will not do for the board:
+/// it takes the clicks from the columns' names and greys in the dark
+/// (owner 2026-12-23).
 // CUSTOM-VIEW: the system's edge has no public switch for a row of columns.
 final class HeadVeil: NSView {
-    /// Set by eye and by pixel against the system's bar: words go out under it
-    /// while colours stay, hence the saturation.
-    static let radius: CGFloat = 3
-    static let saturation: CGFloat = 2
-    /// Of the board's own colour over the blur; with no blur, all of it.
-    static let cover: CGFloat = 0.8
-    /// On glass it lays no colour, only the blur: what is under it pales by
-    /// itself (`SoftScrollView.veiledTop`).
+    /// The colour of the glass: the page's, so in the dark it is never grey.
+    static var tint: NSColor { Palette.contentBG }
+    /// How much of the colour lies over the copy; the rest shows through.
+    static let cover: CGFloat = 0.72
+    /// The copy's own blur, pt.
+    static let blur: CGFloat = 2
+    /// The halo round it: its blur, pt, and its share of the copy.
+    static let halo: CGFloat = 12
+    static let haloShare: Float = 0.3
+    /// The archive's window, on glass: only a blur, no colour. What is under
+    /// it pales by itself (`SoftScrollView.veiledTop`).
+    static let clearBlur: CGFloat = 3
     private let clear: Bool
 
+    private let copyLayer = CALayer()
+    private let haloLayer = CALayer()
+    private let tintLayer = CALayer()
     /// The line at the head's foot: none at rest, it comes with the first
     /// points of the scroll (owner 2026-12-23).
     private let line = HeadLine()
@@ -560,25 +567,19 @@ final class HeadVeil: NSView {
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
-    /// How far what lies under the head is scrolled.
-    func follow(_ down: CGFloat) {
-        line.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
-    }
-
     init(clear: Bool = false) {
         self.clear = clear
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        if !clear {
-            line.alphaValue = 0
+        if clear {
+            layer?.backgroundFilters = Self.blurred(Self.clearBlur)
+        } else {
+            copyLayer.backgroundFilters = Self.blurred(Self.blur)
+            haloLayer.backgroundFilters = Self.blurred(Self.halo)
+            for part in [copyLayer, haloLayer, tintLayer] { layer?.addSublayer(part) }
             addSubview(line)
-        }
-        // `CAFilter` is private: without it the header is simply opaque.
-        if let blur = Self.filter("gaussianBlur", "inputRadius", Self.radius),
-           let colour = Self.filter("colorSaturate", "inputAmount", Self.saturation) {
-            // Over bare glass the saturation glows along a cover's edge.
-            layer?.backgroundFilters = clear ? [blur] : [blur, colour]
+            follow(0)
         }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
@@ -588,79 +589,43 @@ final class HeadVeil: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    private static func filter(_ type: String, _ key: String, _ value: CGFloat) -> NSObject? {
+    /// `CAFilter` is private: without it there is none, and the head is
+    /// simply opaque.
+    private static func blurred(_ radius: CGFloat) -> [Any]? {
         let make = NSSelectorFromString("filterWithType:")
         guard let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make),
-              let made = kind.perform(make, with: type)?.takeUnretainedValue() as? NSObject else { return nil }
-        made.setValue(value, forKey: key)
-        return made
+              let made = kind.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject else { return nil }
+        made.setValue(radius, forKey: "inputRadius")
+        return [made]
     }
 
-    // MARK: The system's edge
-
-    /// The edge's colour: the page's, so in the dark it never turns grey.
-    static let tint = Palette.contentBG
-    private weak var lentTo: NSScrollView?
-    private weak var named: NSView?
-    private let group = "cherry.head." + UUID().uuidString
-
-    private typealias Lend = @convention(c) (NSObject, Selector, NSObject, Int) -> Void
-    private typealias Style = @convention(c) (NSObject, Selector, Int, Int) -> Void
-    private static let lend = NSSelectorFromString("registerPocketContainer:onEdge:")
-    private static let takeBack = NSSelectorFromString("unregisterPocketContainer:onEdge:")
-    private static let style = NSSelectorFromString("setScrollPocketStyle:onEdge:")
-    private static let colour = NSSelectorFromString("_setPocketColor:forEdge:")
-    private static let groupName = NSSelectorFromString("setBackdropGroupName:")
-    private static let line = NSSelectorFromString("setAllowsSeparator:")
-    private typealias Switch = @convention(c) (NSObject, Selector, Bool) -> Void
-
-    /// The system draws its edge at the top of `scroll` where this view stands.
-    func lend(to scroll: NSScrollView) {
-        guard lentTo == nil, [Self.lend, Self.takeBack, Self.style, Self.colour].allSatisfy(scroll.responds) else { return }
-        lentTo = scroll
-        unsafeBitCast(scroll.method(for: Self.style), to: Style.self)(scroll, Self.style, 2, 0)
-        unsafeBitCast(scroll.method(for: Self.colour), to: Lend.self)(scroll, Self.colour, Self.tint, 0)
-        unsafeBitCast(scroll.method(for: Self.lend), to: Lend.self)(scroll, Self.lend, self, 0)
-        layer?.backgroundFilters = nil
-        needsDisplay = true
-        needsLayout = true
-    }
-
-    func takeBack() {
-        guard let scroll = lentTo else { return }
-        unsafeBitCast(scroll.method(for: Self.takeBack), to: Lend.self)(scroll, Self.takeBack, self, 0)
-        lentTo = nil
-        named = nil
-    }
-
-    /// The window's edges share one picture of what is under them, and it is
-    /// the first column's: each has its own.
-    func ownPicture() {
-        guard let pocket = lentTo?.subviews.first(where: { String(describing: type(of: $0)) == "NSScrollPocket" }),
-              pocket !== named, pocket.responds(to: Self.groupName) else { return }
-        pocket.perform(Self.groupName, with: group)
-        // The board's own line stands there already.
-        if pocket.responds(to: Self.line) {
-            unsafeBitCast(pocket.method(for: Self.line), to: Switch.self)(pocket, Self.line, false)
-        }
-        named = pocket
+    /// How far what lies under the head is scrolled. At rest nothing shows,
+    /// or the halo would smear the first row over the line.
+    func follow(_ down: CGFloat) {
+        let come = min(1, max(0, down / Layout.toolbarSpacing))
+        line.alphaValue = come
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        haloLayer.opacity = Self.haloShare * Float(come)
+        CATransaction.commit()
     }
 
     override func layout() {
         super.layout()
         line.frame = NSRect(x: 0, y: bounds.height - Layout.divider, width: bounds.width, height: Layout.divider)
-        // The system makes its edge after our own layout.
-        DispatchQueue.main.async { [weak self] in self?.ownPicture() }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for part in [copyLayer, haloLayer, tintLayer] { part.frame = bounds }
+        CATransaction.commit()
     }
 
     override func updateLayer() {
         guard !clear else { return }
-        guard lentTo == nil else {
-            layer?.backgroundColor = nil
-            return
-        }
-        let blurs = layer?.backgroundFilters?.isEmpty == false
-        layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
+        let blurs = copyLayer.backgroundFilters?.isEmpty == false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tintLayer.backgroundColor = Self.tint.withAlphaComponent(blurs ? Self.cover : 1).cgColor
+        CATransaction.commit()
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }

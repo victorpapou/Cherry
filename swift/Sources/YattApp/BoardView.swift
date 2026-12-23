@@ -322,7 +322,7 @@ final class BoardView: NSView {
         ])
     }
 
-    /// The archive's cards run up under the bar, under the same system edge as
+    /// The archive's cards run up under the bar, under the same head as
     /// the columns' (`HeadVeil`, owner 2026-12-23): the bar itself stays clear
     /// and lets clicks through to the names. With no bar there
     /// the cards end below the controls and melt.

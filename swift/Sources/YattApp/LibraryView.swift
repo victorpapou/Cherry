@@ -228,7 +228,6 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
             scroll.onScroll = { [weak veil] in veil?.follow($0) }
         }
         pageVeil?.isHidden = !runsUnderBar
-        if runsUnderBar { pageVeil?.lend(to: scroll) } else { pageVeil?.takeBack() }
     }
 
     /// The archive's name, on the page and in its window.
