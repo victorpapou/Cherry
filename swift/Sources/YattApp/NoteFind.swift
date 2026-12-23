@@ -15,7 +15,7 @@ final class NoteFind: NSView, NSTextFieldDelegate {
     let field = NSTextField()
     private let count = NSTextField(labelWithString: "")
     private let icon = NSImageView()
-    private var buttons: [NSButton] = []
+    private var buttons: [BareButton] = []
     /// The footer island's own surface.
     private let surface: NSView
     private let root = NSView()
@@ -56,7 +56,9 @@ final class NoteFind: NSView, NSTextFieldDelegate {
     init(text: PageBodyTextView, query: String) {
         self.text = text
         if #available(macOS 26.0, *) {
-            surface = NSGlassEffectView()
+            let glass = NSGlassEffectView()
+            ButtonGlass.dress(glass, interactive: false)
+            surface = glass
         } else {
             let effect = NSVisualEffectView()
             effect.material = .popover
@@ -95,12 +97,9 @@ final class NoteFind: NSView, NSTextFieldDelegate {
             ("chevron.up", #selector(previous)), ("chevron.down", #selector(next(_:))),
             ("xmark", #selector(shut)),
         ].map { symbol, action in
-            let button = NSButton(
-                image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(),
-                target: self, action: action
-            )
-            button.isBordered = false
-            button.contentTintColor = .secondaryLabelColor
+            // The bare signs' own button, with the same ink under the pointer.
+            let button = BareButton(symbol: symbol, hoverPadding: 0, pointSize: 13)
+            button.press = { [weak self] in _ = self?.perform(action, with: nil) }
             root.addSubview(button)
             return button
         }

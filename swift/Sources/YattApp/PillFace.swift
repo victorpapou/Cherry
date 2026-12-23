@@ -32,13 +32,13 @@ struct PillFace: View {
             if let symbol = model.symbol {
                 SwapIcon(symbol: symbol)
                     .font(.system(size: model.size, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: model.tint))
+                    .foregroundStyle(Self.ink(model.tint))
                     .rotationEffect(.degrees(model.angle))
             }
             if !model.title.isEmpty {
                 Text(model.title)
                     .font(.system(size: 13, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Color(nsColor: model.dim ? .secondaryLabelColor : .labelColor))
+                    .foregroundStyle(Self.ink(model.dim ? .secondaryLabelColor : .labelColor))
                     .contentTransition(.numericText())
                     .fixedSize()
                     .id(model.kind)
@@ -49,6 +49,17 @@ struct PillFace: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The system's label levels as SwiftUI's own styles: only those take the
+    /// glass's vibrancy, as the AppKit glyphs of the other buttons do.
+    private static func ink(_ color: NSColor) -> AnyShapeStyle {
+        switch color {
+        case .labelColor: AnyShapeStyle(.primary)
+        case .secondaryLabelColor: AnyShapeStyle(.secondary)
+        case .tertiaryLabelColor: AnyShapeStyle(.tertiary)
+        default: AnyShapeStyle(Color(nsColor: color))
+        }
     }
 }
 
