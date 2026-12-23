@@ -179,7 +179,7 @@ class ChoiceTile: NSButton {
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
             NSGraphicsContext.current?.cgContext.setAlpha(1 - pick.ring)
-            Palette.divider.setStroke()
+            Metrics.lineInk.setStroke()
             let edge = TaskImages.continuous(picture.insetBy(dx: -width / 2, dy: -width / 2), Self.radius + width / 2)
             edge.lineWidth = width
             edge.stroke()
@@ -707,6 +707,9 @@ enum Metrics {
     /// Measured off the owner's reference picture, as the row and insets
     /// are.
     static let radius: CGFloat = 16
+    /// The island's border, its row lines and the select cards' edge, after
+    /// the owner's reference (2026-12-23): fainter than the separator colour.
+    static var lineInk: NSColor { NSColor.labelColor.withAlphaComponent(0.08) }
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
@@ -843,12 +846,13 @@ extension View {
     fileprivate func island(clips: Bool = true) -> some View { modifier(Island(clips: clips)) }
 }
 
-/// The line between two rows of an island.
+/// The line between two rows of an island: the island border's ink and
+/// point, from border to border without lying over either.
 struct SettingsRule: View {
-    @Environment(\.displayScale) private var scale
-
     var body: some View {
-        Rectangle().fill(Color(nsColor: Palette.divider)).frame(height: Hairline.width(scale: scale))
+        Rectangle().fill(Color(nsColor: Metrics.lineInk))
+            .frame(height: Layout.divider)
+            .padding(.horizontal, Layout.divider)
     }
 }
 
@@ -864,7 +868,7 @@ private struct Island: ViewModifier {
         }
         // The line lies on the fill, as the rows' do: outside it, over
         // the window's glass, the same ink read as another colour.
-        .overlay(shape.strokeBorder(Color(nsColor: Palette.divider), lineWidth: Layout.divider))
+        .overlay(shape.strokeBorder(Color(nsColor: Metrics.lineInk), lineWidth: Layout.divider))
     }
 }
 
