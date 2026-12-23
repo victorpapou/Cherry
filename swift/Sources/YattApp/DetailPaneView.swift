@@ -2003,11 +2003,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     private func link(at point: NSPoint) -> (range: NSRange, url: URL)? {
-        guard let textStorage else { return nil }
-        return PageLinks.chips(in: textStorage).first { link in
+        textStorage.map(PageLinks.chips)?.first { link in
             PageLinks.plates(self, link.range).contains { $0.contains(point) }
-        } ?? PageMarks.links(in: textStorage).first { link in
-            SoftSelection.rects(self, link.range).contains { $0.contains(point) }
         }
     }
 
@@ -2086,12 +2083,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         super.drawBackground(in: rect)
         drawDots()
         drawSigns()
-        for link in textStorage.map(PageLinks.chips) ?? [] {
-            PageLinks.fill(in: window, hovered: link.range == hoveredLink).setFill()
-            for plate in PageLinks.plates(self, link.range) {
-                NSBezierPath.smooth(plate, radius: plate.height / 2).fill()
-            }
-        }
+        PageLinks.drawPlates(in: self, hovered: hoveredLink)
         SoftSelection.fill(SoftSelection.rects(self, selectedRange()), SoftSelection.ink(in: window))
         if let find {
             for (index, hit) in NoteFind.hits(in: string, query: find.query).enumerated() {

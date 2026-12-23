@@ -14,7 +14,7 @@ final class PageMarksTests: XCTestCase {
             "*it* _it_ ~~no~~ ==yes== <u>under</u>": "it it no yes under",
             "`a * b **c**`": "a * b **c**",
             "***both*** and **a *b* c**": "both and a b c",
-            "[words](https://example.com/a_b_c): text": "words: text",
+            "[words](https://example.com/a_b_c): text": "\u{FFFC}: text",
             "- [ ] **task**": "\u{FFFC} task",
             "## **Head**": "\u{FFFC}Head",
         ]
@@ -34,6 +34,17 @@ final class PageMarksTests: XCTestCase {
         }
     }
 
+    func testNamedLinkIsTheChipWithItsWords() throws {
+        let text = "see **[my page](https://example.com/a)** now"
+        let shown = shown(text)
+        let chip = try XCTUnwrap(shown.attribute(.attachment, at: 4, effectiveRange: nil) as? PageLinks.Attachment)
+        XCTAssertEqual(chip.name, "my page")
+        XCTAssertEqual(PageLists.markdown(shown), text)
+        let cell = PageMarks.shownLines("a https://example.com\n[b](https://example.com)", attributes: [:])
+        XCTAssertEqual(PageLinks.chips(in: cell).count, 2)
+        XCTAssertEqual(PageMarks.markdownLines(cell), "a https://example.com\n[b](https://example.com)")
+    }
+
     func testBoldAddressKeepsItsSignsAsAChip() {
         let text = "**https://example.com/__x__** end"
         XCTAssertEqual(PageLists.markdown(shown(text)), text)
@@ -44,7 +55,7 @@ final class PageMarksTests: XCTestCase {
             PageMarks.typed(NSAttributedString(string: text), attributes: [:])?.shown.string
         }
         XCTAssertEqual(typed("a **b c**"), "b c")
-        XCTAssertEqual(typed("[n](https://example.com)"), "n")
+        XCTAssertEqual(typed("[n](https://example.com)"), "\u{FFFC}")
         XCTAssertNil(typed("**b c*"))
         XCTAssertNil(typed("2*3*"))
     }

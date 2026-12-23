@@ -1580,12 +1580,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     // MARK: - Configuration
 
     private func configure() {
-        if isPage {
-            // The host sets the height from the text; AppKit's own growing
-            // never gives it back.
-            isVerticallyResizable = false
-            minSize = .zero
-        }
+        if isPage { minSize = .zero }
         delegate = self
         textLayoutManager?.delegate = self
         isEditable = true
@@ -1618,7 +1613,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         textContainer?.lineFragmentPadding = 0
         textContainer?.widthTracksTextView = true
         textContainer?.heightTracksTextView = false
-        isVerticallyResizable = true
+        // A page takes its height from the host alone: AppKit's own growing
+        // stops at the last line, without the room kept under it for the
+        // note, and the pane's scroll fell to the top with it.
+        isVerticallyResizable = !isPage
         isHorizontallyResizable = false
         autoresizingMask = [.width]
         typingAttributes = attributes(forDepth: 0)
@@ -1730,7 +1728,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     /// The end of the page with its subtasks folded away.
-    var foldedHeight: CGFloat { subtasksLine.minY - Self.subtasksLabelTop + textContainerInset.height }
+    var foldedHeight: CGFloat {
+        // Counted as `refreshHeight` will count it, or the scroll snaps at the end.
+        ceil((titleFragment?.layoutFragmentFrame.minY ?? 0) + titleHeight + titleExtra
+            - (folded ? 0 : Self.subtasksHeaderHeight))
+            + textContainerInset.height * 2
+    }
 
     /// The pill on its way lays the list out behind it, or takes it along:
     /// only what is below `front` shows, and the rest comes up to `rest`.

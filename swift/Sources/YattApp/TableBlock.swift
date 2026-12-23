@@ -347,6 +347,9 @@ final class TableView: NSView, NSTextViewDelegate {
                 field.row = r
                 field.column = c
                 field.delegate = self
+                NotificationCenter.default.addObserver(
+                    field, selector: #selector(Cell.linkArrived), name: LinkMeta.arrived, object: nil
+                )
                 field.textLayoutManager?.delegate = field
                 field.isRichText = false
                 field.allowsUndo = false
@@ -792,6 +795,7 @@ final class TableView: NSView, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         if let cell = notification.object as? Cell, !cell.hasMarkedText() {
             cell.formMark()
+            cell.formLinks(all: false)
             cell.dress()
         }
         onResize?(typed)
@@ -903,10 +907,26 @@ final class TableView: NSView, NSTextViewDelegate {
         }
 
         func link(at point: NSPoint) -> URL? {
-            guard let textStorage else { return nil }
-            return PageMarks.links(in: textStorage).first { link in
-                SoftSelection.rects(self, link.range).contains { $0.contains(point) }
+            textStorage.map(PageLinks.chips)?.first { link in
+                PageLinks.plates(self, link.range).contains { $0.contains(point) }
             }?.url
+        }
+
+        /// Finished addresses become chips, as in the note.
+        func formLinks(all: Bool) {
+            guard let textStorage, !hasMarkedText(), selectedRange().length == 0 else { return }
+            let length = textStorage.length
+            let caret = PageLinks.form(textStorage, attributes: base, caret: selectedRange().location, all: all)
+            guard textStorage.length != length else { return }
+            setSelectedRange(NSRange(location: caret, length: 0))
+        }
+
+        @objc func linkArrived() {
+            guard let textStorage, !hasMarkedText() else { return }
+            let selection = selectedRange()
+            PageLinks.refresh(textStorage, attributes: base)
+            setSelectedRange(selection)
+            needsDisplay = true
         }
 
         /// The selection with its signs, as the note copies it.
@@ -928,6 +948,7 @@ final class TableView: NSView, NSTextViewDelegate {
         // The note's own selection, not the system's.
         override func drawBackground(in rect: NSRect) {
             super.drawBackground(in: rect)
+            PageLinks.drawPlates(in: self, hovered: nil)
             SoftSelection.fill(
                 SoftSelection.rects(self, table?.shown(in: self) ?? selectedRange()),
                 SoftSelection.ink(in: window)
@@ -1056,6 +1077,7 @@ final class TableView: NSView, NSTextViewDelegate {
         }
 
         override func resignFirstResponder() -> Bool {
+            formLinks(all: true)
             table?.commit()
             setSelectedRange(NSRange(location: 0, length: 0))
             DispatchQueue.main.async { [weak self] in
