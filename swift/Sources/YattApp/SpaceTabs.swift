@@ -1333,21 +1333,25 @@ final class TabFace: NSView {
     /// The agent is at work in this space: the «⋯» stands out without hover.
     private(set) var thinkingAgent = false
 
-    /// An agent is at work in this space: the «⋯» draws itself on and keeps
-    /// bouncing. The badge no longer pulses, the gleam is gone
-    /// (owner 2026-12-18).
+    /// An agent is at work in this space: the «⋯» comes and goes as the signs
+    /// in the buttons change (owner 2026-12-23), and its dots light up in
+    /// turn. Dots already standing under the mouse only start, or stop.
     func think(_ on: Bool) {
         layer?.mask = nil
+        let stood = dotsShown
         thinkingAgent = on
-        stepAside()
-        if on {
-            more.agentWork(true)
-            Glide.alpha(more, to: 1, law: Motion.faster.eased)
-        } else {
-            // The drawOff plays out while the button still stands.
-            more.agentWork(false)
-            Glide.alpha(more, to: dotsShown ? 1 : 0, law: Motion.faster.eased)
+        more.agentWork(on)
+        if dotsShown != stood {
+            let shown = dotsShown
+            Glide.stop(more, "alpha")
+            more.alphaValue = 1
+            more.pop(shown) { [weak self] in
+                guard let self, !self.dotsShown else { return }
+                Glide.stop(self.more, "alpha")
+                self.more.alphaValue = 0
+            }
         }
+        stepBadge()
         needsLayout = true
     }
 
@@ -1410,7 +1414,14 @@ final class TabFace: NSView {
         let dots = dotsShown
         // The dots' fade is every tab's own; the badge steps aside only on
         // a nameless one.
+        // Caught on their way out, they turn back.
+        if dots, more.isLeaving { more.pop(true) {} }
         Glide.alpha(more, to: dots ? 1 : 0, law: Motion.faster.eased)
+        stepBadge()
+    }
+
+    private func stepBadge() {
+        let dots = dotsShown
         guard label.stringValue.isEmpty else { return }
         Glide.alpha(badge, to: dots ? 0.2 : 1, law: Motion.faster.eased)
         badge.stepAside(dots)
@@ -1917,8 +1928,8 @@ final class DotsButton: HoverHoldButton {
     }
 
     /// The dots, drawn by an image view: NSButton itself takes no symbol
-    /// effects. DrawOn when the agent starts, bounce while it works,
-    /// drawOff when it ends, wiggle on an error (owner 2026-12-17).
+    /// effects: the dots light up in turn while the agent works, wiggle on an
+    /// error (owner 2026-12-17).
     private let symbol = NSImageView()
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1931,23 +1942,29 @@ final class DotsButton: HoverHoldButton {
     /// The agent is at work in this space.
     func agentWork(_ on: Bool) {
         symbol.removeAllSymbolEffects()
-        working = on
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, symbol.image != nil else { return }
-        if on {
-            symbol.addSymbolEffect(.drawOn)
-            // The dots light up one by one, the rest dimmed (owner 2026-12-17).
-            symbol.addSymbolEffect(
-                .variableColor.iterative.dimInactiveLayers,
-                options: .repeat(.periodic(nil, delay: 0.4))
-            )
-        } else {
-            symbol.addSymbolEffect(.drawOff)
-            // The draw-off leaves the dots hidden; once it has played, clear
-            // the effect so a later hover shows them again.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                guard let self, !self.working else { return }
-                self.symbol.removeAllSymbolEffects()
-            }
+        guard on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, symbol.image != nil else { return }
+        // The dots light up one by one, the rest dimmed (owner 2026-12-17).
+        symbol.addSymbolEffect(
+            .variableColor.iterative.dimInactiveLayers,
+            options: .repeat(.periodic(nil, delay: 0.4))
+        )
+    }
+
+    /// On their way out.
+    private(set) var isLeaving = false
+    private var pops = 0
+
+    /// The dots come, or go, as a button's sign does. `done` is the last
+    /// one's only: one turned round midway does not end.
+    func pop(_ on: Bool, done: @escaping () -> Void) {
+        pops += 1
+        let mine = pops
+        isLeaving = !on
+        IconSwap.pop(symbol, on) { [weak self] in
+            guard let self, self.pops == mine else { return }
+            self.isLeaving = false
+            done()
+            IconSwap.settle(self.symbol)
         }
     }
 
@@ -1956,8 +1973,6 @@ final class DotsButton: HoverHoldButton {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, symbol.image != nil else { return }
         symbol.addSymbolEffect(.wiggle.clockwise, options: .repeat(.periodic(1)))
     }
-
-    private var working = false
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }

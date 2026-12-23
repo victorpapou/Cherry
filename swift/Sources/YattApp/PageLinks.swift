@@ -118,6 +118,9 @@ enum PageLinks {
         for (range, chip) in stale {
             let fresh = NSMutableAttributedString(attachment: Attachment(source: chip.source, url: chip.url))
             fresh.addAttributes(attributes, range: NSRange(location: 0, length: fresh.length))
+            if let spans = storage.attribute(PageMarks.key, at: range.location, effectiveRange: nil) {
+                fresh.addAttribute(PageMarks.key, value: spans, range: NSRange(location: 0, length: fresh.length))
+            }
             storage.replaceCharacters(in: range, with: fresh)
         }
     }
@@ -146,10 +149,15 @@ enum PageLinks {
             let closed = end < text.length
                 && CharacterSet.whitespacesAndNewlines.contains(UnicodeScalar(text.character(at: end)) ?? "a")
             guard all || closed else { continue }
+            let spans = storage.attribute(PageMarks.key, at: link.range.location, effectiveRange: nil)
+                as? [PageMarks.Span] ?? []
+            // A named link and code keep their letters.
+            if spans.contains(where: { $0.kind == .link || $0.kind == .code }) { continue }
             let chip = NSMutableAttributedString(
                 attachment: Attachment(source: text.substring(with: link.range), url: link.url)
             )
             chip.addAttributes(attributes, range: NSRange(location: 0, length: chip.length))
+            if !spans.isEmpty { chip.addAttribute(PageMarks.key, value: spans, range: NSRange(location: 0, length: chip.length)) }
             storage.replaceCharacters(in: link.range, with: chip)
             if caret >= end {
                 caret -= link.range.length - 1

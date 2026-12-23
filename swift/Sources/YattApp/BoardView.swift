@@ -57,8 +57,10 @@ final class BoardView: NSView {
 
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
-    private let headerRule = HeaderRule()
-    private var columnsLead: CGFloat = 0
+    private let headerRule = Hairline()
+    /// What the sidebar and the inspector leave of the board. A view, not a
+    /// guide: its move is what lays the board out anew.
+    private let room = NSView()
 
     // MARK: - Onboarding geometry
 
@@ -166,12 +168,20 @@ final class BoardView: NSView {
     /// window's top and scroll away under all of it.
     var headerLine: CGFloat { safeAreaInsets.top * (1 - lift) + headHeight }
 
+    /// Another screen, another pixel.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsLayout = true
+    }
+
     private func layoutHeaderRule() {
-        let area = columnsScroll.frame
+        let area = room.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
+        // It ends where the columns' lines begin: crossed, they would show
+        // a darker dot.
+        let line = Hairline.width(in: self)
         headerRule.frame = NSRect(
-            x: area.minX, y: headerLine - Layout.divider / 2,
-            width: area.width, height: Layout.divider
+            x: area.minX, y: Hairline.snap(headerLine, in: self) - line, width: area.width, height: line
         )
     }
 
@@ -224,6 +234,9 @@ final class BoardView: NSView {
         self.columnsContainer = ColumnsContainerView(store: store)
         super.init(frame: .zero)
         columnsContainer.tabs = spaceTabs
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(dressBar), name: HeadTuning.changed, object: nil
+        )
         wantsLayer = true
         applyTheme()
         // Layer fills and cgColor-based decorations do not re-resolve dynamic
@@ -287,7 +300,7 @@ final class BoardView: NSView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
             NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
+                view.leadingAnchor.constraint(equalTo: room.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
@@ -333,19 +346,21 @@ final class BoardView: NSView {
         ])
     }
 
-    /// The archive's cards run up under the bar, where the system blurs them,
-    /// and it does so only under an ordinary bar (owner 2026-12-23). The
-    /// board's own bar stays clear. With no bar there the cards end below the
-    /// controls and melt.
-    private func dressBar() {
+    /// The archive's cards run up to the window's top under the board's own
+    /// head, so the bar is clear over both. Only for comparison (`HeadTuning`)
+    /// does the archive get an ordinary bar, which the system blurs under; in
+    /// full screen there is none, and the cards end below the controls.
+    @objc private func dressBar() {
         placeFilter()
+        let native = library != nil && HeadTuning.archiveIsNative
+        let below = native && barAway
         libraryTop?.isActive = false
         libraryTop = library.map {
-            $0.topAnchor.constraint(equalTo: barAway ? safeAreaLayoutGuide.topAnchor : topAnchor)
+            $0.topAnchor.constraint(equalTo: below ? safeAreaLayoutGuide.topAnchor : topAnchor)
         }
         libraryTop?.isActive = true
-        library?.runsUnderBar = !barAway
-        window?.titlebarAppearsTransparent = !barAway && library == nil
+        library?.runsUnderBar = !below
+        window?.titlebarAppearsTransparent = !barAway && !native
     }
 
     // MARK: - Cross-column focus (фаза 3b)
@@ -512,7 +527,7 @@ final class BoardView: NSView {
             columnsContainer.restore(places)
             columnsScroll.documentView = columnsContainer
             // Another space starts at its first column.
-            if switched { columnsScroll.contentView.scroll(to: .zero) }
+            if switched { columnsScroll.rewind() }
             needsLayout = true
             if let leaving, let from, let to { slide(leaving, forward: to > from) }
             if switched { onSpaceSwitch?() }
@@ -546,7 +561,8 @@ final class BoardView: NSView {
         layoutSubtreeIfNeeded()
         let width = columnsScroll.contentView.bounds.width
         let way = forward ? width : -width
-        let old = NSImageView(frame: NSRect(x: -way, y: 0, width: width, height: leaving.size.height))
+        // From under the sidebar, where the picture was taken from too.
+        let old = NSImageView(frame: NSRect(x: columnsScroll.contentView.bounds.minX - way, y: 0, width: width, height: leaving.size.height))
         old.image = leaving
         old.imageScaling = .scaleNone
         columnsContainer.addSubview(old)
@@ -633,10 +649,19 @@ final class BoardView: NSView {
         columnsScroll.documentView = columnsContainer
         columnsScroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(columnsScroll)
+        room.isHidden = true
+        room.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(room)
 
         NSLayoutConstraint.activate([
-            // And past the sidebar, when there is one.
-            columnsScroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            room.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            room.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
+            room.topAnchor.constraint(equalTo: topAnchor),
+            room.bottomAnchor.constraint(equalTo: bottomAnchor),
+            // Under the sidebar's glass: scrolled sideways, the columns show
+            // through it (owner 2026-12-23). At rest the first one starts at
+            // its edge (`SwipeScrollView.lead`).
+            columnsScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             columnsScroll.topAnchor.constraint(equalTo: topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Stop at the inspector: the pane floats over the background,
@@ -647,21 +672,16 @@ final class BoardView: NSView {
 
     // MARK: - Layout
 
-    private func rewindColumns() {
-        columnsScroll.contentView.scroll(to: .zero)
-        columnsScroll.reflectScrolledClipView(columnsScroll.contentView)
-    }
-
     override func layout() {
         super.layout()
         defer { layoutHeaderRule() }
         // The sidebar came or went: the first column starts at its edge, not
         // where the old offset left it.
-        if columnsScroll.frame.minX != columnsLead {
-            columnsLead = columnsScroll.frame.minX
-            rewindColumns()
+        if room.frame.minX != columnsScroll.lead {
+            columnsScroll.lead = room.frame.minX
+            columnsScroll.rewind()
             // The scroll view tiles after this pass and keeps the old place.
-            DispatchQueue.main.async { [weak self] in self?.rewindColumns() }
+            DispatchQueue.main.async { [weak self] in self?.columnsScroll.rewind() }
         }
         // Traffic lights, search and help keep their room.
         // The board runs under the pane: only what the pane leaves counts.
@@ -672,7 +692,8 @@ final class BoardView: NSView {
         // ones, which know nothing of the raised row.
         columnsContainer.headRow = headHeight
         columnsContainer.headHeight = headerLine
-        let viewport = columnsScroll.contentView.bounds.size
+        var viewport = columnsScroll.contentView.bounds.size
+        viewport.width -= columnsScroll.lead
         guard viewport.width > 0, viewport.height > 0 else { return }
 
         // Equal share of the main area, never below 300 pt. Below that the
@@ -960,7 +981,7 @@ final class ColumnsContainerView: NSView {
             guard headHeight != oldValue else { return }
             columnViews.forEach { $0.headHeight = headHeight }
             needsLayout = true
-            needsDisplay = true
+            layoutRules()
         }
     }
     func layoutColumns(width: CGFloat, height: CGFloat) {
@@ -995,29 +1016,34 @@ final class ColumnsContainerView: NSView {
                 y: headHeight - (headRow + 24) / 2, width: 24, height: 24
             )
         }
-        needsDisplay = true
+        layoutRules()
     }
 
-    // CUSTOM-VIEW: column separators. AppKit has no vertical rule control and
-    // these two hairlines are exactly the mock's geometry (`divider`).
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        // Column dividers: 0.67 px between the columns only — no rule at the
-        // board's outer edges (owner feedback 2026-12-12; the mock's tokens §4
-        // list the three inner x's).
-        Palette.divider.setFill()
-        let hairline = Layout.hairline
-        let count = CGFloat(columnViews.count)
-        if FocusMode.isOn { return }
-        for index in 1..<Int(count) {
-            let x = CGFloat(index) * (bounds.width / count) - hairline / 2
-            NSRect(
-                x: x,
-                y: headHeight,
-                width: hairline,
-                height: bounds.height - headHeight
-            ).fill()
+    /// Between the columns only, none at the board's outer edges (owner
+    /// feedback 2026-12-12).
+    private var rules: [Hairline] = []
+
+    private func layoutRules() {
+        let count = FocusMode.isOn ? 0 : max(0, columnViews.count - 1)
+        while rules.count > count { rules.removeLast().removeFromSuperview() }
+        while rules.count < count {
+            let rule = Hairline()
+            addSubview(rule, positioned: .below, relativeTo: nil)
+            rules.append(rule)
         }
+        let line = Hairline.width(in: self), top = Hairline.snap(headHeight, in: self)
+        for (index, rule) in rules.enumerated() {
+            let x = CGFloat(index + 1) * (bounds.width / CGFloat(columnViews.count))
+            rule.frame = NSRect(
+                x: Hairline.snap(x - line / 2, in: self), y: top, width: line, height: max(0, bounds.height - top)
+            )
+        }
+    }
+
+    /// Another screen, another pixel.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        layoutRules()
     }
 }
 
@@ -1030,13 +1056,4 @@ enum FocusMode {
     static let changed = Notification.Name("cherry.focusModeChanged")
     /// Narrower, «?» fell out of the bar and the space's name was cut.
     static let windowSize = NSSize(width: 380, height: 360)
-}
-
-private final class HeaderRule: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        Palette.divider.setFill()
-        bounds.fill()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

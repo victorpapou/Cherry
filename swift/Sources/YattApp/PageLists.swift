@@ -206,7 +206,7 @@ enum PageLists {
             } else if rest.hasPrefix("- ") {
                 rest = bullet + rest.dropFirst(2)
             }
-            result.append(NSAttributedString(string: rest, attributes: attributes))
+            result.append(PageMarks.shown(rest, attributes: attributes))
         }
         PageLinks.form(result, attributes: attributes, caret: 0, all: true)
         return result
@@ -221,18 +221,24 @@ enum PageLists {
             let length = line.utf16.count
             if let marker = marker(text, at: start) {
                 let pad = String(repeating: "  ", count: marker.indent)
-                let ns = line as NSString
+                let ns = text.attributedSubstring(from: NSRange(location: start, length: length))
+                func words(from: Int) -> String {
+                    PageMarks.markdown(ns.attributedSubstring(from: NSRange(
+                        location: min(from, length), length: length - min(from, length)
+                    )))
+                }
                 if let sign = marker.sign {
-                    lines.append(pad + sign.prefix + ns.substring(from: min(marker.length, length)))
+                    lines.append(pad + sign.prefix + words(from: marker.length))
                 } else if let checked = marker.checked {
-                    let rest = ns.substring(from: min(marker.length, length))
-                    lines.append(pad + (checked ? "- [x] " : "- [ ] ") + rest)
+                    lines.append(pad + (checked ? "- [x] " : "- [ ] ") + words(from: marker.length))
                 } else {
-                    let body = ns.substring(from: marker.indent)
+                    let body = words(from: marker.indent)
                     lines.append(pad + (body.hasPrefix(bullet) ? "- " + body.dropFirst(bullet.count) : body))
                 }
             } else {
-                lines.append(line)
+                lines.append(PageMarks.markdown(text.attributedSubstring(
+                    from: NSRange(location: start, length: length)
+                )))
             }
             start += length + 1
         }

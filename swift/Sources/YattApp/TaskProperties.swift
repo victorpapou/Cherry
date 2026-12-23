@@ -544,7 +544,7 @@ struct PropsSettings: View {
         .padding(.horizontal, 12)
         .frame(height: row)
         .overlay(alignment: .top) {
-            if index > 0 { Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1) }
+            if index > 0 { Rectangle().fill(Metrics.line).frame(height: Metrics.lineWidth) }
         }
         .offset(y: held ? carry?.offset(at: index, step: row) ?? 0 : 0)
         .zIndex(held ? 1 : 0)

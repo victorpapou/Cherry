@@ -117,8 +117,10 @@ class ChoiceTile: NSButton {
     }
 
     static let size = NSSize(width: 90, height: 82)
-    /// The plate's corner (owner 2026-12-13).
-    static let radius: CGFloat = 10
+    /// The plate's corner: a task card's (owner 2026-12-23).
+    static let radius = Layout.cardRadius
+    /// The air at the plate's sides, within the tile.
+    class var sideInset: CGFloat { 4 }
 
     private let name: String
 
@@ -137,8 +139,6 @@ class ChoiceTile: NSButton {
     var isCurrent: Bool { false }
     /// Puts this one into the settings.
     func pick() {}
-    /// How dark the edge is in the light theme.
-    var lightEdge: CGFloat { 0.1 }
     /// Paints the plate, already clipped to it.
     func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {}
 
@@ -150,7 +150,9 @@ class ChoiceTile: NSButton {
 
     override var focusRingMaskBounds: NSRect { picture }
 
-    private var picture: NSRect { NSRect(x: 4, y: 4, width: bounds.width - 8, height: 56) }
+    var picture: NSRect {
+        NSRect(x: Self.sideInset, y: 4, width: bounds.width - Self.sideInset * 2, height: 56)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.controlBackgroundColor.setFill()
@@ -169,11 +171,15 @@ class ChoiceTile: NSButton {
         TaskImages.continuous(picture, Self.radius).addClip()
         drawPicture(in: picture, fill: pick.fill, tick: pick.tick)
         NSGraphicsContext.restoreGraphicsState()
-        // The edge lies over the picture: black darkens it a little in the
-        // light theme, white lightens it in the dark one (owner 2026-12-22).
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        NSColor.labelColor.withAlphaComponent(dark ? 0.1 : lightEdge).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
+        // The edge lies just outside the plate, on the island's wash, as the
+        // rows' lines do. It gives way to the ring, never doubling it.
+        if pick.ring < 1 {
+            let width = Metrics.lineWidth
+            Metrics.lineInk.withAlphaComponent(Metrics.lineInk.alphaComponent * (1 - pick.ring)).setStroke()
+            let edge = TaskImages.continuous(picture.insetBy(dx: -width / 2, dy: -width / 2), Self.radius + width / 2)
+            edge.lineWidth = width
+            edge.stroke()
+        }
 
         let name = NSAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
@@ -319,22 +325,33 @@ final class IconTile: ChoiceTile {
                 Color(.sRGB, red: Double($0 >> 16 & 255) / 255, green: Double($0 >> 8 & 255) / 255,
                     blue: Double($0 & 255) / 255)
             }
-        ).frame(width: size.width - 8, height: 56)
+        ).frame(width: size.width - sideInset * 2, height: 56)
         let renderer = ImageRenderer(content: mesh)
         renderer.scale = 2
         return renderer.nsImage.map { (icon, $0) }
     })
 
+    /// Narrower plates, so that all four stand without a scroll (owner
+    /// 2026-12-23).
+    override class var sideInset: CGFloat { 7 }
+
+    /// The icon lies over the tile, with air above for the hop: out of its
+    /// plate it is not cut (owner 2026-12-23).
+    private let face: IconFace
+    private static let air: CGFloat = 40
+
     init(_ icon: AppIcon) {
         self.icon = icon
+        face = IconFace(image: icon.image)
         super.init(name: icon.title)
+        clipsToBounds = false
+        face.frame = NSRect(x: 0, y: -Self.air, width: bounds.width, height: bounds.height + Self.air)
+        addSubview(face)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var isCurrent: Bool { icon == .current }
-    /// A coloured plate needs less of an edge than a white one.
-    override var lightEdge: CGFloat { 0.05 }
     override func pick() {
         let isNew = !isCurrent
         UserDefaults.standard.set(icon.rawValue, forKey: AppIcon.key)
@@ -354,8 +371,9 @@ final class IconTile: ChoiceTile {
 
     /// Up and down as a thrown thing goes, then once more, lower: the lower
     /// hop is the shorter one, by the same gravity.
+    private static let hopHeight: CGFloat = 26
     private static let hops: [(height: CGFloat, time: CFTimeInterval)] = [
-        (7, Motion.Time.hop), (7 * 0.36, Motion.Time.hop * 0.6),
+        (hopHeight, Motion.Time.hop), (hopHeight * 0.36, Motion.Time.hop * 0.6),
     ]
 
     /// How high the icon is, `elapsed` seconds after the pick.
@@ -406,13 +424,66 @@ final class IconTile: ChoiceTile {
         // The icon's own plate is 40 pt: the image has its shadow's air round
         // it. Picked, it hops as in the Dock when its app opens.
         let side: CGFloat = 50
-        let picture = picture.offsetBy(dx: 0, dy: -(hopped.map { Self.lift(after: CACurrentMediaTime() - $0) } ?? 0))
-        castShadows(of: picture, plate: side * 0.8)
-        icon.image.draw(
-            in: NSRect(x: picture.midX - side / 2, y: picture.midY - side / 2, width: side, height: side),
-            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+        let lift = hopped.map { Self.lift(after: CACurrentMediaTime() - $0) } ?? 0
+        let place = picture.offsetBy(dx: 0, dy: -lift)
+        // The shadow lies on the plate: it thins out as the icon leaves it.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.cgContext.setAlpha(1 - lift / Self.hopHeight)
+        castShadows(of: place, plate: side * 0.8)
+        NSGraphicsContext.restoreGraphicsState()
+        face.place = NSRect(
+            x: place.midX - side / 2, y: place.midY - side / 2 + Self.air, width: side, height: side
+        )
+    }
+}
+
+/// The icon alone, over its tile; the clicks go to the tile.
+// CUSTOM-VIEW: an NSImageView has no air for the image to hop into.
+private final class IconFace: NSView {
+    private let image: NSImage
+    var place = NSRect.zero {
+        didSet { if place != oldValue { needsDisplay = true } }
+    }
+
+    init(image: NSImage) {
+        self.image = image
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        image.draw(
+            in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
             hints: [.interpolation: NSImageInterpolation.high.rawValue]
         )
+    }
+}
+
+/// The choices that all fit: they stand in the middle of their card and
+/// nothing cuts what leaves its plate.
+final class TileRow: NSView {
+    private let tiles: [ChoiceTile]
+
+    init(tiles: [ChoiceTile]) {
+        self.tiles = tiles
+        super.init(frame: .zero)
+        clipsToBounds = false
+        tiles.forEach(addSubview)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let width = ChoiceTile.size.width
+        let lead = ((bounds.width - CGFloat(tiles.count) * width) / 2).rounded()
+        for (index, tile) in tiles.enumerated() {
+            tile.frame.origin = NSPoint(x: lead + CGFloat(index) * width, y: 0)
+        }
     }
 }
 
@@ -473,6 +544,8 @@ private struct TilePictures: NSViewRepresentable {
     /// Only here so the tiles repaint when it changes.
     let accent: AccentChoice
     let tiles: () -> [ChoiceTile]
+    /// Off for the few that fit.
+    var scrolls = true
     var choose: () -> Void = {}
 
     @MainActor
@@ -493,7 +566,7 @@ private struct TilePictures: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> TileStrip {
+    func makeNSView(context: Context) -> NSView {
         let coordinator = context.coordinator
         coordinator.choose = choose
         coordinator.tiles = tiles()
@@ -502,6 +575,7 @@ private struct TilePictures: NSViewRepresentable {
             tile.action = #selector(Coordinator.pick(_:))
         }
         coordinator.mark()
+        guard scrolls else { return TileRow(tiles: coordinator.tiles) }
         let strip = TileStrip(tiles: coordinator.tiles)
         // The one in use is in sight.
         DispatchQueue.main.async {
@@ -512,7 +586,7 @@ private struct TilePictures: NSViewRepresentable {
         return strip
     }
 
-    func updateNSView(_ view: TileStrip, context: Context) {
+    func updateNSView(_ view: NSView, context: Context) {
         context.coordinator.mark()
         context.coordinator.tiles.forEach { $0.needsDisplay = true }
     }
@@ -629,6 +703,12 @@ enum Metrics {
     /// Measured off the owner's reference picture, as the row and insets
     /// are.
     static let radius: CGFloat = 16
+    /// The one line of the settings: between rows, round the islands and
+    /// round the select cards. Always laid over the island's wash or the
+    /// island's own edge, so it reads alike.
+    static var lineInk: NSColor { NSColor.labelColor.withAlphaComponent(0.08) }
+    static var line: Color { Color(nsColor: lineInk) }
+    static let lineWidth: CGFloat = 0.5
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
@@ -762,17 +842,16 @@ private struct BlockingSettings: View {
 
 extension View {
     /// Every island of the settings: its wash, its clip, its hairline.
-    fileprivate func island() -> some View {
+    @ViewBuilder fileprivate func island(clips: Bool = true) -> some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
-        return background(Metrics.card, in: shape)
+        let ground = background(Metrics.card, in: shape)
+        Group {
             // Rows coming and going stay within the island.
-            .clipShape(shape)
-            // The hairline lies just outside the fill, round the same centre.
-            .overlay(
-                RoundedRectangle(cornerRadius: Metrics.radius + 1, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                    .padding(-1)
-            )
+            if clips { ground.clipShape(shape) } else { ground }
+        }
+            // The line lies on the fill, as the rows' do: outside it, over
+            // the window's glass, the same ink read as another colour.
+            .overlay(shape.strokeBorder(Metrics.line, lineWidth: Metrics.lineWidth))
     }
 }
 
@@ -795,6 +874,7 @@ private struct Plate: ButtonStyle {
 }
 
 private struct Card<Content: View>: View {
+    var clips = true
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -802,13 +882,13 @@ private struct Card<Content: View>: View {
             Group(subviews: content) { rows in
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
-                        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                        Rectangle().fill(Metrics.line).frame(height: Metrics.lineWidth)
                     }
                     row
                 }
             }
         }
-        .island()
+        .island(clips: clips)
     }
 }
 
@@ -880,7 +960,6 @@ private struct SettingsView: View {
     /// 2026-12-18).
     let header: CGFloat
     let cut: CGFloat
-    private static let foot: CGFloat = 24
     /// Air under the last card at the end of the scroll.
     private static let tail: CGFloat = 96
     static let side: CGFloat = 24
@@ -939,14 +1018,12 @@ private struct SettingsView: View {
             .allowsHitTesting(model.page == page)
             .accessibilityHidden(model.page != page)
             // A hard edge at the rule under the tab bar — the pages do not
-            // melt under the tabs (owner 2026-12-18); at the foot the note
-            // still melts.
+            // melt under the tabs (owner 2026-12-18); the foot is everyone's.
+            .footMelt()
             .mask {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: cut)
                     Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.foot)
                 }
             }
         }
@@ -1050,8 +1127,9 @@ private struct SettingsView: View {
                 }
             }
             Titled(L10n.Settings.icon) {
-                Card {
-                    TilePictures(accent: model.accent, tiles: { AppIcon.allCases.map(IconTile.init) })
+                // The picked icon hops out over the island's edge.
+                Card(clips: false) {
+                    TilePictures(accent: model.accent, tiles: { AppIcon.allCases.map(IconTile.init) }, scrolls: false)
                         .frame(height: ChoiceTile.size.height)
                         .padding(.top, 8)
                         .padding(.bottom, 10)

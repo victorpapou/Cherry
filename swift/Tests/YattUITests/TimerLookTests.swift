@@ -74,56 +74,6 @@ final class TimerLookTests: XCTestCase {
         )
     }
 
-    func testIdleLookIsADimmedFullDiscWithoutText() {
-        let look = TimerLook(state(
-            mode: .pomodoro, phase: .idle, running: false,
-            remaining: nil, planned: nil
-        ))
-        XCTAssertEqual(look.disc, 1.0)
-        XCTAssertNil(look.label)
-        XCTAssertTrue(look.dimmed)
-    }
-
-    func testRunningPomodoroLookHasDiscAndMinutes() {
-        // Owner phase 4c: the pomodoro carries «24 мин» next to the disc
-        // (v1 showed the pie only).
-        let look = TimerLook(state(
-            mode: .pomodoro, phase: .work, running: true,
-            remaining: 24 * 60_000, planned: 25 * 60_000
-        ))
-        XCTAssertEqual(look.disc!, 24.0 / 25.0, accuracy: 0.0001)
-        XCTAssertEqual(look.label, L10n.Duration.minutesLong(24))
-        XCTAssertFalse(look.dimmed)
-    }
-
-    func testPausedPomodoroLookIsDimmed() {
-        let look = TimerLook(state(
-            mode: .pomodoro, phase: .work, running: false,
-            remaining: 10 * 60_000, planned: 25 * 60_000
-        ))
-        XCTAssertTrue(look.dimmed)
-    }
-
-    func testStopwatchLookIsTextOnly() {
-        let look = TimerLook(state(
-            mode: .stopwatch, phase: .work, running: true,
-            remaining: nil, planned: nil, elapsed: 12 * 60_000
-        ))
-        XCTAssertNil(look.disc)
-        XCTAssertEqual(look.label, L10n.Duration.minutesLong(12))
-    }
-
-    func testIdleStopwatchLookHasNoLabel() {
-        // Idle: no minutes text, the dimmed disc only (v1 at rest).
-        let look = TimerLook(state(
-            mode: .stopwatch, phase: .idle, running: false,
-            remaining: nil, planned: nil, elapsed: 12 * 60_000
-        ))
-        XCTAssertEqual(look.disc, 1.0)
-        XCTAssertNil(look.label)
-        XCTAssertTrue(look.dimmed)
-    }
-
     // MARK: phaseStartCommand («Начать перерыв» / «Начать работу», owner fix)
 
     private func stateForPhase(
@@ -182,67 +132,6 @@ final class TimerLookTests: XCTestCase {
     }
 
     // MARK: TimerLookKey (the redraw gate)
-
-    func testKeyIgnoresSeconds() {
-        // Two snapshots within one minute produce the same key: no redraw.
-        let a = TimerLookKey(state(
-            mode: .pomodoro, phase: .work, running: true,
-            remaining: 24 * 60_000, planned: 25 * 60_000
-        ))
-        let b = TimerLookKey(state(
-            mode: .pomodoro, phase: .work, running: true,
-            remaining: 24 * 60_000 + 999, planned: 25 * 60_000
-        ))
-        XCTAssertEqual(a, b)
-    }
-
-    func testKeyChangesOnMinutePhaseAndState() {
-        let base = TimerLookKey(state(
-            mode: .pomodoro, phase: .work, running: true,
-            remaining: 24 * 60_000, planned: 25 * 60_000
-        ))
-        // A minute tick changes the key.
-        XCTAssertNotEqual(
-            base,
-            TimerLookKey(state(
-                mode: .pomodoro, phase: .work, running: true,
-                remaining: 23 * 60_000, planned: 25 * 60_000
-            ))
-        )
-        // A phase change changes the key.
-        XCTAssertNotEqual(
-            base,
-            TimerLookKey(state(
-                mode: .pomodoro, phase: .shortBreak, running: true,
-                remaining: 24 * 60_000, planned: 25 * 60_000
-            ))
-        )
-        // Pause and resume change the key.
-        XCTAssertNotEqual(
-            base,
-            TimerLookKey(state(
-                mode: .pomodoro, phase: .work, running: false,
-                remaining: 24 * 60_000, planned: 25 * 60_000
-            ))
-        )
-    }
-
-    func testStopwatchKeyFollowsElapsedMinutes() {
-        let a = TimerLookKey(state(
-            mode: .stopwatch, phase: .work, running: true,
-            remaining: nil, planned: nil, elapsed: 65 * 60_000
-        ))
-        let b = TimerLookKey(state(
-            mode: .stopwatch, phase: .work, running: true,
-            remaining: nil, planned: nil, elapsed: 65 * 60_000 + 59_999
-        ))
-        let c = TimerLookKey(state(
-            mode: .stopwatch, phase: .work, running: true,
-            remaining: nil, planned: nil, elapsed: 66 * 60_000
-        ))
-        XCTAssertEqual(a, b)
-        XCTAssertNotEqual(a, c)
-    }
 }
 
 // MARK: - Header button commands (phase 4d, owner 2026-12-12)

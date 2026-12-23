@@ -146,6 +146,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         scrollView.documentView = editor
         addSubview(scrollView)
         addSubview(headVeil, positioned: .above, relativeTo: scrollView)
+        scrollView.onMove = { [weak self] in self?.meltFoot() }
         addSubview(header, positioned: .above, relativeTo: headVeil)
 
         editor.onUpOut = { [weak self] x in
@@ -166,7 +167,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
 
-    /// The rows run on under the footer and melt there, not cut off.
+    /// The rows run on under the footer and pale there, not cut off
+    /// (`FootMelt`).
     private func fadeFooter() {
         scrollView.automaticallyAdjustsContentInsets = false
         // What stood under the header stays there as its foot moves.
@@ -177,22 +179,20 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: down - headHeight))
             scrollView.reflectScrolledClipView(clip)
         }
+        meltFoot()
+    }
+
+    private func meltFoot() {
         scrollView.wantsLayer = true
-        guard footer > 0, scrollView.bounds.height > footer else {
-            scrollView.layer?.mask = nil
-            return
-        }
-        let height = scrollView.bounds.height
-        // Clear at the very foot, solid a little above the footer's room.
-        let low = footer * 0.25, high = footer + 16
+        let stops = FootMelt.stops(room: scrollView.bounds.height, left: scrollView.scrollLeft)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         footerFade.frame = scrollView.bounds
-        // The scroll view is flipped: 1 is its foot.
-        footerFade.startPoint = CGPoint(x: 0.5, y: 1)
-        footerFade.endPoint = CGPoint(x: 0.5, y: 0)
-        footerFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
-        footerFade.locations = [0, NSNumber(value: Double(low / height)), NSNumber(value: Double(high / height)), 1]
+        // The scroll view is flipped: 0 is its head.
+        footerFade.startPoint = CGPoint(x: 0.5, y: 0)
+        footerFade.endPoint = CGPoint(x: 0.5, y: 1)
+        footerFade.colors = [NSColor.black.cgColor] + stops.map(\.color)
+        footerFade.locations = [0] + stops.map { NSNumber(value: Double($0.place)) }
         scrollView.layer?.mask = footerFade
         CATransaction.commit()
     }
@@ -528,66 +528,18 @@ extension NSScrollView {
     var scrolledDown: CGFloat { contentView.bounds.minY + contentInsets.top }
 }
 
-/// Under a column's header, over its rows: they blur and pale beneath it as
-/// the archive's cards do under the bar. The system's own scroll edge draws
-/// under one scroll view of a row, never under all (macOS 27.3), so the
-/// board has this (owner 2026-12-23).
-// CUSTOM-VIEW: no system edge works over several columns.
-final class HeadVeil: NSView {
-    /// Set by eye and by pixel against the archive's bar: there words all but
-    /// go out while colours stay, hence the saturation.
-    static let radius: CGFloat = 3
-    static let saturation: CGFloat = 2
-    /// Of the board's own colour over the blur; with no blur, all of it.
-    static let cover: CGFloat = 0.8
-    /// On glass it lays no colour, only the blur: what is under it pales by
-    /// itself (`SoftScrollView.veiledTop`).
-    private let clear: Bool
-
-    override var isFlipped: Bool { true }
-    override var wantsUpdateLayer: Bool { true }
-
-    init(clear: Bool = false) {
-        self.clear = clear
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.masksToBounds = true
-        // `CAFilter` is private: without it the header is simply opaque.
-        if let blur = Self.filter("gaussianBlur", "inputRadius", Self.radius),
-           let colour = Self.filter("colorSaturate", "inputAmount", Self.saturation) {
-            // Over bare glass the saturation glows along a cover's edge.
-            layer?.backgroundFilters = clear ? [blur] : [blur, colour]
-        }
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
-        ))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    private static func filter(_ type: String, _ key: String, _ value: CGFloat) -> NSObject? {
-        let make = NSSelectorFromString("filterWithType:")
-        guard let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make),
-              let made = kind.perform(make, with: type)?.takeUnretainedValue() as? NSObject else { return nil }
-        made.setValue(value, forKey: key)
-        return made
-    }
-
-    override func updateLayer() {
-        guard !clear else { return }
-        let blurs = layer?.backgroundFilters?.isEmpty == false
-        layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
-    }
-
-    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
-}
-
 private final class ColumnScrollView: NSScrollView {
     /// The way the gesture set off; its whole run and momentum keep to it,
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
     private var sideways: Bool?
     private var travel = CGSize.zero
+    /// Scrolled, or its rows grew or shrank.
+    var onMove: (() -> Void)?
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        onMove?()
+    }
 
     override func scrollWheel(with event: NSEvent) {
         // The board hears the fingers land and leave, whichever way they go:
@@ -3392,10 +3344,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let sheet = enclosingScrollView?.documentView
         let span = sheet.map { convert($0.bounds, from: $0) } ?? bounds
         let path = NSBezierPath()
-        // At both ends the same clear room as between two dots, 4 pt; the
-        // step gives a little so that a whole number of them fits (owner
+        // At both ends 6 pt of clear room, a touch more than between two
+        // dots; the step gives a little so that a whole number of them fits (owner
         // 2026-12-23).
-        let from = span.minX + 5, run = span.width - 10
+        let from = span.minX + 7, run = span.width - 14
         let step = run / max((run / 6).rounded(), 1)
         path.move(to: NSPoint(x: from, y: y))
         // A hair more, or the last dot, right on the end, is left out.
@@ -4418,7 +4370,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         drawCheckbox(
             CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
             frame: frame, in: context,
-            radius: Layout.titleCheckboxRadius * Layout.checkboxSize / Layout.titleCheckboxSize
+            radius: Layout.pageCheckboxRadius * Layout.checkboxSize / Layout.pageCheckboxSize
         )
         context.restoreGState()
     }

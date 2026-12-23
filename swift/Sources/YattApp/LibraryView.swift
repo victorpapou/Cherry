@@ -3,16 +3,11 @@ import YattFFIBindings
 import YattUI
 
 private enum Card {
-    /// Wide and low, never near a square (owner 2026-12-22).
-    static let minWidth: CGFloat = 280
-    /// In a small window two narrower ones, sooner than one stretched over
-    /// the page; and a lone one stops here (owner 2026-12-22).
-    static let tightWidth: CGFloat = 240
-    static let loneWidth: CGFloat = 360
-    /// Three at the most, in a page no wider than this: more was a wall
-    /// (owner 2026-12-22).
-    /// Three at the most; the cards take the page's whole width, its sides
-    /// stay `inset` (owner 2026-12-23).
+    /// A column more as soon as its cards are this wide, three at the most: in
+    /// the archive's window too. Never wider than `maxWidth`, whatever room is
+    /// left, the row in the middle (owner 2026-12-23).
+    static let minWidth: CGFloat = 176
+    static let maxWidth: CGFloat = 220
     static let columns = 3
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
@@ -59,9 +54,8 @@ private enum Card {
     /// words of them all start at one edge (owner 2026-12-23).
     static let signGap: CGFloat = 5
     static let lead = bearing + box + signGap
-    /// How deep the window's foot melts, and the head of both: low and light,
-    /// the bar above it is empty already (owner 2026-12-23).
-    static let melt: CGFloat = 32
+    /// How deep the head melts: low and light, the bar above it is empty
+    /// already (owner 2026-12-23).
     static let headMelt: CGFloat = 14
 
     /// The card's one way to set words.
@@ -92,10 +86,9 @@ private enum Card {
 /// How many cards stand in a row of the page's room, and how wide.
 enum CardGrid {
     static func fit(_ room: CGFloat) -> (count: Int, width: CGFloat) {
-        func many(_ width: CGFloat) -> Int { Int((room + Card.spacing) / (width + Card.spacing)) }
-        let count = min(Card.columns, max(many(Card.minWidth), min(2, many(Card.tightWidth)), 1))
+        let count = min(Card.columns, max(1, Int((room + Card.spacing) / (Card.minWidth + Card.spacing))))
         let width = ((room - CGFloat(count - 1) * Card.spacing) / CGFloat(count)).rounded(.down)
-        return (count, count == 1 ? min(width, Card.loneWidth) : width)
+        return (count, min(width, Card.maxWidth))
     }
 }
 
@@ -147,8 +140,6 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.contentInsets.bottom = Layout.columnFooterHeight
         scroll.fadeTop = Card.headMelt
         scroll.growsTop = true
-        scroll.fadeBottom = Layout.columnFooterHeight + 16
-        scroll.clearBottom = Layout.columnFooterHeight * 0.25 / scroll.fadeBottom
         filter.spaces = { [weak self] in self?.store.spaces.map { ($0.id, $0.name) } ?? [] }
         filter.onChange = { [weak self] in
             self?.reload()
@@ -175,11 +166,20 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     override func cancelOperation(_ sender: Any?) { onClose?() }
 
     let filter = ArchiveFilterButton()
+    /// The words of the palette's field; the page takes the board's.
+    var query: String? {
+        didSet {
+            guard query != oldValue else { return }
+            reload()
+            rewind()
+        }
+    }
 
     func reload() {
         filter.keep(spaces: Set(store.spaces.map(\.id)))
-        let next = NotesIndex.matching(NotesIndex.all(store), store.filterText).filter(filter.filter.passes)
-        empty.stringValue = store.filterText != nil || filter.filter.isOn ? L10n.Sidebar.archiveNothing : L10n.Sidebar.archiveEmpty
+        let words = query.flatMap { $0.isEmpty ? nil : $0 } ?? store.filterText
+        let next = NotesIndex.matching(NotesIndex.all(store), words).filter(filter.filter.passes)
+        empty.stringValue = words != nil || filter.filter.isOn ? L10n.Sidebar.archiveNothing : L10n.Sidebar.archiveEmpty
         empty.isHidden = !next.isEmpty
         guard next != entries else { return }
         entries = next
@@ -189,23 +189,71 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
 
     func focusList() { window?.makeFirstResponder(collection) }
 
+    /// ↓ from the palette's field: the keys go to the cards, on the first.
+    func enterList() {
+        guard !entries.isEmpty else { return }
+        focusList()
+        if collection.selectionIndexPaths.isEmpty { collection.selectionIndexPaths = [IndexPath(item: 0, section: 0)] }
+    }
+
+    /// ↵ in the palette's field.
+    func openFirst() { open(IndexPath(item: 0, section: 0)) }
+
     var list: NSView { collection }
 
     /// Between the page's side and its first card.
     static let margin = Card.inset
 
-    /// As a page the cards run up under the window's bar, where the system
-    /// lays its own scroll edge: nothing of ours melts there.
-    var runsUnderBar = false {
-        didSet {
-            masonry.head = Card.underBar
-            scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
-            scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
-            scroll.automaticallyAdjustsContentInsets = runsUnderBar
-            if !runsUnderBar {
-                scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Layout.columnFooterHeight, right: 0)
-            }
+    /// As a page the cards run up to the window's top, under the head.
+    var runsUnderBar = false { didSet { dressPage() } }
+
+    /// The page's head, the board's own (owner 2026-12-23).
+    private lazy var pageHead: HeadVeil = {
+        let veil = HeadVeil(line: true)
+        veil.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(veil)
+        NSLayoutConstraint.activate([
+            veil.topAnchor.constraint(equalTo: topAnchor),
+            veil.leadingAnchor.constraint(equalTo: leadingAnchor),
+            veil.trailingAnchor.constraint(equalTo: trailingAnchor),
+            veil.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+        ])
+        follow(veil)
+        return veil
+    }()
+
+    /// Bare at rest, there with the first points of the scroll.
+    private func follow(_ veil: HeadVeil) {
+        scroll.onScroll = { [weak veil] down in
+            veil?.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
         }
+    }
+
+    /// Set aside for the system's bar only while that is compared with.
+    private var systemHead: Bool { runsUnderBar && HeadTuning.archiveIsNative }
+
+    private func dressPage() {
+        let down = scroll.scrolledDown
+        masonry.head = Card.underBar
+        scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
+        scroll.additionalSafeAreaInsets.bottom = systemHead ? Layout.columnFooterHeight : 0
+        // Left to the system, it would lay its own edge under the bar as well.
+        scroll.automaticallyAdjustsContentInsets = systemHead
+        pageHead.isHidden = !runsUnderBar || systemHead
+        if !systemHead { inset(runsUnderBar ? safeAreaInsets.top : 0, down: down) }
+        needsLayout = true
+    }
+
+    private func inset(_ top: CGFloat, down: CGFloat) {
+        scroll.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: Layout.columnFooterHeight, right: 0)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: down - top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    override func layout() {
+        super.layout()
+        guard runsUnderBar, !systemHead, scroll.contentInsets.top != safeAreaInsets.top else { return }
+        inset(safeAreaInsets.top, down: scroll.scrolledDown)
     }
 
     /// The archive's name, on the page and in its window.
@@ -233,14 +281,17 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     }
 
     /// The filter at the end of the bar's row of `host`.
-    func placeFilter(in host: NSView, trailing: NSLayoutXAxisAnchor) {
+    func placeFilter(
+        in host: NSView, trailing: NSLayoutXAxisAnchor,
+        inset: CGFloat = Layout.toolbarSpacing, row: CGFloat = Layout.titlebarHeight
+    ) {
         filter.view.removeFromSuperview()
         host.addSubview(filter.view)
         NSLayoutConstraint.activate([
             filter.view.topAnchor.constraint(
-                equalTo: host.topAnchor, constant: (Layout.titlebarHeight - Layout.titlebarItemSize) / 2
+                equalTo: host.topAnchor, constant: (row - Layout.titlebarItemSize) / 2
             ),
-            filter.view.trailingAnchor.constraint(equalTo: trailing, constant: -Layout.toolbarSpacing),
+            filter.view.trailingAnchor.constraint(equalTo: trailing, constant: -inset),
         ])
     }
 
@@ -250,38 +301,15 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    /// In the window the same head as the page's: the cards go under it.
-    func wearHead() {
-        masonry.head = Card.underBar
-        scroll.fadeTop = 0
-        scroll.contentInsets.top = Layout.titlebarHeight
-        scroll.knobHead = Layout.titlebarHeight + Layout.toolbarSpacing
-        scroll.veiledTop = Layout.titlebarHeight
-        let veil = HeadVeil(clear: true)
-        veil.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(veil)
-        // At rest the head is bare, and it has no line, as the active window's
-        // bar: the blur comes with the first points of the scroll.
-        scroll.onScroll = { [weak veil] down in
-            veil?.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
-        }
-        NSLayoutConstraint.activate([
-            veil.topAnchor.constraint(equalTo: topAnchor),
-            veil.leadingAnchor.constraint(equalTo: leadingAnchor),
-            veil.trailingAnchor.constraint(equalTo: trailingAnchor),
-            veil.heightAnchor.constraint(equalToConstant: Layout.titlebarHeight),
-        ])
-        placeTitle(Self.title(), in: self)
-        placeFilter(in: self, trailing: trailingAnchor)
+    /// In the palette's plate the field over the cards is their head.
+    func wearPlate() {
+        masonry.head = Card.spacing
         rewind()
     }
 
     /// In the plate the cards end at its foot, with no bar to clear.
     func fitFoot() {
         scroll.contentInsets.bottom = 0
-        scroll.fadeBottom = Card.melt
-        scroll.clearBottom = 0
-        scroll.growsBottom = true
         scroll.knobStop = CommandPalette.scrollStop
     }
 
@@ -524,9 +552,12 @@ final class CardView: NSView {
             } else if line == "---" {
                 continue
             }
-            for link in PageLinks.find(in: text).reversed() {
-                text = (text as NSString).replacingCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
+            let words = NSMutableAttributedString(attributedString: PageMarks.shown(text, attributes: [:]))
+            for link in PageLinks.find(in: words.string).reversed()
+            where words.attribute(PageMarks.key, at: link.range.location, effectiveRange: nil) == nil {
+                words.replaceCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
             }
+            text = words.string
             let paragraph = Card.style(Card.smallLine)
             let row = NSMutableAttributedString()
             if let mark {
@@ -536,7 +567,7 @@ final class CardView: NSView {
                 // whole it left its box alone.
                 if !text.contains(" ") { paragraph.lineBreakMode = .byTruncatingTail }
             }
-            row.append(NSAttributedString(string: text))
+            row.append(words)
             if result.length > 0 { result.append(NSAttributedString(string: "\n", attributes: [.font: font])) }
             row.addAttributes(
                 [
@@ -547,6 +578,7 @@ final class CardView: NSView {
             )
             result.append(row)
         }
+        PageMarks.dress(result)
         return result
     }
 
@@ -702,38 +734,34 @@ final class CardView: NSView {
     }
 }
 
-/// The archive over the window, in the palette's own window (owner
-/// 2026-12-22). A click outside or Esc shuts it.
+/// The archive over the window: it stands in ⌘P's plate, in place of the
+/// commands (owner 2026-12-23). A click outside shuts it, Esc goes back.
 @MainActor
 final class ArchiveWindow {
     let library: LibraryView
     var onClose: (() -> Void)?
-    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.archiveWidth, height: CommandPalette.maxHeight))
-
-    init(store: BoardStore) {
-        library = LibraryView(store: store)
-        library.frame = shell.root.bounds
-        library.autoresizingMask = [.width, .height]
-        shell.root.addSubview(library)
-        library.wearHead()
-        library.onClose = { [weak self] in self?.close() }
-        shell.onOutside = { [weak self] in self?.close() }
-        shell.onResign = { [weak self] in self?.close(keyBack: false) }
-    }
-
+    let palette: CommandPalette
     private var shown = false
 
-    func present(over window: NSWindow) {
-        library.reload()
-        shown = true
-        shell.present(over: window, focus: library.list)
-        library.fitFoot()
+    init(store: BoardStore, palette: CommandPalette) {
+        library = LibraryView(store: store)
+        self.palette = palette
     }
 
-    func close(keyBack: Bool = true) {
+    func present(over window: NSWindow) {
+        shown = true
+        palette.showArchive(library, over: window) { [weak self] in self?.ended() }
+    }
+
+    func close() {
+        guard shown else { return }
+        palette.close()
+    }
+
+    /// Left, shut or put aside: the plate says so once.
+    private func ended() {
         guard shown else { return }
         shown = false
-        shell.dismiss(keyBack: keyBack)
         onClose?()
     }
 }

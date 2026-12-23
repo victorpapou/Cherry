@@ -1,11 +1,14 @@
 import AppKit
 import YattUI
 
-/// Whether pages show their subtasks folded, the same for every task.
+/// Whether a page shows its subtasks folded, the same for every task. The
+/// side pane and each note window hold their own (owner 2026-12-23); the key
+/// keeps it across launches.
 @MainActor
 enum SubtasksFold {
     static let key = "cherry.subtasksFolded"
-    static let changed = Notification.Name("CherrySubtasksFolded")
+    static let windowKey = "cherry.subtasksFolded.window"
+    /// The side pane's.
     static var isOn: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }

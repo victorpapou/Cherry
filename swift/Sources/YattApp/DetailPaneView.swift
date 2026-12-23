@@ -142,7 +142,10 @@ final class DetailPaneView: NSView {
     private static let fadeSmear: CGFloat = 32
 
     private func fadeHead() {
-        guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
+        guard fadeTop > 0, scrollView.bounds.height > fadeTop + FootMelt.height else {
+            scrollView.layer?.mask = nil
+            return
+        }
         scrollView.wantsLayer = true
         if bleeds {
             // The page shows above the scroll view, up to the window's edge,
@@ -176,10 +179,12 @@ final class DetailPaneView: NSView {
         // Eased all the way: no edge where it starts or ends (owner
         // 2026-12-14: «плавно размажь»).
         let height = frame.height
+        let foot = FootMelt.stops(room: height, left: scrollView.scrollLeft)
         let steps = (0...8).map { CGFloat($0) / 8 }
         topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
-            + [NSColor.black.cgColor]
-        topFade.locations = steps.map { NSNumber(value: Double((clear + (whole - clear) * $0) / height)) } + [1]
+            + foot.map(\.color)
+        topFade.locations = (steps.map { (clear + (whole - clear) * $0) / height } + foot.map { max($0.place, whole / height) })
+            .map { NSNumber(value: Double($0)) }
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }
@@ -323,6 +328,13 @@ final class DetailPaneView: NSView {
 
     private let pill = SubtasksPill()
     /// 1 with the subtasks folded into the pill, 0 with them on the page.
+    /// Where this page keeps its fold. Set before the page is shown.
+    var foldKey = SubtasksFold.key {
+        didSet {
+            foldPart = UserDefaults.standard.bool(forKey: foldKey) ? 1 : 0
+            foldTarget = foldPart
+        }
+    }
     private var foldPart: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var foldTarget: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var folding = false
@@ -454,15 +466,9 @@ final class DetailPaneView: NSView {
         return min(max(from, foot - height), last)
     }
 
-    @objc private func foldChanged(_ note: Notification) {
-        guard note.object as? DetailPaneView !== self else { return }
-        fold(SubtasksFold.isOn)
-    }
-
-    private func press(fold on: Bool) {
-        SubtasksFold.isOn = on
+    func press(fold on: Bool) {
+        UserDefaults.standard.set(on, forKey: foldKey)
         fold(on)
-        NotificationCenter.default.post(name: SubtasksFold.changed, object: self)
     }
 
     func canTurn(forward: Bool) -> Bool {
@@ -575,9 +581,6 @@ final class DetailPaneView: NSView {
             guard let self else { return }
             press(fold: foldTarget == 0)
         }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(foldChanged), name: SubtasksFold.changed, object: nil
-        )
         NotificationCenter.default.addObserver(
             self, selector: #selector(propsMoved), name: PropsLayout.changed, object: nil
         )
@@ -1413,6 +1416,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         if !hasMarkedText() {
             ensureTail()
             formatMarker()
+            formatMark()
             formLinks(all: pasting)
             renumber()
             restyle()
@@ -1485,6 +1489,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private func pasteMarkdown() -> Bool {
         guard let textStorage, let text = Clipboard.board.string(forType: .string),
               text.range(of: "(?m)^ *(- |[0-9]+\\. |## |---$)", options: .regularExpression) != nil
+                || text.components(separatedBy: "\n").contains(where: {
+                    PageMarks.shown($0, attributes: [:]).string != $0
+                })
         else { return false }
         let shown = NSMutableAttributedString(
             attributedString: PageLists.shown(text, attributes: Self.textAttributes)
@@ -1546,6 +1553,20 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             in: NSRange(location: line.location + tabs, length: typed.utf16.count), with: replacement
         )
         setSelectedRange(NSRange(location: line.location + tabs + replacement.length, length: 0))
+    }
+
+    /// Typing the closing sign of a mark dresses the words.
+    private func formatMark() {
+        guard typed, !pasting, let textStorage, selectedRange().length == 0 else { return }
+        let line = caretLine.location
+        let head = textStorage.attributedSubstring(from: NSRange(location: line, length: selectedRange().location - line))
+        guard let found = PageMarks.typed(head, attributes: Self.textAttributes) else { return }
+        textStorage.replaceCharacters(
+            in: NSRange(location: line + found.range.location, length: found.range.length), with: found.shown
+        )
+        setSelectedRange(NSRange(location: line + found.range.location + found.shown.length, length: 0))
+        // What comes next is plain again.
+        typingAttributes = Self.textAttributes
     }
 
     /// A marker typed at the head of an item turns it into the other kind.
@@ -1689,6 +1710,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             }
             start = NSMaxRange(line)
         }
+        PageMarks.dress(textStorage)
         textStorage.endEditing()
     }
 
@@ -1732,7 +1754,12 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// Where the «/» that opened the menu stands.
     private var slash: Int?
 
+    /// A single letter is being typed, not deleted or put in by the app.
+    private var typed = false
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
+        typed = (string as? String)?.count == 1
+        defer { typed = false }
         super.insertText(string, replacementRange: replacementRange)
         guard string as? String == "/", !hasMarkedText(), let window else { return }
         let at = selectedRange().location - 1
@@ -1976,8 +2003,11 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     private func link(at point: NSPoint) -> (range: NSRange, url: URL)? {
-        textStorage.map(PageLinks.chips)?.first { link in
+        guard let textStorage else { return nil }
+        return PageLinks.chips(in: textStorage).first { link in
             PageLinks.plates(self, link.range).contains { $0.contains(point) }
+        } ?? PageMarks.links(in: textStorage).first { link in
+            SoftSelection.rects(self, link.range).contains { $0.contains(point) }
         }
     }
 
@@ -2104,6 +2134,10 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         overlay.needsDisplay = true
         updateInsertionPointStateAndRestartTimer(true)
         typingAttributes = Self.textAttributes
+        if let textStorage, selectedRange().length == 0 {
+            let spans = PageMarks.typing(textStorage, at: selectedRange().location)
+            if !spans.isEmpty { typingAttributes[PageMarks.key] = spans }
+        }
         redrawPictures()
         if slash != nil, !stillSelecting { DispatchQueue.main.async { [weak self] in self?.followSlash() } }
     }
@@ -2656,7 +2690,7 @@ extension PageBodyTextView {
             }
             guard PageLists.marker(textStorage, at: 0) == nil, let onMergeUp else { return false }
             let first = NSRange(location: 0, length: (content as NSString).length)
-            let words = PageLinks.plain(textStorage.attributedSubstring(from: first)).string
+            let words = PageLists.markdown(textStorage.attributedSubstring(from: first))
             // What was typed is its own step; the join is one more.
             flush()
             insertText("", replacementRange: line)

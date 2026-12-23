@@ -184,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             scene?.showInspector()
         }
         self.scene = scene
+        scene.palette = palette
+        palette.commands = { [weak self] in self.map { $0.paletteCommands() + $0.paletteTasks() } ?? [] }
         paneShut = scene.inspectorItem.observe(\.isCollapsed) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.markOpenTask() }
         }
@@ -874,6 +876,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         full.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(full)
+        if AppVersion.isDevBuild {
+            let head = NSMenuItem(title: "Шапка доски и архива (dev)…", action: #selector(showHeadTuning(_:)), keyEquivalent: "")
+            head.target = self
+            viewMenu.addItem(head)
+        }
         viewItem.submenu = viewMenu
 
         // Phase 3b: the native «Задача» menu. Task items target nil — the
@@ -921,6 +928,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         HelpSheetController.markOwn(mainMenu)
         return mainMenu
+    }
+
+    /// TEMPORARY, dev builds only (`HeadTuning`).
+    @objc func showHeadTuning(_ sender: Any?) {
+        guard let scene else { return NSSound.beep() }
+        showMainWindow()
+        HeadTuningPanel.shared.show(over: scene.window) { [weak scene] in
+            guard let scene, !FocusMode.isOn else { return NSSound.beep() }
+            if scene.board.library == nil { scene.showArchivePage() } else { scene.closeArchive() }
+        }
     }
 
     @objc func toggleSidebarAction(_ sender: Any?) {

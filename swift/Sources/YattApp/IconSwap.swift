@@ -34,9 +34,31 @@ enum IconSwap {
         CATransaction.commit()
     }
 
-    private static func run(_ view: NSView, leaving: Bool) {
+    /// The same way in, or out, for a sign that stands alone. Turned round
+    /// midway it goes on from where it is. `done` comes at the end, or at once
+    /// when there is nothing to show it on; a sign that left stays unseen
+    /// until `settle`.
+    static func pop(_ view: NSView, _ on: Bool, done: @escaping () -> Void) {
+        view.wantsLayer = true
+        guard view.window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return done() }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated(done) }
+        run(view, leaving: !on, onward: view.layer?.animation(forKey: "swap.transform") != nil)
+        CATransaction.commit()
+    }
+
+    /// The sign as it is without any of it.
+    static func settle(_ view: NSView) {
+        for key in ["transform", "opacity", "filters.blur.inputRadius"] {
+            view.layer?.removeAnimation(forKey: "swap.\(key)")
+        }
+        view.layer?.filters = nil
+    }
+
+    private static func run(_ view: NSView, leaving: Bool, onward: Bool = false) {
         view.layerUsesCoreImageFilters = true
         guard let layer = view.layer else { return }
+        let seen = onward ? layer.presentation() : nil
         // About the middle, whatever the layer's anchor.
         let dx = (0.5 - layer.anchorPoint.x) * view.bounds.width
         let dy = (0.5 - layer.anchorPoint.y) * view.bounds.height
@@ -45,6 +67,7 @@ enum IconSwap {
             t = CATransform3DScale(t, scale, scale, 1)
             return NSValue(caTransform3D: CATransform3DTranslate(t, -dx, -dy, 0))
         }
+        let now = ["transform", "opacity", "filters.blur.inputRadius"].map { seen?.value(forKeyPath: $0) }
         let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 0])
         filter?.name = "blur"
         layer.filters = filter.map { [$0] }
@@ -54,12 +77,12 @@ enum IconSwap {
             ("filters.blur.inputRadius", leaving ? 0 : soft, leaving ? soft : 0),
         ]
         let law = Motion.normal.eased
-        for (key, from, to) in moves {
+        for ((key, from, to), now) in zip(moves, now) {
             let animation = CASpringAnimation(keyPath: key)
             animation.mass = law.mass
             animation.stiffness = law.stiffness
             animation.damping = law.damping
-            animation.fromValue = from
+            animation.fromValue = now ?? from
             animation.toValue = to
             animation.duration = animation.settlingDuration
             if leaving {

@@ -207,6 +207,7 @@ private struct TimeLogView: View {
                         }
                     }
                 }
+                .footMelt()
             }
             HStack {
                 CopyButton { model.report(step: step) }

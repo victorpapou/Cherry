@@ -18,6 +18,19 @@ enum SidebarPreference {
     static let row: CGFloat = 30
     static let gap: CGFloat = 2
     static let plateInset: CGFloat = 8
+    /// The signs' middle from the row's left edge.
+    static let signRest = plateInset + 18
+    static let signWidth: CGFloat = 21
+
+    /// Under the red light's middle; `nil` where there is no light to follow.
+    @MainActor
+    static func signAt(in cell: NSView) -> CGFloat? {
+        guard let button = cell.window?.standardWindowButton(.closeButton), !button.isHiddenOrHasHiddenAncestor
+        else { return nil }
+        let x = cell.convert(button.bounds, from: button).midX
+        // In full screen the light is elsewhere; the sign stays put.
+        return (20 ... 34).contains(x) ? x : nil
+    }
 }
 
 /// One card of the archive: every task is a note (owner 2026-12-22).
@@ -102,7 +115,7 @@ enum NotesIndex {
 @MainActor
 final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     enum Item: Equatable {
-        case archive, gap, addSpace
+        case archive, gap, spacesTitle, addSpace
         case space(id: String)
     }
 
@@ -191,7 +204,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             onMoveSpace?(store.spaces[from].id, to)
         }
         table.onLanded = { [weak self] in self?.reload() }
-        let scroll = NSScrollView()
+        let scroll = SoftScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -219,7 +232,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         guard isViewLoaded else { return }
         // A row in hand keeps the list as it is until it lands.
         guard !table.busy else { return }
-        items = [.archive, .gap] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
+        items = [.archive, .gap, .spacesTitle] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
         syncing = true
         defer { syncing = false }
         let spaceRows = items.indices.filter { if case .space = items[$0] { true } else { false } }
@@ -256,11 +269,16 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     func numberOfRows(in tableView: NSTableView) -> Int { tableView === foot ? 1 : items.count }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        SidebarRow(hovers: tableView === foot || items[row] != .gap)
+        SidebarRow(hovers: tableView === foot || ![.gap, .spacesTitle].contains(items[row]))
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        tableView === table && items[row] == .gap ? 12 : SidebarPreference.row + SidebarPreference.gap
+        guard tableView === table else { return SidebarPreference.row + SidebarPreference.gap }
+        switch items[row] {
+        case .gap: return 12
+        case .spacesTitle: return SidebarTitle.height
+        default: return SidebarPreference.row + SidebarPreference.gap
+        }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -270,7 +288,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             return false
         }
         switch items[row] {
-        case .gap: return false
+        case .gap, .spacesTitle: return false
         case .archive, .space: return true
         case .addSpace:
             // A command, not a place: the plate rides to it and comes back
@@ -299,6 +317,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         switch items[row] {
         case .gap:
             return nil
+        case .spacesTitle:
+            return SidebarTitle(L10n.Sidebar.spaces)
         case .archive:
             return SidebarCell(L10n.Sidebar.archive, symbol: "archivebox")
         case .addSpace:
@@ -325,7 +345,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         if notification.object as? NSTableView === table, !syncing { table.placePlate(animated: true) }
         guard notification.object as? NSTableView === table, !syncing, items.indices.contains(table.selectedRow) else { return }
         switch items[table.selectedRow] {
-        case .gap: break
+        case .gap, .spacesTitle: break
         case .archive: onArchive?()
         case let .space(id):
             if isDoomed(id) {
@@ -563,7 +583,7 @@ private final class SidebarCell: NSTableCellView {
     var hovered = false { didSet { face?.isHovered = hovered } }
     /// The sign's middle from the row's left edge.
     private var middle: NSLayoutConstraint?
-    private var signAt = SidebarPreference.plateInset + 18
+    private var signAt = SidebarPreference.signRest
 
     init(_ name: String, symbol: String) {
         let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
@@ -587,7 +607,7 @@ private final class SidebarCell: NSTableCellView {
         NSLayoutConstraint.activate([
             middle,
             image.centerYAnchor.constraint(equalTo: centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: 21),
+            image.widthAnchor.constraint(equalToConstant: SidebarPreference.signWidth),
             image.heightAnchor.constraint(equalToConstant: 17),
             // The label's own 2 pt make it the tab's 6 from the sign.
             label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
@@ -613,11 +633,7 @@ private final class SidebarCell: NSTableCellView {
 
     /// The signs stand under the red light's middle (owner 2026-12-22).
     override func layout() {
-        if let button = window?.standardWindowButton(.closeButton), !button.isHiddenOrHasHiddenAncestor {
-            let x = convert(button.bounds, from: button).midX
-            // In full screen the light is elsewhere; the sign stays put.
-            if (20 ... 34).contains(x) { signAt = x }
-        }
+        signAt = SidebarPreference.signAt(in: self) ?? signAt
         if middle?.constant != signAt { middle?.constant = signAt }
         face?.rowSign = signAt
         face?.frame = bounds
@@ -628,6 +644,41 @@ private final class SidebarCell: NSTableCellView {
         title?.alphaValue = lit ? 1 : 0.6
         sign?.alphaValue = lit ? 1 : 0.6
         face?.inked(lit)
+    }
+}
+
+/// A section's name, as a system source list writes it; it starts where the
+/// signs under it do.
+private final class SidebarTitle: NSTableCellView {
+    /// The words' line and 8 under it, to the first plate.
+    static let height: CGFloat = 22
+    private static let line: CGFloat = 14
+    private let label: NSTextField
+    private var signAt = SidebarPreference.signRest
+
+    init(_ text: String) {
+        label = designLabel(
+            text, size: 11, lineHeight: Self.line, weight: .semibold, color: .secondaryLabelColor,
+            dropsCellPadding: true
+        )
+        super.init(frame: .zero)
+        label.maximumNumberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        addSubview(label)
+        textField = label
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        signAt = SidebarPreference.signAt(in: self) ?? signAt
+        let left = signAt - SidebarPreference.signWidth / 2
+        label.frame = NSRect(
+            x: left, y: isFlipped ? 0 : bounds.height - Self.line,
+            width: max(0, bounds.width - left - SidebarPreference.plateInset), height: Self.line
+        )
     }
 }
 
@@ -744,7 +795,7 @@ extension MainWindowFactory.Scene {
     func showArchiveWindow() {
         guard archivePopup == nil else { return }
         board.flushPendingEdits()
-        let popup = ArchiveWindow(store: board.store)
+        let popup = ArchiveWindow(store: board.store, palette: palette)
         popup.library.onOpen = { [weak self] note in
             self?.closeArchivePopup()
             self?.onOpenNote?(note)
