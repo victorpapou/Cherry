@@ -1135,13 +1135,17 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// the picture (owner 2026-12-23).
     fileprivate func caretTouchesPicture() -> Bool {
         let range = selectedRange()
-        guard range.length == 0 else { return false }
-        return pictures.contains { range.location == $0.location || range.location == $0.location + 1 }
+        return pictures.contains {
+            NSLocationInRange($0.location, range) || (range.length == 0 && range.location == $0.location + 1)
+        }
     }
 
-    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
-        if caretTouchesPicture() { return }
-        super.drawInsertionPoint(in: rect, color: color, turnedOn: flag)
+    /// TextKit 2 draws the caret as a system indicator view, which the old
+    /// `drawInsertionPoint` never reaches: its colour is what we can set.
+    override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+        let color = caretTouchesPicture() ? NSColor.clear : Palette.textPrimary
+        if insertionPointColor != color { insertionPointColor = color }
+        super.updateInsertionPointStateAndRestartTimer(restartFlag)
     }
 
     fileprivate func redrawPictures() {
@@ -2098,6 +2102,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         SoftSelection.hush(self)
         needsDisplay = true
         overlay.needsDisplay = true
+        updateInsertionPointStateAndRestartTimer(true)
         typingAttributes = Self.textAttributes
         redrawPictures()
         if slash != nil, !stillSelecting { DispatchQueue.main.async { [weak self] in self?.followSlash() } }
@@ -3118,11 +3123,12 @@ final class NotePlayer: NSView, NSWindowDelegate {
     private var speedGlyph: CGFloat { Layout.notePlayerSpeedGlyph }
 
     private static func makeButton(
-        _ content: GlassButton.GlyphContent, glyphSize: CGFloat, side: CGFloat, ghost: Bool = false
+        _ content: GlassButton.GlyphContent, glyphSize: CGFloat, side: CGFloat, ghost: Bool = false,
+        width: CGFloat? = nil
     ) -> GlassButton {
         let button = GlassButton(
-            frame: NSRect(x: 0, y: 0, width: side, height: side),
-            glyphs: [glyph(content, size: glyphSize, side: side)],
+            frame: NSRect(x: 0, y: 0, width: width ?? side, height: side),
+            glyphs: [glyph(content, size: glyphSize, side: side, width: width)],
             style: ghost ? .flat(.clear) : .glass
         )
         if ghost {
@@ -3267,11 +3273,11 @@ final class NotePlayer: NSView, NSWindowDelegate {
     }
 
     private static func glyph(
-        _ content: GlassButton.GlyphContent, size: CGFloat, side: CGFloat
+        _ content: GlassButton.GlyphContent, size: CGFloat, side: CGFloat, width: CGFloat? = nil
     ) -> GlassButton.Glyph {
         .init(
             content: content, size: size, color: .white,
-            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: weight(of: content)
+            frame: CGRect(x: (width ?? side) / 2, y: side / 2, width: 0, height: 0), weight: weight(of: content)
         )
     }
 
@@ -3289,7 +3295,8 @@ final class NotePlayer: NSView, NSWindowDelegate {
             .symbol(SymbolName.speakerOn), glyphSize: Layout.notePlayerButtonGlyph, side: side, ghost: true
         )
         speedButton = Self.makeButton(
-            .text("0.5×"), glyphSize: Layout.notePlayerSpeedGlyph, side: side, ghost: true
+            .text("0.5×"), glyphSize: Layout.notePlayerSpeedGlyph, side: side, ghost: true,
+            width: Layout.notePlayerSpeedWidth
         )
         fullscreenButton = Self.makeButton(
             .symbol(SymbolName.fullscreenOn), glyphSize: Layout.notePlayerButtonGlyph, side: side, ghost: true
@@ -3710,10 +3717,14 @@ final class NotePlayer: NSView, NSWindowDelegate {
 
     private func setGlyph(_ button: GlassButton, _ content: GlassButton.GlyphContent, _ size: CGFloat) {
         let side = buttonSide
-        button.setGlyphs([.init(
+        // The speed's button is wider: its text is centred on it.
+        let across = button === speedButton ? Layout.notePlayerSpeedWidth : side
+        let glyph = GlassButton.Glyph(
             content: content, size: size, color: .white,
-            frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: Self.weight(of: content)
-        )])
+            frame: CGRect(x: across / 2, y: side / 2, width: 0, height: 0), weight: Self.weight(of: content)
+        )
+        // The sign or the words change with the system's own transition.
+        button.transitionGlyph(to: glyph, duration: Motion.Time.fast)
     }
 
     private func toggleMute() {

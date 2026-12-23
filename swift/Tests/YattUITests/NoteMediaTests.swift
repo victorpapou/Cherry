@@ -77,6 +77,19 @@ final class NoteMediaTests: XCTestCase {
         let video = try XCTUnwrap(note.pictureRect(for: page[1].path))
         XCTAssertEqual(video.width, 420, accuracy: 1)
 
+        // A cursor against a picture or a video draws no caret (it is ringed
+        // instead); anywhere else the caret is the text colour.
+        let text = note.string as NSString
+        let positions = (0...text.length).map { NSRange(location: $0, length: 0) }
+        var hidden = 0
+        for range in positions {
+            note.setSelectedRange(range)
+            if note.insertionPointColor == .clear { hidden += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(hidden, 2, "before and after a picture")
+        note.setSelectedRange(NSRange(location: 0, length: 1))
+        XCTAssertEqual(note.insertionPointColor, .clear, "the picture itself is picked")
+
         // A width from the store (undo, the other window) lands in place.
         try store.dispatch([.setMediaWidth(id: row.id, block: page[1].id, width: 200)])
         note.reload()

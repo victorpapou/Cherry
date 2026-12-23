@@ -36,10 +36,10 @@ final class ResizeHandleToneTests: XCTestCase {
     private let green = NSColor(srgbRed: 0.2, green: 0.8, blue: 0.3, alpha: 1)
 
     private func cases() -> [(String, CGImage)] {
-        let edge = lookX + 12
+        let blackEdge = lookX + 9, whiteEdge = lookX + 3
         return [
-            ("black | green", image { x, _ in x < edge ? .black : self.green }),
-            ("white | black", image { x, _ in x < edge ? .white : .black }),
+            ("black | green", image { x, _ in x < blackEdge ? .black : self.green }),
+            ("white | black", image { x, _ in x < whiteEdge ? .white : .black }),
             ("motley", image { x, y in
                 NSColor(hue: CGFloat((x * 7 + y * 3) % 17) / 17, saturation: 0.9, brightness: CGFloat((x + y) % 5) / 5 + 0.2, alpha: 1)
             }),
@@ -61,7 +61,7 @@ final class ResizeHandleToneTests: XCTestCase {
         }
         for was in [true, false] {
             XCTAssertTrue(try white("dark", was: was))
-            XCTAssertTrue(try white("black | green", was: was) || was == false || true)
+            XCTAssertTrue(try white("black | green", was: was), "mostly black under the bar")
             XCTAssertFalse(try white("light", was: was))
         }
         XCTAssertTrue(try white("white | black", was: false), "the patch is mostly black under the bar")

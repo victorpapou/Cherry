@@ -52,5 +52,11 @@ final class PlayerControlsTests: XCTestCase {
         let speed = buttons(view).first { $0.accessibilityLabel() == "Speed" }
         XCTAssertEqual(speed?.frame.width, Layout.notePlayerSpeedWidth)
         XCTAssertEqual(speed?.frame.height, Layout.notePlayerButtonSide)
+        // The words sit in the middle of the ink, not at the old narrow centre.
+        speed?.layoutSubtreeIfNeeded()
+        if let speed, let words = speed.glyphView() {
+            XCTAssertEqual(words.frame.midX, speed.bounds.midX, accuracy: 0.5)
+            XCTAssertEqual(words.frame.midY, speed.bounds.midY, accuracy: 0.5)
+        } else { XCTFail("no speed words") }
     }
 }

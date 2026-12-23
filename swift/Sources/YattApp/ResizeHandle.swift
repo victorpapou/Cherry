@@ -27,15 +27,15 @@ enum ResizeHandle {
         return NSRect(x: rect.maxX - 10, y: rect.midY - height / 2, width: 5, height: height)
     }
 
-    /// What the bar looks at: a patch of the picture around it, wider than
-    /// the bar, so the tone follows the neighbourhood and not five points.
-    static let lookWidth: CGFloat = 34
-    static let lookMargin: CGFloat = 12
+    /// What the bar looks at: the patch of the picture right behind it and a
+    /// few points around, so on an edge it answers to what the bar stands on.
+    static let lookWidth: CGFloat = 13
+    static let lookMargin: CGFloat = 6
 
     static func lookRect(in rect: NSRect) -> NSRect {
         let bar = barRect(in: rect)
         return NSRect(
-            x: rect.maxX - 2 - lookWidth, y: bar.minY - lookMargin,
+            x: bar.midX - lookWidth / 2, y: bar.minY - lookMargin,
             width: lookWidth, height: bar.height + 2 * lookMargin
         )
     }

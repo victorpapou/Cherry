@@ -157,6 +157,45 @@ public final class GlassButton: NSView {
         renderGlyphs()
     }
 
+    /// Swaps the one glyph in place with the system's own transition — a
+    /// symbol replaces its image as in a native toolbar button, a text
+    /// cross-fades — and falls back to a plain redraw when there is nothing
+    /// to change in place.
+    public func transitionGlyph(to glyph: Glyph, duration: CFTimeInterval) {
+        guard glyphs.count == 1, rendered.count == 1, window != nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              descriptor(glyphs[0]) != descriptor(glyph)
+        else {
+            setGlyphs([glyph])
+            return
+        }
+        let view = rendered[0].view
+        switch (glyph.content, view) {
+        case (.symbol(let name), let imageView as NSImageView):
+            let configuration = NSImage.SymbolConfiguration(pointSize: glyph.size, weight: glyph.weight)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [glyph.color]))
+            guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(configuration) else { setGlyphs([glyph]); return }
+            imageView.setSymbolImage(image, contentTransition: .replace)
+        case (.text(let text), let field as NSTextField):
+            field.wantsLayer = true
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = duration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            field.layer?.add(fade, forKey: "glyphFade")
+            field.stringValue = text
+            field.font = .systemFont(ofSize: glyph.size, weight: glyph.weight)
+            field.textColor = glyph.color
+        default:
+            setGlyphs([glyph])
+            return
+        }
+        glyphs = [glyph]
+        rendered = [(glyph, view)]
+        positionGlyphs()
+    }
+
     /// The rendered view of one glyph — for callers that animate it in place
     /// (symbol effects on a button's sync arrow).
     public func glyphView(at index: Int = 0) -> NSView? {
