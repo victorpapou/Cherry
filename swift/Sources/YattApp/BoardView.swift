@@ -143,7 +143,6 @@ final class BoardView: NSView {
             needsLayout = true
         }
     }
-    private var columnsTop: NSLayoutConstraint?
     /// 0 — the headers' own row under the bar, 1 — in the bar's row.
     private var lift: CGFloat = 0
     /// In the bar's row the headers are as tall as the bar: their middle on
@@ -154,41 +153,24 @@ final class BoardView: NSView {
 
     /// The headers glide up into the bar's row and back, never jump.
     private func moveHead() {
-        let low = safeAreaInsets.top
-        columnsTop?.isActive = false
-        let top = columnsScroll.topAnchor.constraint(equalTo: topAnchor, constant: low * (1 - lift))
-        columnsTop = top
-        top.isActive = true
-        let apply = { [weak self] (now: CGFloat) in
-            guard let self else { return }
-            lift = now
-            top.constant = low * (1 - now)
-            needsLayout = true
-        }
-        /// Down again, the headers go back to following the bar.
-        let settle = { [weak self] in
-            guard let self, !raised, columnsTop === top else { return }
-            top.isActive = false
-            columnsTop = columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
-            columnsTop?.isActive = true
-        }
         let to: CGFloat = raised ? 1 : 0
-        guard window?.isVisible == true else {
-            apply(to)
-            return settle()
+        let apply = { [weak self] (now: CGFloat) in
+            self?.lift = now
+            self?.needsLayout = true
         }
-        Glide.value(self, "head", from: lift, to: to, law: PointSpring(spring: Motion.normal.eased),
-                    apply: apply, done: settle)
+        guard window?.isVisible == true else { return apply(to) }
+        Glide.value(self, "head", from: lift, to: to, law: PointSpring(spring: Motion.normal.eased), apply: apply)
     }
 
-    /// Where the columns' headers end.
-    var headerLine: CGFloat { columnsScroll.frame.minY + headHeight }
+    /// Where the columns' headers end. The columns themselves start at the
+    /// window's top and scroll away under all of it.
+    var headerLine: CGFloat { safeAreaInsets.top * (1 - lift) + headHeight }
 
     private func layoutHeaderRule() {
         let area = columnsScroll.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
         headerRule.frame = NSRect(
-            x: area.minX, y: area.minY + headHeight - Layout.divider / 2,
+            x: area.minX, y: headerLine - Layout.divider / 2,
             width: area.width, height: Layout.divider
         )
     }
@@ -336,7 +318,12 @@ final class BoardView: NSView {
     }
 
     /// Full screen: the system's bar is away and only slides over.
-    var barAway = false { didSet { dressBar() } }
+    var barAway = false {
+        didSet {
+            dressBar()
+            needsLayout = true
+        }
+    }
     private var libraryTop: NSLayoutConstraint?
 
     /// The archive's cards run up under the bar, where the system blurs them,
@@ -626,13 +613,12 @@ final class BoardView: NSView {
         NSLayoutConstraint.activate([
             // And past the sidebar, when there is one.
             columnsScroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            columnsScroll.topAnchor.constraint(equalTo: topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Stop at the inspector: the pane floats over the background,
             // the interactive columns keep the safe (main) area.
             columnsScroll.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
         ])
-        columnsTop = columnsScroll.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor)
-        columnsTop?.isActive = true
     }
 
     // MARK: - Layout
@@ -660,7 +646,8 @@ final class BoardView: NSView {
         tabScroller.room = safeAreaRect.width - 168 + headRoom
         // Told on every pass: another space or set of columns brings new
         // ones, which know nothing of the raised row.
-        columnsContainer.headHeight = headHeight
+        columnsContainer.headRow = headHeight
+        columnsContainer.headHeight = headerLine
         let viewport = columnsScroll.contentView.bounds.size
         guard viewport.width > 0, viewport.height > 0 else { return }
 
@@ -779,6 +766,7 @@ final class ColumnsContainerView: NSView {
         super.init(frame: .zero)
         for column in ColumnId.all {
             let view = ColumnView(column: column, store: store)
+            view.headRow = headRow
             view.headHeight = headHeight
             columnViews.append(view)
             addSubview(view)
@@ -930,6 +918,15 @@ final class ColumnsContainerView: NSView {
         return columnViews.first { $0.column == tracked }?.column
     }
 
+    /// The headers' own row, at the foot of the head.
+    var headRow = Layout.columnHeaderHeight {
+        didSet {
+            guard headRow != oldValue else { return }
+            columnViews.forEach { $0.headRow = headRow }
+            needsLayout = true
+        }
+    }
+    /// From the window's top to the headers' line.
     var headHeight = Layout.columnHeaderHeight {
         didSet {
             guard headHeight != oldValue else { return }
@@ -940,8 +937,8 @@ final class ColumnsContainerView: NSView {
     }
     func layoutColumns(width: CGFloat, height: CGFloat) {
         lastHeader = NSRect(
-            x: CGFloat(columnViews.count - 1) * width, y: 0,
-            width: width, height: headHeight
+            x: CGFloat(columnViews.count - 1) * width, y: headHeight - headRow,
+            width: width, height: headRow
         )
         updateTrackingAreas()
         let alone = FocusMode.isOn ? focused : nil
@@ -967,7 +964,7 @@ final class ColumnsContainerView: NSView {
         if let last = columnViews.last {
             addColumn.frame = NSRect(
                 x: last.frame.maxX - Layout.columnHeaderPadX - ColumnView.plusRoom + 5,
-                y: (headHeight - 24) / 2, width: 24, height: 24
+                y: headHeight - (headRow + 24) / 2, width: 24, height: 24
             )
         }
         needsDisplay = true

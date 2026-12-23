@@ -70,7 +70,7 @@ final class PicturePreview: NSObject, @preconcurrency QLPreviewPanelDataSource,
             if current is AVPlayerView { return false }
             if let host = current as? any PictureHost {
                 let point = host.convert(pointer, from: nil)
-                guard host.visibleRect.contains(point), let hit = host.pictureSet(at: point) else { return false }
+                guard ((host as? ColumnTextView)?.openRect ?? host.visibleRect).contains(point), let hit = host.pictureSet(at: point) else { return false }
                 window.makeFirstResponder(host)
                 if !event.isARepeat { show(paths: hit.paths, at: hit.index, from: host) }
                 return true

@@ -23,6 +23,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     private let store: BoardStore
     private var presentation: ColumnPresentation
     private let header = NSView()
+    private let headVeil = HeadVeil()
     /// Counted from the string: the header may not be laid out yet.
     private var titleWidth: CGFloat { ceil(titleField.attributedStringValue.size().width) + 1 }
     private static let titleLeft: CGFloat = 48
@@ -144,6 +145,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         scrollView.borderType = .noBorder
         scrollView.documentView = editor
         addSubview(scrollView)
+        addSubview(headVeil, positioned: .above, relativeTo: scrollView)
+        addSubview(header, positioned: .above, relativeTo: headVeil)
 
         editor.onUpOut = { [weak self] x in
             guard let self else { return }
@@ -166,7 +169,14 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     /// The rows run on under the footer and melt there, not cut off.
     private func fadeFooter() {
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: footer, right: 0)
+        // What stood under the header stays there as its foot moves.
+        let clip = scrollView.contentView
+        let down = scrollView.scrolledDown
+        if scrollView.contentInsets.top != headHeight || scrollView.contentInsets.bottom != footer {
+            scrollView.contentInsets = NSEdgeInsets(top: headHeight, left: 0, bottom: footer, right: 0)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: down - headHeight))
+            scrollView.reflectScrolledClipView(clip)
+        }
         scrollView.wantsLayer = true
         guard footer > 0, scrollView.bounds.height > footer else {
             scrollView.layer?.mask = nil
@@ -197,9 +207,9 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let width = titleWidth
         let shown = min(width, room)
         let pencilX = Self.titleLeft + shown + 4
-        pencil.frame = NSRect(x: pencilX, y: (headHeight - 16) / 2, width: 14, height: 16)
+        pencil.frame = NSRect(x: pencilX, y: (headRow - 16) / 2, width: 14, height: 16)
         titleControl.frame = NSRect(
-            x: Self.titleLeft - 2, y: (headHeight - 24) / 2,
+            x: Self.titleLeft - 2, y: (headRow - 24) / 2,
             width: shown + 2 + (pencilShown ? 22 : 6), height: 24
         )
         let wide = width + length
@@ -381,20 +391,22 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         editor.flushPendingRename()
     }
 
-    /// Taller while the headers stand in the bar's row.
+    /// The header's row, taller while it stands in the bar's.
+    var headRow = Layout.columnHeaderHeight {
+        didSet { if headRow != oldValue { needsLayout = true } }
+    }
+
+    /// From the column's top to the header's foot: the rows scroll away under
+    /// all of it.
     var headHeight = Layout.columnHeaderHeight {
         didSet { if headHeight != oldValue { needsLayout = true } }
     }
 
     override func layout() {
         super.layout()
-        header.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headHeight)
-        scrollView.frame = CGRect(
-            x: 0,
-            y: headHeight,
-            width: bounds.width,
-            height: bounds.height - headHeight
-        )
+        header.frame = CGRect(x: 0, y: headHeight - headRow, width: bounds.width, height: headRow)
+        headVeil.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headHeight)
+        scrollView.frame = bounds
         fadeFooter()
 
         // The mock's 16 × 16 icon container, for every column — the same box
@@ -405,7 +417,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         let iconSize = Layout.columnIconBox
         iconSlot.frame = CGRect(
             x: Layout.columnHeaderPadX,
-            y: (headHeight - iconSize) / 2,
+            y: (headRow - iconSize) / 2,
             width: iconSize,
             height: iconSize
         )
@@ -414,7 +426,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         // one shared token so its ink lands on the same centre line.
         titleField.frame = CGRect(
             x: Layout.columnHeaderPadX + iconSize + Layout.iconTextGap,
-            y: (headHeight - Typography.columnTitleLineHeight) / 2
+            y: (headRow - Typography.columnTitleLineHeight) / 2
                 + Typography.columnTitleInkLift,
             width: titleWidth,
             height: Typography.columnTitleLineHeight
@@ -424,7 +436,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         fadeTitle()
 
         let viewport = scrollView.contentView.bounds.size
-        editor.updateSize(width: viewport.width, viewportHeight: viewport.height - footer)
+        editor.updateSize(width: viewport.width, viewportHeight: viewport.height - footer - headHeight)
     }
 }
 
@@ -504,6 +516,51 @@ final class CenteredTextLayoutFragment: NSTextLayoutFragment {
 /// The column itself never scrolls sideways (the text wraps to its width),
 /// but a plain `NSScrollView` swallows horizontal wheel deltas: a sideways
 /// gesture is handed up to the board.
+extension NSScrollView {
+    /// How far the content has gone up from where it rests.
+    var scrolledDown: CGFloat { contentView.bounds.minY + contentInsets.top }
+}
+
+/// Under a column's header, over its rows: they blur and pale beneath it as
+/// the archive's cards do under the bar. The system's own scroll edge draws
+/// under one scroll view of a row, never under all (macOS 27.3), so the
+/// board has this (owner 2026-12-23).
+// CUSTOM-VIEW: no system edge works over several columns.
+final class HeadVeil: NSView {
+    static let radius: CGFloat = 4
+    /// Of the board's own colour over the blur; with no blur, all of it.
+    static let cover: CGFloat = 0.85
+
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        let make = NSSelectorFromString("filterWithType:")
+        // `CAFilter` is private: without it the header is simply opaque.
+        if let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make),
+           let blur = kind.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject {
+            blur.setValue(Self.radius, forKey: "inputRadius")
+            layer?.backgroundFilters = [blur]
+        }
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateLayer() {
+        let blurs = layer?.backgroundFilters?.isEmpty == false
+        layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
+    }
+
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+}
+
 private final class ColumnScrollView: NSScrollView {
     /// The way the gesture set off; its whole run and momentum keep to it,
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
@@ -844,8 +901,19 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         rows.indices.first { rowArea($0)?.contains(point) == true }
     }
 
+    /// What is in view clear of the column's header.
+    var openRect: NSRect {
+        var seen = visibleRect
+        guard !isPage, let scroll = enclosingScrollView else { return seen }
+        let top = scroll.contentView.bounds.minY + scroll.contentInsets.top
+        let cut = max(0, top - seen.minY)
+        seen.origin.y += cut
+        seen.size.height = max(0, seen.height - cut)
+        return seen
+    }
+
     func updateCommandHover(command: Bool, at point: NSPoint) {
-        guard !isPage, command, visibleRect.contains(point), let index = row(at: point) else {
+        guard !isPage, command, openRect.contains(point), let index = row(at: point) else {
             commandHover = nil
             return
         }
@@ -857,7 +925,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         updateCommandHover(command: flags.contains(.option) && window.isKeyWindow, at: point)
         // ⌥ pressed or let go over a row, the pointer still.
-        if window.isKeyWindow, visibleRect.contains(point) {
+        if window.isKeyWindow, openRect.contains(point) {
             (flags.contains(.option) ? NSCursor.arrow : NSCursor.iBeam).set()
         }
     }
@@ -903,7 +971,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         hoveredNote = id
     }
 
+    /// The pointer over the header: the rows under it hear nothing.
+    private func isVeiled(_ event: NSEvent) -> Bool {
+        !isPage && !openRect.contains(convert(event.locationInWindow, from: nil))
+    }
+
     override func mouseMoved(with event: NSEvent) {
+        if isVeiled(event) {
+            commandHover = nil
+            hoverPicture(nil)
+            hoverNote(nil)
+            return
+        }
         super.mouseMoved(with: event)
         let picture = pictureSet(at: convert(event.locationInWindow, from: nil))
         hoverPicture(picture.map { $0.paths[$0.index] })
@@ -917,6 +996,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func flagsChanged(with event: NSEvent) { nextResponder?.flagsChanged(with: event) }
 
     override func cursorUpdate(with event: NSEvent) {
+        if isVeiled(event) { return NSCursor.arrow.set() }
         super.cursorUpdate(with: event)
         pointAtCheckbox(event)
     }
@@ -1932,7 +2012,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
 
         let focus = currentFocus()
-        let caretWasSeen = caretRow.flatMap(rowArea).map { $0.intersects(visibleRect) } ?? true
+        let caretWasSeen = caretRow.flatMap(rowArea).map { $0.intersects(openRect) } ?? true
         let text = render(effective)
         let attributed = attributedText(effective)
         // Attributes carry the checkbox state, so compare the whole attributed
@@ -2194,7 +2274,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // A tick at the bottom must not pull the column down the screen: what
         // is in view stays, and the room left empty goes as it is scrolled
         // away. Held here: AppKit shrinks the view by itself as rows leave.
-        if !isPage, let scroll = enclosingScrollView, scroll.contentView.bounds.minY > 0.5 {
+        if !isPage, let scroll = enclosingScrollView, scroll.scrolledDown > 0.5 {
             let seen = scroll.contentView.bounds.maxY - scroll.contentInsets.bottom
             newSize.height = max(newSize.height, min(seen, frame.height))
         }
@@ -2213,11 +2293,24 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
     }
 
+    /// AppKit ends a live resize by scrolling the first words in view to the
+    /// very top: under the header, that is. The column stays where it was.
+    override func viewDidEndLiveResize() {
+        guard !isPage, let scroll = enclosingScrollView else { return super.viewDidEndLiveResize() }
+        let clip = scroll.contentView
+        let spot = clip.bounds.origin
+        super.viewDidEndLiveResize()
+        let back = clip.constrainBoundsRect(NSRect(origin: spot, size: clip.bounds.size)).origin
+        guard back != clip.bounds.origin else { return }
+        clip.scroll(to: back)
+        scroll.reflectScrolledClipView(clip)
+    }
+
     /// The first row in view and how far under the top it stands; nil at the
     /// very top, which stays put by itself.
     private func topRow() -> (rowId: String, offset: CGFloat)? {
         guard !isPage, window != nil, !rows.isEmpty, rows.count <= 300,
-              let top = enclosingScrollView?.contentView.bounds.minY, top > 0.5,
+              let top = enclosingScrollView?.scrolledDown, top > 0.5,
               let block = rowBlocks().first(where: { $0.frame.maxY > top })
         else { return nil }
         return (block.rowId, block.frame.minY - top)
@@ -2229,7 +2322,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
               let block = rowBlocks().first(where: { $0.rowId == anchor.rowId })
         else { return }
         let clip = scroll.contentView
-        let spot = NSPoint(x: clip.bounds.minX, y: block.frame.minY - anchor.offset)
+        let spot = NSPoint(x: clip.bounds.minX, y: block.frame.minY - anchor.offset - scroll.contentInsets.top)
         clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: spot, size: clip.bounds.size)).origin)
         scroll.reflectScrolledClipView(clip)
     }
@@ -2280,7 +2373,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // TextKit has not laid out yet; scrolling refines it.
         let viewport = max(
             viewportHeight ?? enclosingScrollView.map {
-                $0.contentView.bounds.height - $0.contentInsets.bottom
+                $0.contentView.bounds.height - $0.contentInsets.top - $0.contentInsets.bottom
             } ?? 0, 1
         )
         var measured = documentHeightEstimate()

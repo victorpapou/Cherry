@@ -967,7 +967,7 @@ final class TaskDrag {
         else { return }
         let clip = scroll.contentView
         let y = clip.convert(mouse, from: nil).y - clip.bounds.minY
-        let step: CGFloat = y < 40 ? -8 : y > clip.bounds.height - 40 ? 8 : 0
+        let step: CGFloat = y < scroll.contentInsets.top + 40 ? -8 : y > clip.bounds.height - 40 ? 8 : 0
         guard step != 0 else { return }
         let limit = max(0, document.frame.height - clip.bounds.height)
         let next = min(max(clip.bounds.minY + step, -scroll.contentInsets.top), limit)

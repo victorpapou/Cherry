@@ -530,6 +530,57 @@ final class SidebarTests: XCTestCase {
         XCTAssertFalse(scene.sidebarShown)
     }
 
+    /// The board's head is one with the archive's (owner 2026-12-23): the rows
+    /// scroll away under it, rest below it, and hear nothing from there.
+    func test_the_columns_rows_go_under_the_head_and_rest_below_it() throws {
+        let store = SharedBoardFixture.store
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        let chrome = try XCTUnwrap(scene.window.delegate as? FullScreenChrome)
+        let before = Set(store.snapshot(.backlog).map(\.id))
+        for index in 0..<60 { try store.dispatch([.create(column: .backlog, after: nil, parent: nil, title: "Row \(index)")]) }
+        defer {
+            chrome.set(full: false)
+            scene.window.orderOut(nil)
+            try? store.dispatch([.delete(ids: store.snapshot(.backlog).map(\.id).filter { !before.contains($0) })])
+        }
+        func check(_ state: String) throws {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            scene.window.layoutIfNeeded()
+            let board = scene.board
+            let editor = try XCTUnwrap(board.editorForProbe(.backlog))
+            let scroll = try XCTUnwrap(editor.enclosingScrollView)
+            let clip = scroll.contentView
+            XCTAssertEqual(scroll.convert(NSPoint.zero, to: board).y, 0, accuracy: 0.5, "up to the window's top: \(state)")
+            XCTAssertEqual(scroll.contentInsets.top, board.headerLine, accuracy: 0.5, state)
+            XCTAssertEqual(scroll.scrolledDown, 0, accuracy: 0.5, "at rest below the head: \(state)")
+            let knob = try XCTUnwrap(scroll.verticalScroller)
+            XCTAssertGreaterThanOrEqual(knob.frame.minY, board.headerLine - 0.5, state)
+            // Down and back up by the caret: the first row comes out whole.
+            editor.scrollRangeToVisible(NSRange(location: editor.string.utf16.count, length: 0))
+            XCTAssertGreaterThan(scroll.scrolledDown, 100, state)
+            XCTAssertEqual(editor.openRect.minY, clip.bounds.minY + board.headerLine, accuracy: 0.5, state)
+            let content = try XCTUnwrap(scene.window.contentView)
+            let under = board.convert(NSPoint(x: clip.convert(clip.bounds, to: board).minX + 150, y: board.headerLine - 3), to: content.superview)
+            XCTAssertFalse(content.hitTest(under)?.isDescendant(of: editor) ?? false, "the head keeps the clicks: \(state)")
+            editor.scrollRangeToVisible(NSRange(location: 0, length: 0))
+            XCTAssertLessThan(scroll.scrolledDown, 12, "the first row is not left under the head: \(state)")
+            clip.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
+            scroll.reflectScrolledClipView(clip)
+        }
+        // The new rows drew the column down after the caret: back to the top.
+        let made = try XCTUnwrap(scene.board.editorForProbe(.backlog)?.enclosingScrollView)
+        made.contentView.scroll(to: NSPoint(x: 0, y: -made.contentInsets.top))
+        try check("tabs")
+        scene.setSidebar(true)
+        try check("sidebar")
+        chrome.set(full: true)
+        try check("full screen")
+        chrome.set(full: false)
+        scene.setSidebar(false)
+        try check("tabs again")
+    }
+
     /// After another space or a changed set of columns the names stood 4 pt
     /// above the bar's middle and the columns' lines stuck 8 pt out over the
     /// header's (owner 2026-12-23): new columns came with the low row's height.
