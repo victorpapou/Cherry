@@ -20,6 +20,8 @@ struct PaletteItem {
     /// A card's short name: such a command stands in the row of cards while
     /// the field is empty, and among the commands once something is typed.
     var card = ""
+    /// Runs with the palette still up.
+    var stays = false
 }
 
 /// Which lines answer the query. Pure, for the tests.
@@ -97,8 +99,10 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     /// The owner's reference (2026-12-22), in points: one 8 pt inset round
     /// the list, icons on the magnifier's axis, rows concentric to the plate.
     static let width: CGFloat = 560
-    /// The archive stands in the same plate, wider for its cards.
-    static let archiveWidth: CGFloat = 632
+    /// The archive stands in the same plate in place of the commands, which
+    /// grows to this at the most (owner 2026-12-23).
+    static let archiveWidth: CGFloat = 760
+    static let archiveHeight: CGFloat = 620
     static let maxHeight: CGFloat = 440
     /// Rows are as tall as the header's tabs. Rows' and cards' corners are
     /// the plate's less the way to its edge (owner 2026-12-22).
@@ -116,11 +120,19 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     private static let rowGap: CGFloat = 2
     /// The icons' axis, from the plate's edge.
     static let axis: CGFloat = 28
-    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.width, height: CommandPalette.maxHeight))
+    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.archiveWidth, height: CommandPalette.archiveHeight))
     private var panel: NSPanel { shell.panel }
     private var card: NSView { shell.card }
     private var root: NSView { shell.root }
     let field = NSTextField()
+    private let glyph = NSImageView()
+    /// Over the glyph while it is the way back.
+    private let back = NSButton()
+    /// The archive, while it stands in the commands' place.
+    private(set) var library: LibraryView?
+    private var onArchiveEnd: (() -> Void)?
+    /// What ⌘P lists, for the way back to it from an archive opened by itself.
+    var commands: (() -> [PaletteItem])?
     private let table = NSTableView()
     private let scroll = PaletteScroll()
     private let empty = NSTextField(labelWithString: L10n.text("palette-empty"))
@@ -147,12 +159,24 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
         // Everything hangs from the top; only the list's height changes.
         let top = height - Self.fieldHeight
-        let glyph = NSImageView(frame: NSRect(x: Self.axis - 11, y: top + (Self.fieldHeight - 22) / 2, width: 22, height: 22))
-        glyph.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+        // The plate takes its own size in the panel's room before its parts
+        // are laid out on it.
+        card.frame = Self.plate(width: width, height: height)
+        glyph.frame = NSRect(x: Self.axis - 11, y: top + (Self.fieldHeight - 22) / 2, width: 22, height: 22)
+        glyph.image = Self.symbol("magnifyingglass")
         glyph.contentTintColor = .labelColor
         glyph.autoresizingMask = .minYMargin
         root.addSubview(glyph)
+        back.frame = glyph.frame.insetBy(dx: -5, dy: -5)
+        back.autoresizingMask = .minYMargin
+        back.isBordered = false
+        back.title = ""
+        back.target = self
+        back.action = #selector(leaveArchive)
+        back.refusesFirstResponder = true
+        back.setAccessibilityLabel(L10n.text("palette-back"))
+        back.isHidden = true
+        root.addSubview(back)
 
         field.frame = NSRect(x: 55, y: top + (Self.fieldHeight - 22) / 2, width: width - 55 - 20, height: 22)
         field.isBordered = false
@@ -162,12 +186,12 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         field.textColor = .labelColor
         field.placeholderString = L10n.text("palette-placeholder")
         field.delegate = self
-        field.autoresizingMask = .minYMargin
+        field.autoresizingMask = [.width, .minYMargin]
         root.addSubview(field)
 
-        let rule = NSBox(frame: NSRect(x: 0, y: top, width: width, height: 1))
-        rule.boxType = .separator
-        rule.autoresizingMask = .minYMargin
+        let rule = Hairline()
+        rule.frame = NSRect(x: 0, y: top, width: width, height: Layout.hairline)
+        rule.autoresizingMask = [.width, .minYMargin]
         root.addSubview(rule)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("palette"))
@@ -195,12 +219,13 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.autoresizingMask = .height
+        scroll.autoresizingMask = [.width, .height]
         root.addSubview(scroll)
 
         empty.textColor = .secondaryLabelColor
         empty.alignment = .center
         empty.frame = NSRect(x: 0, y: (Self.rowHeight + Self.inset * 2 - 18) / 2, width: width, height: 18)
+        empty.autoresizingMask = .width
         root.addSubview(empty)
 
     }
@@ -233,7 +258,22 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         }
     }
 
+    private static func symbol(_ name: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 17, weight: .regular))
+    }
+
+    /// A plate `width` by `height` in the panel's room: every plate hangs from
+    /// the same top, about the same middle.
+    private static func plate(width: CGFloat, height: CGFloat) -> NSRect {
+        NSRect(
+            x: PaletteWindow.margin + ((archiveWidth - width) / 2).rounded(),
+            y: PaletteWindow.margin + archiveHeight - height, width: width, height: height
+        )
+    }
+
     private func present(_ items: [PaletteItem], over window: NSWindow) {
+        dropArchive()
         self.items = items
         morphing = false
         field.stringValue = query
@@ -282,12 +322,100 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
     func close() {
         guard panel.isVisible else { return }
         shell.dismiss()
+        dropArchive()
+    }
+
+    // MARK: - The archive
+
+    /// The archive in the commands' place: the field searches it, the glyph
+    /// is the way back and the plate grows. Shown over `window` when shut.
+    func showArchive(_ library: LibraryView, over window: NSWindow, onEnd: @escaping () -> Void) {
+        let standing = panel.isVisible
+        if !standing { show(commands?() ?? [], over: window) }
+        dropArchive()
+        self.library = library
+        onArchiveEnd = onEnd
+        let width = min(Self.archiveWidth, max(Self.width, window.frame.width - 40))
+        let height = min(Self.archiveHeight, max(Self.maxHeight, window.frame.height - 120))
+        turnGlyph("chevron.left")
+        back.isHidden = false
+        field.stringValue = ""
+        field.placeholderString = L10n.text("archive-search")
+        scroll.isHidden = true
+        empty.isHidden = true
+        library.wearPlate()
+        library.query = nil
+        library.onClose = { [weak self] in self?.leaveArchive() }
+        library.reload()
+        // At its full size from the start, cut by the plate: nothing reflows.
+        let size = NSSize(width: width, height: height - Self.fieldHeight)
+        root.addSubview(library)
+        library.placeFilter(in: root, trailing: root.trailingAnchor, inset: Self.filterInset, row: Self.fieldHeight)
+        field.frame.size.width = root.bounds.width - field.frame.minX - Self.filterInset - Layout.titlebarItemSize - 8
+        let place = { [weak self, weak library] in
+            guard let self, let library else { return }
+            library.frame = NSRect(
+                x: ((root.bounds.width - size.width) / 2).rounded(), y: root.bounds.height - Self.fieldHeight - size.height,
+                width: size.width, height: size.height
+            )
+        }
+        let end = Self.plate(width: width, height: height)
+        panel.makeFirstResponder(field)
+        library.fitFoot()
+        guard standing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            card.frame = end
+            return place()
+        }
+        let from = card.frame
+        Glide.stop(card, "frame")
+        Glide.value(card, "grow", from: 0, to: 1, law: Motion.normal.eased) { [weak self] t in
+            guard let self else { return }
+            card.frame = NSRect(
+                x: from.minX + (end.minX - from.minX) * t, y: from.minY + (end.minY - from.minY) * t,
+                width: from.width + (end.width - from.width) * t, height: from.height + (end.height - from.height) * t
+            )
+            place()
+            self.library?.alphaValue = min(max(t, 0), 1)
+        }
+    }
+
+    private static let filterInset = (fieldHeight - Layout.titlebarItemSize) / 2
+
+    /// Back to the commands, the plate going down to them.
+    @objc func leaveArchive() {
+        guard library != nil else { return }
+        dropArchive()
+        refresh()
+        panel.makeFirstResponder(field)
+    }
+
+    private func dropArchive() {
+        guard let library else { return }
+        self.library = nil
+        Glide.stop(card, "grow")
+        library.filter.view.removeFromSuperview()
+        library.removeFromSuperview()
+        library.alphaValue = 1
+        turnGlyph("magnifyingglass")
+        back.isHidden = true
+        field.stringValue = ""
+        field.placeholderString = L10n.text("palette-placeholder")
+        field.frame.size.width = root.bounds.width - field.frame.minX - 20
+        scroll.isHidden = false
+        onArchiveEnd?()
+        onArchiveEnd = nil
+    }
+
+    private func turnGlyph(_ name: String) {
+        guard let image = Self.symbol(name) else { return }
+        glyph.setSymbolImage(image, contentTransition: .replace)
     }
 
     private func resigned() {
         // Another window took the keys: it keeps them.
         guard !morphing else { return }
         shell.dismiss(keyBack: false)
+        dropArchive()
     }
 
     // MARK: - Rows
@@ -323,9 +451,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
         var list = rows.indices.reduce(CGFloat(0)) { $0 + tableView(table, heightOfRow: $1) + Self.rowGap }
         list = rows.isEmpty ? Self.rowHeight + Self.rowGap : list
         let height = min(Self.maxHeight, Self.fieldHeight + list + edge * 2).rounded()
-        let frame = NSRect(
-            x: PaletteWindow.margin, y: PaletteWindow.margin + Self.maxHeight - height, width: Self.width, height: height
-        )
+        let frame = Self.plate(width: Self.width, height: height)
         if animated {
             Glide.frame(card, to: frame, spring: Motion.faster.eased)
         } else {
@@ -374,6 +500,7 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     private func run(_ item: PaletteItem) {
         if let found = item.found { return found(field.stringValue) }
+        if item.stays { return item.run() }
         close()
         item.run()
     }
@@ -387,9 +514,20 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
 
     // MARK: - Field
 
-    func controlTextDidChange(_ obj: Notification) { refresh() }
+    func controlTextDidChange(_ obj: Notification) {
+        if let library { library.query = field.stringValue } else { refresh() }
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if let library {
+            switch selector {
+            case #selector(NSResponder.moveDown(_:)): library.enterList()
+            case #selector(NSResponder.insertNewline(_:)): library.openFirst()
+            case #selector(NSResponder.cancelOperation(_:)): leaveArchive()
+            default: return false
+            }
+            return true
+        }
         switch selector {
         case #selector(NSResponder.moveLeft(_:)): return slide(-1)
         case #selector(NSResponder.moveRight(_:)): return slide(1)

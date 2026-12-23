@@ -466,3 +466,5 @@ palette-card-stopwatch = Stopwatch
 palette-card-pomodoro = Pomodoro
 palette-card-archive = Archive
 palette-card-log = Time Log
+archive-search = Search the archive
+palette-back = Back to commands

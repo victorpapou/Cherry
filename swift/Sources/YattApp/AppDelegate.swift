@@ -184,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             scene?.showInspector()
         }
         self.scene = scene
+        scene.palette = palette
+        palette.commands = { [weak self] in self.map { $0.paletteCommands() + $0.paletteTasks() } ?? [] }
         paneShut = scene.inspectorItem.observe(\.isCollapsed) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.markOpenTask() }
         }

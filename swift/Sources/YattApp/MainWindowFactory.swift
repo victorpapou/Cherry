@@ -51,6 +51,8 @@ final class MainWindowFactory {
         var sidebarWatches: [Any] = []
         var sidebarStore: BoardStore?
         /// The archive over the board, when the sidebar is away.
+        /// ⌘P's own, which the archive stands in too.
+        var palette = CommandPalette()
         var archivePopup: ArchiveWindow? { didSet { dressArchiveButton() } }
         weak var archiveButton: NSView?
         /// Its place in the bar, gone with it once it has faded.

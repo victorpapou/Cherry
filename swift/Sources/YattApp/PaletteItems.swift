@@ -51,10 +51,15 @@ extension AppDelegate {
         }
     }
 
-    private func paletteCommands() -> [PaletteItem] {
+    func paletteCommands() -> [PaletteItem] {
         guard let store, let scene else { return [] }
         func command(_ key: String, _ symbol: String, _ keys: String = "", _ run: @escaping () -> Void) -> PaletteItem {
             PaletteItem(kind: .command, title: L10n.text(key), detail: keys, symbol: symbol, run: run)
+        }
+        func stays(_ item: PaletteItem) -> PaletteItem {
+            var item = item
+            item.stays = true
+            return item
         }
         func card(_ name: String, _ key: String, _ symbol: String, _ keys: String = "", _ run: @escaping () -> Void) -> PaletteItem {
             var item = command(key, symbol, keys, run)
@@ -66,9 +71,11 @@ extension AppDelegate {
             // The cards: the timer, its log and the archive, four at most (owner 2026-12-22).
             card("palette-card-stopwatch", "palette-stopwatch", "stopwatch") { [weak scene] in scene?.board.onPlay?() },
             card("palette-card-pomodoro", "palette-pomodoro", "timer") { [weak scene] in scene?.board.onPomodoro?() },
-            card("palette-card-archive", "sidebar-archive", "archivebox", "⇧⌘A") { [weak self] in
-                self?.toggleArchiveAction(nil)
-            },
+            // The archive takes the commands' place; the plate stays up.
+            stays(card("palette-card-archive", "sidebar-archive", "archivebox", "⇧⌘A") { [weak scene] in
+                guard !FocusMode.isOn else { return NSSound.beep() }
+                scene?.showArchiveWindow()
+            }),
             card("palette-card-log", "menu-time-log", "clock", "⌘L") { [weak self] in self?.showTimeLog(nil) },
             command("palette-stop-timer", "stop") { [weak scene] in scene?.board.onStop?() },
             command("menu-task-panel", "sidebar.right", "⌥⌘I") { [weak scene] in scene?.toggleInspector() },
@@ -95,7 +102,7 @@ extension AppDelegate {
         return items
     }
 
-    private func paletteTasks() -> [PaletteItem] {
+    func paletteTasks() -> [PaletteItem] {
         guard let store else { return [] }
         var tasks: [PaletteItem] = []
         var notes: [PaletteItem] = []

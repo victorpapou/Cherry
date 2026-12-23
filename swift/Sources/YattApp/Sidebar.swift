@@ -795,7 +795,7 @@ extension MainWindowFactory.Scene {
     func showArchiveWindow() {
         guard archivePopup == nil else { return }
         board.flushPendingEdits()
-        let popup = ArchiveWindow(store: board.store)
+        let popup = ArchiveWindow(store: board.store, palette: palette)
         popup.library.onOpen = { [weak self] note in
             self?.closeArchivePopup()
             self?.onOpenNote?(note)

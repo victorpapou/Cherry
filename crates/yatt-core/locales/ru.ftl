@@ -464,3 +464,5 @@ palette-card-stopwatch = Секундомер
 palette-card-pomodoro = Помодоро
 palette-card-archive = Архив
 palette-card-log = Лог времени
+archive-search = Искать в архиве
+palette-back = Назад к командам

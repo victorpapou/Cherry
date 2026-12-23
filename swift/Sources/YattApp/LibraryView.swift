@@ -166,11 +166,20 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     override func cancelOperation(_ sender: Any?) { onClose?() }
 
     let filter = ArchiveFilterButton()
+    /// The words of the palette's field; the page takes the board's.
+    var query: String? {
+        didSet {
+            guard query != oldValue else { return }
+            reload()
+            rewind()
+        }
+    }
 
     func reload() {
         filter.keep(spaces: Set(store.spaces.map(\.id)))
-        let next = NotesIndex.matching(NotesIndex.all(store), store.filterText).filter(filter.filter.passes)
-        empty.stringValue = store.filterText != nil || filter.filter.isOn ? L10n.Sidebar.archiveNothing : L10n.Sidebar.archiveEmpty
+        let words = query.flatMap { $0.isEmpty ? nil : $0 } ?? store.filterText
+        let next = NotesIndex.matching(NotesIndex.all(store), words).filter(filter.filter.passes)
+        empty.stringValue = words != nil || filter.filter.isOn ? L10n.Sidebar.archiveNothing : L10n.Sidebar.archiveEmpty
         empty.isHidden = !next.isEmpty
         guard next != entries else { return }
         entries = next
@@ -179,6 +188,16 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     }
 
     func focusList() { window?.makeFirstResponder(collection) }
+
+    /// ↓ from the palette's field: the keys go to the cards, on the first.
+    func enterList() {
+        guard !entries.isEmpty else { return }
+        focusList()
+        if collection.selectionIndexPaths.isEmpty { collection.selectionIndexPaths = [IndexPath(item: 0, section: 0)] }
+    }
+
+    /// ↵ in the palette's field.
+    func openFirst() { open(IndexPath(item: 0, section: 0)) }
 
     var list: NSView { collection }
 
@@ -262,14 +281,17 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     }
 
     /// The filter at the end of the bar's row of `host`.
-    func placeFilter(in host: NSView, trailing: NSLayoutXAxisAnchor) {
+    func placeFilter(
+        in host: NSView, trailing: NSLayoutXAxisAnchor,
+        inset: CGFloat = Layout.toolbarSpacing, row: CGFloat = Layout.titlebarHeight
+    ) {
         filter.view.removeFromSuperview()
         host.addSubview(filter.view)
         NSLayoutConstraint.activate([
             filter.view.topAnchor.constraint(
-                equalTo: host.topAnchor, constant: (Layout.titlebarHeight - Layout.titlebarItemSize) / 2
+                equalTo: host.topAnchor, constant: (row - Layout.titlebarItemSize) / 2
             ),
-            filter.view.trailingAnchor.constraint(equalTo: trailing, constant: -Layout.toolbarSpacing),
+            filter.view.trailingAnchor.constraint(equalTo: trailing, constant: -inset),
         ])
     }
 
@@ -279,24 +301,9 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    /// In the window the same head as the page's: the cards go under it.
-    func wearHead() {
-        masonry.head = Card.underBar
-        scroll.fadeTop = 0
-        scroll.contentInsets.top = Layout.titlebarHeight
-        scroll.knobHead = Layout.titlebarHeight + Layout.toolbarSpacing
-        let veil = HeadVeil(line: true)
-        veil.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(veil)
-        follow(veil)
-        NSLayoutConstraint.activate([
-            veil.topAnchor.constraint(equalTo: topAnchor),
-            veil.leadingAnchor.constraint(equalTo: leadingAnchor),
-            veil.trailingAnchor.constraint(equalTo: trailingAnchor),
-            veil.heightAnchor.constraint(equalToConstant: Layout.titlebarHeight),
-        ])
-        placeTitle(Self.title(), in: self)
-        placeFilter(in: self, trailing: trailingAnchor)
+    /// In the palette's plate the field over the cards is their head.
+    func wearPlate() {
+        masonry.head = Card.spacing
         rewind()
     }
 
@@ -727,38 +734,34 @@ final class CardView: NSView {
     }
 }
 
-/// The archive over the window, in the palette's own window (owner
-/// 2026-12-22). A click outside or Esc shuts it.
+/// The archive over the window: it stands in ⌘P's plate, in place of the
+/// commands (owner 2026-12-23). A click outside shuts it, Esc goes back.
 @MainActor
 final class ArchiveWindow {
     let library: LibraryView
     var onClose: (() -> Void)?
-    private let shell = PaletteWindow(size: NSSize(width: CommandPalette.archiveWidth, height: CommandPalette.maxHeight))
-
-    init(store: BoardStore) {
-        library = LibraryView(store: store)
-        library.frame = shell.root.bounds
-        library.autoresizingMask = [.width, .height]
-        shell.root.addSubview(library)
-        library.wearHead()
-        library.onClose = { [weak self] in self?.close() }
-        shell.onOutside = { [weak self] in self?.close() }
-        shell.onResign = { [weak self] in self?.close(keyBack: false) }
-    }
-
+    let palette: CommandPalette
     private var shown = false
 
-    func present(over window: NSWindow) {
-        library.reload()
-        shown = true
-        shell.present(over: window, focus: library.list)
-        library.fitFoot()
+    init(store: BoardStore, palette: CommandPalette) {
+        library = LibraryView(store: store)
+        self.palette = palette
     }
 
-    func close(keyBack: Bool = true) {
+    func present(over window: NSWindow) {
+        shown = true
+        palette.showArchive(library, over: window) { [weak self] in self?.ended() }
+    }
+
+    func close() {
+        guard shown else { return }
+        palette.close()
+    }
+
+    /// Left, shut or put aside: the plate says so once.
+    private func ended() {
         guard shown else { return }
         shown = false
-        shell.dismiss(keyBack: keyBack)
         onClose?()
     }
 }
