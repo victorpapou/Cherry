@@ -141,7 +141,8 @@ final class NoteWindows: NSObject, NSWindowDelegate {
     /// «Back to the sidebar», at the end of the lights' row.
     private func addDockButton(to window: NSWindow) -> NSView? {
         guard let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview else { return nil }
-        let button = BareButton(symbol: "sidebar.right")
+        let button = BareButton(symbol: "sidebar.right", hoverPadding: 0)
+        button.sizeInk()
         button.setAccessibilityLabel(L10n.Chrome.openInSidebar)
         button.toolTip = L10n.Chrome.openInSidebar
         button.press = { [weak self, weak window] in

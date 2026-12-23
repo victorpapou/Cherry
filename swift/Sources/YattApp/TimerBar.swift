@@ -17,6 +17,9 @@ final class TimerBar: NSView, PointerZones {
     var onMenu: ((NSView) -> Void)?
 
     static let height: CGFloat = 36
+    /// A segment's hover fill, the tomato's: also the size of the task head's
+    /// bare signs (owner 2026-12-23).
+    static let segment = NSSize(width: height - 6, height: height - 2 * GlassIsland.inset)
 
     private let island = GlassIsland()
     /// The stopwatch apart from the pomodoro, at rest: an island of its own.
@@ -96,7 +99,7 @@ final class TimerBar: NSView, PointerZones {
             start.run = { [weak self] in self?.onPlay?() }
             start.set(symbol: "play.fill", title: nil, tip: L10n.TimerBar.stopwatch)
             tomato.run = { [weak self] in self?.onPomodoro?() }
-            tomato.fixedWidth = TimerBar.height - 6
+            tomato.fixedWidth = TimerBar.segment.width
             tomato.padding.left = 2
             tomato.set(symbol: nil, title: nil, tip: L10n.TimerBar.pomodoro, size: 18, kind: "tomato", logo: true)
             // One button to the eye, two to the click (owner 2026-12-12).
@@ -380,9 +383,9 @@ private final class RuleView: NSView {
 final class GlassIsland: NSView {
     /// Halves with no line between them, as back and forward.
     var ruleless = false
-    private static let inset: CGFloat = 4
+    static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
-    private static let split: CGFloat = 3
+    static let split: CGFloat = 3
     private let surface: NSView
     private let buttons = NSView()
     private var rules: [RuleView] = []

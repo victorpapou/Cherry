@@ -98,8 +98,8 @@ final class PlaceLabel: NSView {
 /// Two chevrons: the neighbours on the open task's own level
 /// (owner 2026-12-22, in place of the two-finger swipe).
 final class PaneStepper: NSView {
-    static let side: CGFloat = 26
-    static let width = 2 * side
+    static let side = TimerBar.segment
+    static let width = 2 * side.width + GlassIsland.split
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
@@ -134,12 +134,12 @@ final class PaneStepper: NSView {
         }
         NSLayoutConstraint.activate([
             up.leadingAnchor.constraint(equalTo: leadingAnchor),
-            down.leadingAnchor.constraint(equalTo: up.trailingAnchor),
+            down.leadingAnchor.constraint(equalTo: up.trailingAnchor, constant: GlassIsland.split),
             down.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
         for button in [up, down] {
-            button.widthAnchor.constraint(equalToConstant: Self.side).isActive = true
-            button.heightAnchor.constraint(equalToConstant: Self.side).isActive = true
+            button.widthAnchor.constraint(equalToConstant: Self.side.width).isActive = true
+            button.heightAnchor.constraint(equalToConstant: Self.side.height).isActive = true
         }
         set(nil)
     }
@@ -150,9 +150,9 @@ final class PaneStepper: NSView {
     override func layout() {
         super.layout()
         // The footer's pair stands 3 apart.
-        let y = ((bounds.height - Self.side) / 2).rounded()
-        upInk.frame = NSRect(x: 0, y: y, width: Self.side - 1.5, height: Self.side)
-        downInk.frame = NSRect(x: Self.side + 1.5, y: y, width: Self.side - 1.5, height: Self.side)
+        let y = ((bounds.height - Self.side.height) / 2).rounded()
+        upInk.frame = NSRect(origin: NSPoint(x: 0, y: y), size: Self.side)
+        downInk.frame = NSRect(origin: NSPoint(x: Self.side.width + GlassIsland.split, y: y), size: Self.side)
     }
 
     private func paintInk() {
