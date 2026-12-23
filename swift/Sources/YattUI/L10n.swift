@@ -185,6 +185,9 @@ public enum L10n {
         public static var place: String { L10n.text("spaces-place") }
         public static var placeTop: String { L10n.text("spaces-place-top") }
         public static var placeLeft: String { L10n.text("spaces-place-left") }
+        /// The section's name, for now (owner 2026-12-23): one word with the
+        /// settings' section.
+        public static var spaces: String { L10n.text("settings-section-spaces") }
         public static var settings: String { L10n.text("sidebar-settings") }
         public static var archive: String { L10n.text("sidebar-archive") }
         public static var archiveEmpty: String { L10n.text("sidebar-archive-empty") }
