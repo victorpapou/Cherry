@@ -48,7 +48,7 @@ final class TimerBar: NSView, PointerZones {
         stop.run = { [weak self] in self?.onStop?() }
         chevron.set(symbol: "chevron.down", title: nil, tip: L10n.TimerBar.durations, size: 9)
         chevron.fixedWidth = 18
-        chevron.padding.right = 2
+        chevron.padding.right = 4
         chevron.tint = Palette.textSecondary
         skip.set(symbol: "forward.end.fill", title: nil, tip: L10n.TimerBar.skipBreak)
         stop.set(symbol: "stop.fill", title: nil, tip: L10n.TimerBar.stop)
@@ -99,7 +99,7 @@ final class TimerBar: NSView, PointerZones {
             start.set(symbol: "play.fill", title: nil, tip: L10n.TimerBar.stopwatch)
             tomato.run = { [weak self] in self?.onPomodoro?() }
             tomato.fixedWidth = TimerBar.segment.width
-            tomato.padding.left = 2
+            tomato.padding.left = 4
             tomato.set(symbol: nil, title: nil, tip: L10n.TimerBar.pomodoro, size: 18, kind: "tomato", logo: true)
             // One button to the eye, two to the click (owner 2026-12-12).
             tomato.join(chevron)

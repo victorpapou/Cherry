@@ -774,13 +774,18 @@ final class BareButton: PressHoldButton {
         onPressHoldChanged = { [weak self] _ in self?.onInk?() }
     }
 
-    init(symbol: String, hoverPadding: CGFloat = 4, pointSize: CGFloat = Typography.toolbarPaneIconSize) {
+    /// `lean` draws the sign that far right of the middle, for half of a
+    /// pair. In the picture itself: moving the button's bounds moves nothing.
+    init(
+        symbol: String, hoverPadding: CGFloat = 4, pointSize: CGFloat = Typography.toolbarPaneIconSize,
+        lean: CGFloat = 0
+    ) {
         let size = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
         let image = (NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(named: symbol))?
             .withSymbolConfiguration(size)
         shade = HoverShade(hoverPadding: hoverPadding)
         super.init(frame: NSRect(x: 0, y: 0, width: Layout.titlebarItemSize, height: Layout.titlebarItemSize))
-        self.image = image
+        self.image = lean == 0 ? image : image.map { Self.leaning($0, by: lean) }
         imagePosition = .imageOnly
         isBordered = false
         contentTintColor = Palette.textPrimary
@@ -808,6 +813,16 @@ final class BareButton: PressHoldButton {
     required init?(coder: NSCoder) { fatalError() }
 
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+
+    private static func leaning(_ sign: NSImage, by lean: CGFloat) -> NSImage {
+        let size = sign.size
+        let canvas = NSImage(size: NSSize(width: size.width + 2 * abs(lean), height: size.height), flipped: false) { _ in
+            sign.draw(in: NSRect(origin: NSPoint(x: max(0, 2 * lean), y: 0), size: size))
+            return true
+        }
+        canvas.isTemplate = true
+        return canvas
+    }
 
     @objc private func pressed() { press?() }
     private static let rest: CGFloat = 0.55

@@ -106,8 +106,8 @@ final class PaneStepper: NSView {
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
-    let up = BareButton(symbol: "chevron.up", hoverPadding: 0)
-    let down = BareButton(symbol: "chevron.down", hoverPadding: 0)
+    let up = BareButton(symbol: "chevron.up", hoverPadding: 0, lean: PaneStepper.lean)
+    let down = BareButton(symbol: "chevron.down", hoverPadding: 0, lean: -PaneStepper.lean)
     /// One ink in two halves, as the pomodoro's and its chevron's (owner
     /// 2026-12-23): no glass, the other half answers more faintly.
     private let upInk = FillView()
@@ -155,8 +155,6 @@ final class PaneStepper: NSView {
         // The footer's pair stands 3 apart.
         upInk.frame = up.frame
         downInk.frame = down.frame
-        up.setBoundsOrigin(NSPoint(x: -Self.lean, y: 0))
-        down.setBoundsOrigin(NSPoint(x: Self.lean, y: 0))
     }
 
     private func paintInk() {
