@@ -15,9 +15,10 @@ private enum Card {
     static let page: CGFloat = 960
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
-    /// On the page the bar's own room is the first cards' margin (owner
-    /// 2026-12-23). Flush with the bar their edge doubled its line.
-    static let underBar: CGFloat = 8
+    /// On the page the first cards stand right at the bar (owner 2026-12-23),
+    /// up by their edge's own width: it goes under the bar, whose line is
+    /// then the only one.
+    static let underBar: CGFloat = -1
     static let radius: CGFloat = 16
     static let padding: CGFloat = 16
     static let cover: CGFloat = 72
@@ -176,7 +177,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     /// lays its own scroll edge: nothing of ours melts there.
     var runsUnderBar = false {
         didSet {
-            masonry.head = Card.underBar
+            masonry.head = runsUnderBar ? Card.underBar : 0
             scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
             scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
             scroll.automaticallyAdjustsContentInsets = runsUnderBar
