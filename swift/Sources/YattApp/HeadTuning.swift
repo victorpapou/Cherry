@@ -18,8 +18,11 @@ extension HeadRecipe {
 
     var text: String {
         let name = Self.materials.first { $0.value.rawValue == material }?.name ?? "\(material)"
+        let look = film
+            ? "плёнка: размытие \(String(format: "%.1f", near)) и \(String(format: "%.1f", far)) на \(Int((farOpacity * 100).rounded()))%, цвет страницы \(Int((filmShare * 100).rounded()))%; "
+            : "прежняя: "
         let ink = color.map { "#" + $0.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined() } ?? "цвет страницы"
-        return """
+        return look + """
         material \(name) (\(material)), \(within ? "withinWindow" : "behindWindow"), \
         блюр \(String(format: "%.1f", blur)), непрозрачность \(Int((opacity * 100).rounded()))%, \
         цвет \(ink) \(Int((share * 100).rounded()))%
@@ -109,10 +112,18 @@ private struct HeadTuningView: View {
                 Text("withinWindow").tag(true)
                 Text("behindWindow").tag(false)
             }
-            slider("Блюр", bind(\.blur), 0...30, String(format: "%.1f", recipe.blur))
-            slider("Непрозрачность", bind(\.opacity), 0...1, "\(Int((recipe.opacity * 100).rounded()))%")
+            Toggle("Плёнка, как у системной шапки", isOn: bind(\.film))
             ColorPicker("Цвет", selection: color, supportsOpacity: false)
-            slider("Доля цвета", bind(\.share), 0...1, "\(Int((recipe.share * 100).rounded()))%")
+            if recipe.film {
+                slider("Блюр копии", bind(\.near), 0...10, String(format: "%.1f", recipe.near))
+                slider("Блюр дымки", bind(\.far), 0...30, String(format: "%.1f", recipe.far))
+                slider("Дымка", bind(\.farOpacity), 0...1, "\(Int((recipe.farOpacity * 100).rounded()))%")
+                slider("Доля цвета", bind(\.filmShare), 0...1, "\(Int((recipe.filmShare * 100).rounded()))%")
+            } else {
+                slider("Блюр", bind(\.blur), 0...30, String(format: "%.1f", recipe.blur))
+                slider("Непрозрачность", bind(\.opacity), 0...1, "\(Int((recipe.opacity * 100).rounded()))%")
+                slider("Доля цвета", bind(\.share), 0...1, "\(Int((recipe.share * 100).rounded()))%")
+            }
             Toggle("Родная в архиве (страница)", isOn: $native)
                 .onChange(of: native) { _, now in HeadTuning.archiveIsNative = now }
             HStack {

@@ -5,6 +5,16 @@ import YattUI
 /// (owner 2026-12-23).
 struct HeadRecipe: Codable, Equatable {
     var on = true
+    /// The system's thin film, by the layers of its own bar on macOS 27.3:
+    /// the rows barely blurred, over them a much blurred copy, then the page's
+    /// colour. Off, the one blurred material of before (owner 2026-12-23).
+    var film = true
+    var near = 2.2
+    var far = 16.0
+    var farOpacity = 0.6
+    /// The page's colour over the film: with it words under the head keep
+    /// about as little contrast as under the system's bar (measured).
+    var filmShare = 0.8
     var material = NSVisualEffectView.Material.headerView.rawValue
     var within = true
     /// The blur's radius, pt; the system's own is 30. At 3 it was too weak,
@@ -30,6 +40,7 @@ struct HeadRecipe: Codable, Equatable {
 /// scroll view of a row, never under all (macOS 27.3), so both have this.
 final class HeadVeil: NSView {
     private let glass = HeadGlass()
+    private let haze = HeadGlass()
     private let ground = HeadGround()
     private let rule: Hairline?
 
@@ -42,7 +53,7 @@ final class HeadVeil: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        for view in [glass, ground] {
+        for view in [glass, haze, ground] {
             view.autoresizingMask = [.width, .height]
             addSubview(view)
         }
@@ -59,8 +70,16 @@ final class HeadVeil: NSView {
 
     @objc private func dress() {
         let recipe = HeadTuning.recipe(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-        glass.wear(recipe)
-        ground.fill = (recipe.tint, recipe.share)
+        // Asked for no transparency, nothing sharp may show through.
+        let solid = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        glass.wear(recipe, look: recipe.film
+            ? .init(blur: recipe.near, opacity: 1, scale: 0.5, bare: true)
+            : .init(blur: recipe.blur, opacity: solid ? 1 : recipe.opacity, scale: recipe.blur < 16 ? 1 : 0.125))
+        haze.isHidden = !recipe.film
+        if recipe.film {
+            haze.wear(recipe, look: .init(blur: recipe.far, opacity: solid ? 1 : recipe.farOpacity, scale: 0.25, bare: true))
+        }
+        ground.fill = (recipe.tint, recipe.film ? (solid ? 1 : recipe.filmShare) : recipe.share)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -106,7 +125,16 @@ private final class HeadGround: NSView {
 
 /// The system's material with a blur of a chosen strength, under a colour.
 final class HeadGlass: NSVisualEffectView {
-    private var blur: CGFloat = 30
+    struct Look {
+        var blur: CGFloat
+        var opacity: CGFloat
+        /// How fine a picture is taken: the material's own eighth is too
+        /// coarse for a weak blur.
+        var scale: CGFloat
+        /// Only the blurred copy, with none of the material's own colour.
+        var bare = false
+    }
+    private var look = Look(blur: 30, opacity: 1, scale: 0.125)
 
     init() {
         super.init(frame: .zero)
@@ -121,13 +149,11 @@ final class HeadGlass: NSVisualEffectView {
     /// Clicks and the cursor stay the head's.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func wear(_ recipe: HeadRecipe) {
+    func wear(_ recipe: HeadRecipe, look: Look) {
         material = NSVisualEffectView.Material(rawValue: recipe.material) ?? .headerView
         blendingMode = recipe.within ? .withinWindow : .behindWindow
-        blur = recipe.blur
-        // Asked for no transparency, the material is opaque: nothing sharp
-        // may show through it then either.
-        alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : recipe.opacity
+        self.look = look
+        alphaValue = look.opacity
         needsLayout = true
         soften()
         // A new material's layers come with the next pass.
@@ -153,21 +179,44 @@ final class HeadGlass: NSVisualEffectView {
     /// filter the material stays as the system draws it.
     private func soften() {
         guard let layer, let backdrop = Self.backdrop(in: layer) else { return }
+        // The material's own colour lies beside the copy.
+        for part in backdrop.superlayer?.sublayers ?? [] where part !== backdrop && part.isHidden != look.bare {
+            part.isHidden = look.bare
+        }
         let old = (backdrop.filters ?? []).compactMap { $0 as? NSObject }
-        func isBlur(_ filter: NSObject) -> Bool { filter.value(forKey: "type") as? String == "gaussianBlur" }
-        guard let now = old.first(where: isBlur)?.value(forKey: "inputRadius") as? CGFloat, abs(now - blur) > 0.01
+        func kind(_ filter: NSObject) -> String? { filter.value(forKey: "type") as? String }
+        guard let now = old.first(where: { kind($0) == "gaussianBlur" })?.value(forKey: "inputRadius") as? CGFloat
         else { return }
+        let tinted = old.contains { kind($0) == "colorMatrix" }
+        guard abs(now - look.blur) > 0.01 || tinted != look.bare else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        backdrop.filters = old.map { filter in
-            guard isBlur(filter), let copy = filter.copy() as? NSObject else { return filter }
-            copy.setValue(blur, forKey: "inputRadius")
+        var filters: [NSObject] = old.filter { kind($0) != "colorMatrix" }.map { filter in
+            guard kind(filter) == "gaussianBlur", let copy = filter.copy() as? NSObject else { return filter }
+            copy.setValue(look.blur, forKey: "inputRadius")
             return copy
         }
-        // The system takes the picture at an eighth: a weak blur over that
-        // would be nothing but the eighth.
-        backdrop.setValue(blur < 16 ? 1 : 0.125, forKey: "scale")
+        if look.bare, let matrix = Self.filmColours() { filters.insert(matrix, at: min(1, filters.count)) }
+        backdrop.filters = filters
+        backdrop.setValue(look.scale, forKey: "scale")
         CATransaction.commit()
+    }
+
+    /// The colours of the system's film: a little richer and lighter.
+    private static func filmColours() -> NSObject? {
+        let make = NSSelectorFromString("filterWithType:")
+        guard let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
+              let filter = type.perform(make, with: "colorMatrix")?.takeUnretainedValue() as? NSObject
+        else { return nil }
+        let matrix: [Float] = [
+            1.197, -0.179, -0.018, 0, 0.03,
+            -0.053, 1.071, -0.018, 0, 0.03,
+            -0.053, -0.179, 1.232, 0, 0.03,
+            0, 0, 0, 1, 0,
+        ]
+        let value = matrix.withUnsafeBytes { NSValue(bytes: $0.baseAddress!, objCType: "{CAColorMatrix=ffffffffffffffffffff}") }
+        filter.setValue(value, forKey: "inputColorMatrix")
+        return filter
     }
 
     private static func backdrop(in layer: CALayer) -> CALayer? {
