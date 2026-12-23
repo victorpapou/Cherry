@@ -401,11 +401,23 @@ final class SidebarTests: XCTestCase {
             let next = places.firstIndex { $0 >= at } ?? places.count - 1
             return colors[next]
         }
+        func strength(_ down: CGFloat) throws -> CGFloat {
+            let filter = try XCTUnwrap(scroll.layer?.filters?.first as? NSObject)
+            let picture = NSBitmapImageRep(cgImage: filter.value(forKey: "inputMaskImage") as! CGImage)
+            return try XCTUnwrap(picture.colorAt(x: 0, y: Int(down))).alphaComponent
+        }
+        XCTAssertEqual(try strength(1), 0, accuracy: 0.01, "at rest the first cards are sharp")
+        XCTAssertEqual(try strength(scroll.bounds.height - 2), 1, accuracy: 0.02, "the foot blurs")
+        XCTAssertEqual(try strength(200), 0, accuracy: 0.01)
+        XCTAssertNil(scroll.contentView.layer?.filters?.first, "a clip's ramp rides off with the scroll")
         XCTAssertEqual(try ink(1), 1, "at rest the first cards are whole")
         XCTAssertEqual(try ink(scroll.bounds.height - 4), 0, "the foot melts over the footer")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
         scroll.reflectScrolledClipView(scroll.contentView)
         XCTAssertLessThan(try ink(1), 0.1, "scrolled, the head melts")
+        XCTAssertGreaterThan(try strength(1), 0.9, "scrolled, the head blurs")
+        XCTAssertGreaterThan(try strength(16), 0.3, "past the melt it still blurs")
+        XCTAssertEqual(try strength(60), 0, accuracy: 0.01)
         XCTAssertEqual(try ink(60), 1)
     }
 
