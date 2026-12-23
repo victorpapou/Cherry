@@ -609,6 +609,7 @@ final class HeadVeil: NSView {
         let come = min(1, max(0, down / Layout.toolbarSpacing))
         line.alphaValue = ruled ? 1 : come
         glow.alphaValue = Self.haloShare * come
+        if down > 20, !clear, !noted { note(down) }
     }
 
     override func layout() {
@@ -624,6 +625,33 @@ final class HeadVeil: NSView {
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+
+    // TEMPORARY: the head's layers as they stand in the live window, once a
+    // run for each head. Classes and numbers only, no words of the tasks.
+    private var noted = false
+
+    private func note(_ down: CGFloat) {
+        guard window != nil else { return }
+        noted = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, let layer else { return }
+            var text = "== head \(ruled ? "board" : "archive") \(effectiveAppearance.name.rawValue) down \(down) hidden \(isHiddenOrHasHiddenAncestor)\n"
+            func tell(_ l: CALayer, _ depth: Int) {
+                let kinds = (l.backgroundFilters ?? []).map { "\($0) r \(($0 as? NSObject)?.value(forKey: "inputRadius") ?? "-")" }
+                text += String(repeating: " ", count: depth) + "\(type(of: l)) \(l.frame) op \(l.opacity) shown \(l.presentation()?.opacity ?? -1) hidden \(l.isHidden) bg \(l.backgroundColor?.components ?? []) filters \(kinds) mask \(l.mask != nil)\n"
+                l.sublayers?.forEach { tell($0, depth + 1) }
+            }
+            tell(layer, 1)
+            var up = superview
+            while let now = up {
+                text += "  in \(type(of: now)) \(now.frame) alpha \(now.alphaValue) mask \(now.layer?.mask != nil) order \(now.subviews.map { "\(type(of: $0))" })\n"
+                up = now.superview
+            }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cherry-head.log")
+            let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            try? (old + text).write(to: file, atomically: true, encoding: .utf8)
+        }
+    }
 }
 
 // CUSTOM-VIEW: a hairline; AppKit's separator box has its own height.
