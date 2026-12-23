@@ -3,16 +3,11 @@ import YattFFIBindings
 import YattUI
 
 private enum Card {
-    /// Wide and low, never near a square (owner 2026-12-22).
-    static let minWidth: CGFloat = 280
-    /// In a small window two narrower ones, sooner than one stretched over
-    /// the page; and a lone one stops here (owner 2026-12-22).
-    static let tightWidth: CGFloat = 240
-    static let loneWidth: CGFloat = 360
-    /// Three at the most, in a page no wider than this: more was a wall
-    /// (owner 2026-12-22).
-    /// Three at the most; the cards take the page's whole width, its sides
-    /// stay `inset` (owner 2026-12-23).
+    /// A column more as soon as its cards are this wide, three at the most: in
+    /// the archive's window too. Never wider than `maxWidth`, whatever room is
+    /// left, the row in the middle (owner 2026-12-23).
+    static let minWidth: CGFloat = 176
+    static let maxWidth: CGFloat = 220
     static let columns = 3
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
@@ -91,10 +86,9 @@ private enum Card {
 /// How many cards stand in a row of the page's room, and how wide.
 enum CardGrid {
     static func fit(_ room: CGFloat) -> (count: Int, width: CGFloat) {
-        func many(_ width: CGFloat) -> Int { Int((room + Card.spacing) / (width + Card.spacing)) }
-        let count = min(Card.columns, max(many(Card.minWidth), min(2, many(Card.tightWidth)), 1))
+        let count = min(Card.columns, max(1, Int((room + Card.spacing) / (Card.minWidth + Card.spacing))))
         let width = ((room - CGFloat(count - 1) * Card.spacing) / CGFloat(count)).rounded(.down)
-        return (count, count == 1 ? min(width, Card.loneWidth) : width)
+        return (count, min(width, Card.maxWidth))
     }
 }
 
