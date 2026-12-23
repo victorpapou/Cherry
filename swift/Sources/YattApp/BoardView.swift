@@ -234,6 +234,9 @@ final class BoardView: NSView {
         self.columnsContainer = ColumnsContainerView(store: store)
         super.init(frame: .zero)
         columnsContainer.tabs = spaceTabs
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(dressBar), name: HeadTuning.changed, object: nil
+        )
         wantsLayer = true
         applyTheme()
         // Layer fills and cgColor-based decorations do not re-resolve dynamic
@@ -303,7 +306,6 @@ final class BoardView: NSView {
             ])
             view.placeTitle(libraryTitle, in: self)
             library = view
-            view.offerHead { [weak self] in self?.clearBar() }
             dressBar()
             view.reload()
             view.focusList()
@@ -344,23 +346,21 @@ final class BoardView: NSView {
         ])
     }
 
-    /// The archive's cards run up under the bar, where the system blurs them,
-    /// and it does so only under an ordinary bar (owner 2026-12-23). The
-    /// board's own bar stays clear. With no bar there the cards end below the
-    /// controls and melt.
-    private func dressBar() {
+    /// The archive's cards run up to the window's top under the board's own
+    /// head, so the bar is clear over both. Only for comparison (`HeadTuning`)
+    /// does the archive get an ordinary bar, which the system blurs under; in
+    /// full screen there is none, and the cards end below the controls.
+    @objc private func dressBar() {
         placeFilter()
+        let native = library != nil && HeadTuning.archiveIsNative
+        let below = native && barAway
         libraryTop?.isActive = false
         libraryTop = library.map {
-            $0.topAnchor.constraint(equalTo: barAway ? safeAreaLayoutGuide.topAnchor : topAnchor)
+            $0.topAnchor.constraint(equalTo: below ? safeAreaLayoutGuide.topAnchor : topAnchor)
         }
         libraryTop?.isActive = true
-        library?.runsUnderBar = !barAway
-        clearBar()
-    }
-
-    private func clearBar() {
-        window?.titlebarAppearsTransparent = !barAway && (library == nil || library?.wearsTried == true)
+        library?.runsUnderBar = !below
+        window?.titlebarAppearsTransparent = !barAway && !native
     }
 
     // MARK: - Cross-column focus (фаза 3b)

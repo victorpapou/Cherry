@@ -2,25 +2,12 @@ import AppKit
 import SwiftUI
 import YattUI
 
-// TEMPORARY, dev builds only: the board's head tried in the system's materials
-// by hand, live (owner 2026-12-23). Goes away once the values are chosen; the
-// words are not localized for that reason. Never in a release: every way in
-// asks `AppVersion.isDevBuild`.
+// TEMPORARY, dev builds only: the head (`HeadVeil`) tried by hand, live (owner
+// 2026-12-23). Once the values are chosen they become `HeadRecipe`'s own and
+// this file goes; the words are not localized for that reason. In a release
+// `recipe` is always the standard one and the archive's head always ours.
 
-/// One theme's head.
-struct HeadRecipe: Codable, Equatable {
-    /// Off: the head as it is without any of this.
-    var on = false
-    var material = NSVisualEffectView.Material.headerView.rawValue
-    var within = true
-    /// The blur's radius, pt; the system's own is 30.
-    var blur = 3.0
-    /// Of the material over the sharp rows.
-    var opacity = 0.8
-    /// A colour over it, sRGB, and how much of it. `nil` is the page's own.
-    var color: [Double]?
-    var share = 0.0
-
+extension HeadRecipe {
     static let materials: [(name: String, value: NSVisualEffectView.Material)] = [
         ("titlebar", .titlebar), ("selection", .selection), ("menu", .menu), ("popover", .popover),
         ("sidebar", .sidebar), ("headerView", .headerView), ("sheet", .sheet),
@@ -29,16 +16,11 @@ struct HeadRecipe: Codable, Equatable {
         ("underWindowBackground", .underWindowBackground), ("underPageBackground", .underPageBackground),
     ]
 
-    var tint: NSColor {
-        guard let color, color.count == 3 else { return Palette.contentBG }
-        return NSColor(srgbRed: color[0], green: color[1], blue: color[2], alpha: 1)
-    }
-
     var text: String {
         let name = Self.materials.first { $0.value.rawValue == material }?.name ?? "\(material)"
         let ink = color.map { "#" + $0.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined() } ?? "цвет страницы"
         return """
-        \(on ? "включено" : "выключено"), material \(name) (\(material)), \(within ? "withinWindow" : "behindWindow"), \
+        material \(name) (\(material)), \(within ? "withinWindow" : "behindWindow"), \
         блюр \(String(format: "%.1f", blur)), непрозрачность \(Int((opacity * 100).rounded()))%, \
         цвет \(ink) \(Int((share * 100).rounded()))%
         """
@@ -51,98 +33,25 @@ enum HeadTuning {
     private static func key(_ dark: Bool) -> String { "cherry.headTuning.\(dark ? "dark" : "light")" }
 
     static func recipe(dark: Bool) -> HeadRecipe {
-        guard AppVersion.isDevBuild, let data = UserDefaults.standard.data(forKey: key(dark)) else { return HeadRecipe() }
-        return (try? JSONDecoder().decode(HeadRecipe.self, from: data)) ?? HeadRecipe()
+        guard AppVersion.isDevBuild, let data = UserDefaults.standard.data(forKey: key(dark)),
+              let kept = try? JSONDecoder().decode(HeadRecipe.self, from: data), kept.on else { return .standard }
+        return kept
     }
 
-    /// The archive keeps its own head, to compare with.
-    static let nativeKey = "cherry.headTuning.nativeArchive"
-    static var archiveIsNative: Bool {
-        get { UserDefaults.standard.bool(forKey: nativeKey) }
-        set {
-            UserDefaults.standard.set(newValue, forKey: nativeKey)
-            NotificationCenter.default.post(name: changed, object: nil)
-        }
-    }
-
-    static func archive(dark: Bool) -> HeadRecipe {
-        archiveIsNative ? HeadRecipe() : recipe(dark: dark)
-    }
-
-    /// `nil` puts the head back as it was.
+    /// `nil` goes back to the standard one.
     static func set(_ recipe: HeadRecipe?, dark: Bool) {
         UserDefaults.standard.set(recipe.flatMap { try? JSONEncoder().encode($0) }, forKey: key(dark))
         NotificationCenter.default.post(name: changed, object: nil)
     }
-}
 
-/// The system's material with a blur of a chosen strength, under a colour.
-final class HeadGlass: NSVisualEffectView {
-    private var blur: CGFloat = 30
-
-    init() {
-        super.init(frame: .zero)
-        // The panel takes the keys now and then: the look must not follow.
-        state = .active
-        wantsLayer = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// Clicks and the cursor stay the head's.
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func wear(_ recipe: HeadRecipe) {
-        material = NSVisualEffectView.Material(rawValue: recipe.material) ?? .headerView
-        blendingMode = recipe.within ? .withinWindow : .behindWindow
-        blur = recipe.blur
-        alphaValue = recipe.opacity
-        needsLayout = true
-        soften()
-        // A new material's layers come with the next pass.
-        DispatchQueue.main.async { [weak self] in self?.soften() }
-    }
-
-    override func updateLayer() {
-        super.updateLayer()
-        soften()
-    }
-
-    override func layout() {
-        super.layout()
-        soften()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        DispatchQueue.main.async { [weak self] in self?.soften() }
-    }
-
-    /// The blur's strength is not in the public API: without the layer or its
-    /// filter the material stays as the system draws it.
-    private func soften() {
-        guard let layer, let backdrop = Self.backdrop(in: layer) else { return }
-        let old = (backdrop.filters ?? []).compactMap { $0 as? NSObject }
-        func isBlur(_ filter: NSObject) -> Bool { filter.value(forKey: "type") as? String == "gaussianBlur" }
-        guard let now = old.first(where: isBlur)?.value(forKey: "inputRadius") as? CGFloat, abs(now - blur) > 0.01
-        else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        backdrop.filters = old.map { filter in
-            guard isBlur(filter), let copy = filter.copy() as? NSObject else { return filter }
-            copy.setValue(blur, forKey: "inputRadius")
-            return copy
+    /// The archive's page under the system's own bar, to compare with.
+    private static let nativeKey = "cherry.headTuning.nativeArchive"
+    static var archiveIsNative: Bool {
+        get { AppVersion.isDevBuild && UserDefaults.standard.bool(forKey: nativeKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: nativeKey)
+            NotificationCenter.default.post(name: changed, object: nil)
         }
-        // The system takes the picture at an eighth: a weak blur over that
-        // would be nothing but the eighth.
-        backdrop.setValue(blur < 16 ? 1 : 0.125, forKey: "scale")
-        CATransaction.commit()
-    }
-
-    private static func backdrop(in layer: CALayer) -> CALayer? {
-        if String(describing: type(of: layer)) == "CABackdropLayer" { return layer }
-        return layer.sublayers?.lazy.compactMap(backdrop(in:)).first
     }
 }
 
@@ -191,7 +100,6 @@ private struct HeadTuningView: View {
                 Text("Светлая").tag(false)
             }
             .pickerStyle(.segmented)
-            Toggle("Включить (выключено — шапка как сейчас)", isOn: bind(\.on, turnsOn: false))
             Picker("Материал", selection: bind(\.material)) {
                 ForEach(HeadRecipe.materials, id: \.value.rawValue) { item in
                     Text("\(item.name) (\(item.value.rawValue))").tag(item.value.rawValue)
@@ -205,7 +113,7 @@ private struct HeadTuningView: View {
             slider("Непрозрачность", bind(\.opacity), 0...1, "\(Int((recipe.opacity * 100).rounded()))%")
             ColorPicker("Цвет", selection: color, supportsOpacity: false)
             slider("Доля цвета", bind(\.share), 0...1, "\(Int((recipe.share * 100).rounded()))%")
-            Toggle("Родная в архиве", isOn: $native)
+            Toggle("Родная в архиве (страница)", isOn: $native)
                 .onChange(of: native) { _, now in HeadTuning.archiveIsNative = now }
             HStack {
                 Button("Сбросить") {
@@ -234,11 +142,10 @@ private struct HeadTuningView: View {
         }
     }
 
-    /// Any knob turned is seen at once: it switches the tuning on.
-    private func bind<T>(_ path: WritableKeyPath<HeadRecipe, T>, turnsOn: Bool = true) -> Binding<T> {
+    /// Any knob turned is seen at once.
+    private func bind<T>(_ path: WritableKeyPath<HeadRecipe, T>) -> Binding<T> {
         Binding { recipe[keyPath: path] } set: { value in
             recipe[keyPath: path] = value
-            if turnsOn { recipe.on = true }
             copied = false
             HeadTuning.set(recipe, dark: dark)
         }

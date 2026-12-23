@@ -72,12 +72,6 @@ class SoftScrollView: NSScrollView {
     /// but starts further from the edge (owner 2026-12-17).
     var fadeTopOffset: CGFloat = 0 { didSet { needsLayout = true } }
 
-    /// Under a head of this height the content only shows through: on glass
-    /// the head can lay no colour of its own.
-    var veiledTop: CGFloat = 0 { didSet { needsLayout = true } }
-    /// What is left of it there.
-    static let veiled: CGFloat = 0.2
-
     /// The head melts only as far as something lies beyond it: at rest the
     /// first lines are untouched, as on a task's page.
     var growsTop = false { didSet { needsLayout = true } }
@@ -116,7 +110,7 @@ class SoftScrollView: NSScrollView {
             return
         }
         // Nothing to melt: no mask either, so glass in the list stays whole.
-        guard fadeTop > 0 || veiledTop > 0 || scrollLeft > 0 else { return layer.mask = nil }
+        guard fadeTop > 0 || scrollLeft > 0 else { return layer.mask = nil }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = layer.bounds
@@ -131,15 +125,8 @@ class SoftScrollView: NSScrollView {
         // Eased all the way: no line where a melt begins or ends.
         let steps = (0...8).map { CGFloat($0) / 8 }
         func ink(_ at: CGFloat) -> CGColor { NSColor.black.withAlphaComponent(at * at * (3 - 2 * at)).cgColor }
-        let head: [(color: CGColor, place: CGFloat)]
-        if veiledTop > 0 {
-            let pale = NSColor.black.withAlphaComponent(Self.veiled).cgColor
-            let line = veiledTop / bounds.height
-            head = [(pale, 0), (pale, line), (ink(1), line)]
-        } else {
-            head = [(ink(top > hidden ? 0 : 1), 0)]
-                + steps.map { (ink(top > hidden ? $0 : 1), hidden + (top - hidden) * $0) }
-        }
+        let head = [(color: ink(top > hidden ? 0 : 1), place: CGFloat(0))]
+            + steps.map { (color: ink(top > hidden ? $0 : 1), place: hidden + (top - hidden) * $0) }
         let stops = head + FootMelt.stops(room: bounds.height, left: scrollLeft)
         fade.colors = stops.map(\.color)
         fade.locations = stops.map { NSNumber(value: Double($0.place)) }

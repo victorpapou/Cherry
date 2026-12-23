@@ -191,52 +191,57 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     /// Between the page's side and its first card.
     static let margin = Card.inset
 
-    /// As a page the cards run up under the window's bar, where the system
-    /// lays its own scroll edge: nothing of ours melts there.
-    var runsUnderBar = false {
-        didSet {
-            masonry.head = Card.underBar
-            scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
-            scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
-            scroll.automaticallyAdjustsContentInsets = runsUnderBar
-            if !runsUnderBar {
-                scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Layout.columnFooterHeight, right: 0)
-            }
-            showHead()
-        }
-    }
+    /// As a page the cards run up to the window's top, under the head.
+    var runsUnderBar = false { didSet { dressPage() } }
 
-    // MARK: TEMPORARY, dev builds only (`HeadTuning`)
-
-    /// The board's tried head in place of the system's bar. The board asks
-    /// `wearsTried` and makes the bar clear under it.
-    private var pageHead: HeadVeil?
-    var wearsTried: Bool { runsUnderBar && pageHead?.isTried == true }
-
-    func offerHead(onChange: @escaping () -> Void) {
-        guard AppVersion.isDevBuild else { return }
-        let veil = HeadVeil(clear: true)
-        pageHead = veil
+    /// The page's head, the board's own (owner 2026-12-23).
+    private lazy var pageHead: HeadVeil = {
+        let veil = HeadVeil(line: true)
         veil.translatesAutoresizingMaskIntoConstraints = false
         addSubview(veil)
-        veil.onTried = { [weak self] in
-            self?.showHead()
-            onChange()
-        }
         NSLayoutConstraint.activate([
             veil.topAnchor.constraint(equalTo: topAnchor),
             veil.leadingAnchor.constraint(equalTo: leadingAnchor),
             veil.trailingAnchor.constraint(equalTo: trailingAnchor),
             veil.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
         ])
-        // As the system's: bare at rest, there with the first points.
+        follow(veil)
+        return veil
+    }()
+
+    /// Bare at rest, there with the first points of the scroll.
+    private func follow(_ veil: HeadVeil) {
         scroll.onScroll = { [weak veil] down in
             veil?.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
         }
-        showHead()
     }
 
-    private func showHead() { pageHead?.isHidden = !wearsTried }
+    /// Set aside for the system's bar only while that is compared with.
+    private var systemHead: Bool { runsUnderBar && HeadTuning.archiveIsNative }
+
+    private func dressPage() {
+        let down = scroll.scrolledDown
+        masonry.head = Card.underBar
+        scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
+        scroll.additionalSafeAreaInsets.bottom = systemHead ? Layout.columnFooterHeight : 0
+        // Left to the system, it would lay its own edge under the bar as well.
+        scroll.automaticallyAdjustsContentInsets = systemHead
+        pageHead.isHidden = !runsUnderBar || systemHead
+        if !systemHead { inset(runsUnderBar ? safeAreaInsets.top : 0, down: down) }
+        needsLayout = true
+    }
+
+    private func inset(_ top: CGFloat, down: CGFloat) {
+        scroll.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: Layout.columnFooterHeight, right: 0)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: down - top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    override func layout() {
+        super.layout()
+        guard runsUnderBar, !systemHead, scroll.contentInsets.top != safeAreaInsets.top else { return }
+        inset(safeAreaInsets.top, down: scroll.scrolledDown)
+    }
 
     /// The archive's name, on the page and in its window.
     static func title() -> NSTextField {
@@ -286,18 +291,10 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.fadeTop = 0
         scroll.contentInsets.top = Layout.titlebarHeight
         scroll.knobHead = Layout.titlebarHeight + Layout.toolbarSpacing
-        let veil = HeadVeil(clear: true)
-        veil.onTried = { [weak self, weak veil] in
-            self?.scroll.veiledTop = veil?.isTried == true ? 0 : Layout.titlebarHeight
-        }
-        veil.onTried?()
+        let veil = HeadVeil(line: true)
         veil.translatesAutoresizingMaskIntoConstraints = false
         addSubview(veil)
-        // At rest the head is bare, and it has no line, as the active window's
-        // bar: the blur comes with the first points of the scroll.
-        scroll.onScroll = { [weak veil] down in
-            veil?.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
-        }
+        follow(veil)
         NSLayoutConstraint.activate([
             veil.topAnchor.constraint(equalTo: topAnchor),
             veil.leadingAnchor.constraint(equalTo: leadingAnchor),
