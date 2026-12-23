@@ -189,13 +189,10 @@ public enum Layout {
     public static let pageCheckboxSize: CGFloat = 28
     public static let checkboxRadius: CGFloat = 5
     /// A row's box on the board and among a page's subtasks, one step up the
-    /// scale 16 · 20 · 28 (owner 2026-12-23), and the gap to its words.
-    public static let rowCheckboxSize: CGFloat = 20
-    public static let rowCheckboxRadius: CGFloat = 6
-    public static let rowCheckboxGap: CGFloat = 8
-    /// A row's words ride above the line's middle; the 20 pt box goes up with
-    /// them, or it hung under the baseline (owner 2026-12-23).
-    public static let rowCheckboxRise: CGFloat = 1
+    /// scale 16 · 18 · 28 (owner 2026-12-23), and the gap to its words.
+    public static let rowCheckboxSize: CGFloat = 18
+    public static let rowCheckboxRadius: CGFloat = 5
+    public static let rowCheckboxGap: CGFloat = 9
     /// The page's big box, and the space's plate as big: a touch squarer than
     /// the small one grown would be (owner 2026-12-22).
     public static let titleCheckboxRadius: CGFloat = 6

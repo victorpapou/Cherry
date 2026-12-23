@@ -57,8 +57,7 @@ final class TextCenteringTests: XCTestCase {
         let boxMid = boxFrame.midY
         let textMid = (text.0 + text.1) / 2
         // The measured ink delta came out 0.75 (glyph metrics round to the
-        // pixel grid); the drawn shift is exactly the tab's 1 pt up, and the
-        // box rides up with it (owner 2026-12-23).
-        XCTAssertEqual(textMid - boxMid, 0.25, accuracy: 0.5)
+        // pixel grid); the drawn shift is exactly the tab's 1 pt up.
+        XCTAssertEqual(textMid - boxMid, -0.75, accuracy: 0.5)
     }
 }

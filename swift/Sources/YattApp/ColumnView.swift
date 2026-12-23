@@ -3376,7 +3376,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let depth = CGFloat(visualDepth(index))
         return CGRect(
             x: originX + checkboxLead + depth * Layout.nestingStep,
-            y: lineTop + (lineHeight(index) - size) / 2 - Layout.rowCheckboxRise,
+            y: lineTop + (lineHeight(index) - size) / 2,
             width: size, height: size
         )
     }
@@ -3662,7 +3662,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let rect = isPlaceholder
             ? CGRect(
                 x: origin.x + checkboxLead,
-                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
+                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
                 width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
             )
             : checkboxRect(rowIndex, lineTop: origin.y, originX: origin.x)
@@ -3796,7 +3796,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         origin: CGPoint,
         in context: CGContext
     ) {
-        let centerY = origin.y + Typography.taskLineHeight / 2 - Layout.rowCheckboxRise
+        let centerY = origin.y + Typography.taskLineHeight / 2
         // Path AB20B530: y=2.5 в Stack 2 (0,24) — 26.5 от верха текста
         // родителя, т.е. на 2.5 ниже низа первой строки.
         let treeLineTopOffset: CGFloat = 2.5
@@ -4329,7 +4329,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             {
                 let rect = CGRect(
                     x: origin.x + checkboxLead,
-                    y: origin.y + lineTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
+                    y: origin.y + lineTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
                     width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
                 )
                 drawCheckbox(rect, state: .placeholder, in: context)
@@ -4342,7 +4342,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let origin = textContainerOrigin
             let rect = CGRect(
                 x: origin.x + checkboxLead,
-                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
+                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
                 width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
             )
             drawCheckbox(rect, state: .placeholder, in: context)
@@ -4508,7 +4508,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 // empty column): show its checkbox right away.
                 let rect = CGRect(
                     x: origin.x + self.checkboxLead,
-                    y: origin.y + frame.minY + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
+                    y: origin.y + frame.minY + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
                     width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
                 )
                 self.drawCheckbox(rect, state: .unchecked, in: context)
@@ -4568,7 +4568,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let viewTop = origin.y + placeholderLineTop()
         let rect = CGRect(
             x: origin.x + checkboxLead,
-            y: viewTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
+            y: viewTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
             width: Layout.rowCheckboxSize,
             height: Layout.rowCheckboxSize
         )
