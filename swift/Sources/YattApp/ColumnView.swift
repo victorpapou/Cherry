@@ -536,7 +536,7 @@ extension NSScrollView {
 final class HeadVeil: NSView {
     /// Set by eye and by pixel against the system's bar: words go out under it
     /// while colours stay, hence the saturation.
-    static let radius: CGFloat = 8
+    static let radius: CGFloat = 3
     static let saturation: CGFloat = 2
     /// Of the board's own colour over the blur; with no blur, all of it.
     static let cover: CGFloat = 0.8
