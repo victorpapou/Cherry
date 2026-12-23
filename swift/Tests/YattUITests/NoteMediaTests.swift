@@ -219,18 +219,20 @@ final class NoteMediaTests: XCTestCase {
         player.layoutSubtreeIfNeeded()
         let fullControls = buttons(player)
         XCTAssertEqual(fullControls.count, 4)
-        // Play stays centred, the preview's own 36 pt.
+        // Play stays centred, big enough to find in the full-screen window.
         XCTAssertTrue(fullControls.contains(center))
         XCTAssertEqual(center.frame.midX, player.bounds.midX, accuracy: 0.5)
         XCTAssertEqual(center.frame.midY, player.bounds.midY, accuracy: 0.5)
-        XCTAssertEqual(center.frame.width, Layout.notePlayButtonSide)
+        XCTAssertEqual(center.frame.width, Layout.notePlayerFullscreenPlaySide)
         let fullSlider = slider
         XCTAssertEqual(fullSlider.controlSize, .regular)
         XCTAssertEqual(fullSlider.frame.midX, player.bounds.midX, accuracy: 0.5)
         XCTAssertLessThanOrEqual(fullSlider.frame.width, Layout.paneContentMaxWidth)
         XCTAssertEqual(fullSlider.frame.width, Layout.paneContentMaxWidth, accuracy: 0.5)
         XCTAssertEqual(
-            fullSlider.frame.midY, Layout.notePlayerBottomInset + Layout.notePlayerButtonSide / 2,
+            fullSlider.frame.midY,
+            Layout.notePlayerFullscreenBottomInset
+                + Layout.notePlayerButtonSide * Layout.notePlayerFullscreenScale / 2,
             accuracy: 0.5
         )
         let stamps = player.subviews.compactMap { $0 as? NSTextField }.sorted { $0.frame.minX < $1.frame.minX }
@@ -250,8 +252,9 @@ final class NoteMediaTests: XCTestCase {
         let actions = try XCTUnwrap(fullControls.filter { $0 !== center })
         let ordered = actions.sorted { $0.frame.minX < $1.frame.minX }
         XCTAssertEqual(ordered.map { $0.accessibilityLabel() }, ["Mute", "Speed", "Full Screen"])
+        let fullSide = Layout.notePlayerButtonSide * Layout.notePlayerFullscreenScale
         XCTAssertTrue(actions.allSatisfy {
-            $0.frame.width == Layout.notePlayerButtonSide || $0.accessibilityLabel() == "Speed"
+            $0.frame.width == fullSide || $0.accessibilityLabel() == "Speed"
         })
         let speed = try XCTUnwrap(ordered.first { $0.accessibilityLabel() == "Speed" })
         XCTAssertEqual(speed.frame.midX, player.bounds.midX, accuracy: 0.5)

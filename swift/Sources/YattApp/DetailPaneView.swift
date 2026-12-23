@@ -3118,9 +3118,43 @@ final class NotePlayer: NSView, NSWindowDelegate {
 
     /// The action buttons keep the mini player's size in every mode; play
     /// is always the preview's own 36 pt.
-    private var buttonSide: CGFloat { Layout.notePlayerButtonSide }
-    private var symbolGlyph: CGFloat { Layout.notePlayerButtonGlyph }
-    private var speedGlyph: CGFloat { Layout.notePlayerSpeedGlyph }
+    private var chrome: CGFloat { fullscreenMode ? Layout.notePlayerFullscreenScale : 1 }
+    private var buttonSide: CGFloat { Layout.notePlayerButtonSide * chrome }
+    private var symbolGlyph: CGFloat { Layout.notePlayerButtonGlyph * chrome }
+    private var speedGlyph: CGFloat { Layout.notePlayerSpeedGlyph * chrome }
+    private var speedWidth: CGFloat { Layout.notePlayerSpeedWidth * chrome }
+    private var bottomInsetNow: CGFloat {
+        fullscreenMode ? Layout.notePlayerFullscreenBottomInset : Layout.notePlayerBottomInset
+    }
+
+    /// Play's side: big in the full-screen window, otherwise a share of the
+    /// player's short side between the preview's 36 pt and a limit.
+    private var playSide: CGFloat {
+        if fullscreenMode { return Layout.notePlayerFullscreenPlaySide }
+        let share = min(bounds.width, bounds.height) * Layout.notePlayShare
+        return min(max(share, Layout.notePlayButtonSide), Layout.notePlayMaxSide)
+    }
+    private var shownPlaySide: CGFloat = Layout.notePlayButtonSide
+    private var playName = SymbolName.pauseFill
+    private var playWidthConstraint: NSLayoutConstraint?
+    private var playHeightConstraint: NSLayoutConstraint?
+
+    /// The centre button follows the size: its frame (or constraints) and
+    /// its sign, the preview's 17 pt at 36.
+    private func applyPlaySize() {
+        let side = playSide
+        guard abs(side - shownPlaySide) > 0.5 || playButton.frame.width != side else { return }
+        shownPlaySide = side
+        playWidthConstraint?.constant = side
+        playHeightConstraint?.constant = side
+        if !fullscreenMode, playButton.superview === self {
+            playButton.frame = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
+        }
+        playButton.setGlyphs([GlassButton.Glyph(
+            content: .symbol(playName), size: side * Layout.notePlayGlyphSize / Layout.notePlayButtonSide,
+            color: .white, frame: CGRect(x: side / 2, y: side / 2, width: 0, height: 0), weight: .semibold
+        )])
+    }
 
     private static func makeButton(
         _ content: GlassButton.GlyphContent, glyphSize: CGFloat, side: CGFloat, ghost: Bool = false,
@@ -3173,8 +3207,8 @@ final class NotePlayer: NSView, NSWindowDelegate {
         let fade = Layout.notePlayerBlurFade
         let top = Layout.notePlayerBarInset + side + fade
         let bottom = fullscreenMode
-            ? Layout.notePlayerBottomInset + side / 2 + 2 * side + 2 * Layout.notePlayerBarGap + fade
-            : Layout.notePlayerBottomInset + side + fade
+            ? bottomInsetNow + side / 2 + 2 * side + 2 * Layout.notePlayerBarGap + fade
+            : bottomInsetNow + side + fade
         return (top, bottom)
     }
 
@@ -3402,7 +3436,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
         let side = buttonSide
         let inset = Layout.notePlayerBarInset
         let timeInset = Layout.notePlayerTimeInset
-        let bottomInset = Layout.notePlayerBottomInset
+        let bottomInset = bottomInsetNow
         let gap = Layout.notePlayerBarGap
         let trackGap = Layout.notePlayerTrackGap
         elapsedLeading = nil
@@ -3423,6 +3457,10 @@ final class NotePlayer: NSView, NSWindowDelegate {
         topBlur.maskImage = fadeMask(height: heights.top, solidAtTop: true)
         bottomBlur.maskImage = fadeMask(height: heights.bottom, solidAtTop: false)
         if fullscreenMode {
+            let playWidth = playButton.widthAnchor.constraint(equalToConstant: playSide)
+            let playHeight = playButton.heightAnchor.constraint(equalToConstant: playSide)
+            playWidthConstraint = playWidth
+            playHeightConstraint = playHeight
             playButton.translatesAutoresizingMaskIntoConstraints = false
             controlsTop = []
             // The scrub row rides out under the bottom edge; the buttons
@@ -3439,8 +3477,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 // Play stays centred, the preview's own 36 pt button.
                 playButton.centerXAnchor.constraint(equalTo: centerXAnchor),
                 playButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-                playButton.widthAnchor.constraint(equalToConstant: Layout.notePlayButtonSide),
-                playButton.heightAnchor.constraint(equalToConstant: Layout.notePlayButtonSide),
+                playWidth, playHeight,
                 // Time, track, time: centred, as wide as the editor in the
                 // sidebar (`paneContentMaxWidth`).
                 slider.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -3458,7 +3495,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 muteButton.heightAnchor.constraint(equalToConstant: side),
                 speedButton.centerXAnchor.constraint(equalTo: centerXAnchor),
                 speedButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
-                speedButton.widthAnchor.constraint(equalToConstant: Layout.notePlayerSpeedWidth),
+                speedButton.widthAnchor.constraint(equalToConstant: speedWidth),
                 speedButton.heightAnchor.constraint(equalToConstant: side),
                 fullscreenButton.leadingAnchor.constraint(equalTo: speedButton.trailingAnchor, constant: gap),
                 fullscreenButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -gap),
@@ -3504,7 +3541,7 @@ final class NotePlayer: NSView, NSWindowDelegate {
                 muteButton.heightAnchor.constraint(equalToConstant: side),
                 speedButton.leadingAnchor.constraint(equalTo: muteButton.trailingAnchor, constant: gap),
                 speedTop,
-                speedButton.widthAnchor.constraint(equalToConstant: Layout.notePlayerSpeedWidth),
+                speedButton.widthAnchor.constraint(equalToConstant: speedWidth),
                 speedButton.heightAnchor.constraint(equalToConstant: side),
                 fullscreenButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -inset),
                 fullTop,
@@ -3533,8 +3570,10 @@ final class NotePlayer: NSView, NSWindowDelegate {
         layer?.cornerRadius = on ? 0 : Layout.imageRadius
         // AppKit has no medium: the step above small is the regular size.
         slider.controlSize = on ? .regular : .small
+        if !on { playWidthConstraint = nil; playHeightConstraint = nil }
         installLayout()
         applyGlyphSizes()
+        applyPlaySize()
         applyReveal()
         needsLayout = true
     }
@@ -3548,6 +3587,9 @@ final class NotePlayer: NSView, NSWindowDelegate {
             symbolGlyph
         )
         setGlyph(speedButton, .text(speed == 1 ? "1×" : "0.5×"), speedGlyph)
+        let stamps = NSFont.monospacedDigitSystemFont(ofSize: Layout.notePlayerTimeGlyph * chrome, weight: .regular)
+        elapsed.font = stamps
+        total.font = stamps
         setGlyph(
             fullscreenButton,
             .symbol(fullscreenMode ? SymbolName.fullscreenOff : SymbolName.fullscreenOn),
@@ -3633,11 +3675,12 @@ final class NotePlayer: NSView, NSWindowDelegate {
         super.layout()
         updateCompact()
         if !fullscreenMode, playButton.superview === self {
-            let side = Layout.notePlayButtonSide
+            let side = playSide
             playButton.frame = NSRect(
                 x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side
             )
         }
+        applyPlaySize()
     }
 
     /// Takes the preview's button as the centre control exactly as it is —
@@ -3704,8 +3747,9 @@ final class NotePlayer: NSView, NSWindowDelegate {
     /// Swaps the centre sign the app's own way (`IconSwap`): the old one
     /// shrinks away into a blur while the new one grows.
     private func swapPlayGlyph(to name: String) {
+        playName = name
         let configuration = NSImage.SymbolConfiguration(
-            pointSize: Layout.notePlayGlyphSize, weight: .semibold
+            pointSize: shownPlaySide * Layout.notePlayGlyphSize / Layout.notePlayButtonSide, weight: .semibold
         ).applying(NSImage.SymbolConfiguration(paletteColors: [NSColor.white]))
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration),
@@ -3718,13 +3762,23 @@ final class NotePlayer: NSView, NSWindowDelegate {
     private func setGlyph(_ button: GlassButton, _ content: GlassButton.GlyphContent, _ size: CGFloat) {
         let side = buttonSide
         // The speed's button is wider: its text is centred on it.
-        let across = button === speedButton ? Layout.notePlayerSpeedWidth : side
+        let across = button === speedButton ? speedWidth : side
         let glyph = GlassButton.Glyph(
             content: content, size: size, color: .white,
             frame: CGRect(x: across / 2, y: side / 2, width: 0, height: 0), weight: Self.weight(of: content)
         )
         // The sign or the words change with the system's own transition.
-        button.transitionGlyph(to: glyph, duration: Motion.Time.fast)
+        let rate: Double? = {
+            if case .text(let text) = content { return text.hasPrefix("0.5") ? 0.5 : 1 }
+            return nil
+        }()
+        // The sound's sign swaps the app's own way, scale and blur
+        // (`IconSwap`); the speed's digits roll as the system's text does.
+        button.transitionGlyph(
+            to: glyph, duration: Motion.Time.fast,
+            swapSymbol: button === muteButton ? { IconSwap.swap($0, to: $1) } : nil,
+            numeric: button === speedButton ? rate : nil
+        )
     }
 
     private func toggleMute() {

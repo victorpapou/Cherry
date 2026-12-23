@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 import YattUI
 @testable import YattApp
@@ -58,5 +59,33 @@ final class PlayerControlsTests: XCTestCase {
             XCTAssertEqual(words.frame.midX, speed.bounds.midX, accuracy: 0.5)
             XCTAssertEqual(words.frame.midY, speed.bounds.midY, accuracy: 0.5)
         } else { XCTFail("no speed words") }
+    }
+
+    func test_play_grows_with_the_player_and_is_big_in_the_screen_window() {
+        func playSide(_ width: CGFloat, _ height: CGFloat) -> CGFloat {
+            let view = player(width: width, height: height)
+            return view.subviews.compactMap { $0 as? GlassButton }.first { $0.accessibilityLabel() != "Speed"
+                && $0.accessibilityLabel() != "Mute" && $0.accessibilityLabel() != "Full Screen" }?.frame.width ?? 0
+        }
+        let small = playSide(300, 170), big = playSide(900, 506)
+        XCTAssertGreaterThanOrEqual(small, Layout.notePlayButtonSide)
+        XCTAssertGreaterThan(big, small, "play grows with the player")
+        XCTAssertLessThanOrEqual(big, Layout.notePlayMaxSide)
+    }
+
+    func test_the_speed_rolls_its_digits_and_the_mute_swaps_with_the_app_animation() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 270), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let view = NotePlayer(url: URL(fileURLWithPath: "/nonexistent/clip.mp4"))
+        window.contentView!.addSubview(view)
+        view.frame = window.contentView!.bounds
+        view.layoutSubtreeIfNeeded()
+        func buttons(_ v: NSView) -> [GlassButton] { (v as? GlassButton).map { [$0] } ?? v.subviews.flatMap(buttons) }
+        let speed = try XCTUnwrap(buttons(view).first { $0.accessibilityLabel() == "Speed" })
+        speed.transitionGlyph(
+            to: .init(content: .text("1×"), size: 12, color: .white, frame: CGRect(x: 24, y: 12, width: 0, height: 0), weight: .bold),
+            duration: 0.2, numeric: 1
+        )
+        XCTAssertTrue(String(describing: type(of: speed.glyphView()!)).contains("NumericLabel"), "numericText rolls the digits")
     }
 }

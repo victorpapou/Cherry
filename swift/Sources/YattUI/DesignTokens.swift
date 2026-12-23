@@ -242,6 +242,15 @@ public enum Layout {
     public static let notePlayerBlurFade: CGFloat = 36
     /// The speed's button is as wide as its longest label ("0.5×") plus margins.
     public static let notePlayerSpeedWidth: CGFloat = 48
+    /// The full-screen window's controls are a size up, its scrub stands well
+    /// off the bottom edge, and play is big enough to find (owner 2026-12-23).
+    public static let notePlayerFullscreenScale: CGFloat = 1.5
+    public static let notePlayerFullscreenBottomInset: CGFloat = 36
+    public static let notePlayerFullscreenPlaySide: CGFloat = 72
+    /// In the note, play grows with the player as in the system's PiP:
+    /// a share of its short side between two limits.
+    public static let notePlayShare: CGFloat = 0.22
+    public static let notePlayMaxSide: CGFloat = 56
     /// The resize handle is white on a dark picture, black on a light one:
     /// white turns black above `handleToneHigh`, black turns white below
     /// `handleToneLow`; between them it keeps its colour (no blinking).

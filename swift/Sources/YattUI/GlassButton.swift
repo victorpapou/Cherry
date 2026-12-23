@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// A button whose press is streamed as ordinary mouse events instead of
 /// NSButton's nested tracking loop. Interactive glass needs the sideways
@@ -161,7 +162,14 @@ public final class GlassButton: NSView {
     /// symbol replaces its image as in a native toolbar button, a text
     /// cross-fades — and falls back to a plain redraw when there is nothing
     /// to change in place.
-    public func transitionGlyph(to glyph: Glyph, duration: CFTimeInterval) {
+    ///
+    /// `swapSymbol` takes over a symbol's swap (the app's own scale-and-blur);
+    /// `numeric` makes a text change roll its digits, SwiftUI's `numericText`
+    /// transition, the way the system animates a changing number.
+    public func transitionGlyph(
+        to glyph: Glyph, duration: CFTimeInterval,
+        swapSymbol: ((NSImageView, NSImage) -> Void)? = nil, numeric: Double? = nil
+    ) {
         guard glyphs.count == 1, rendered.count == 1, window != nil,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               descriptor(glyphs[0]) != descriptor(glyph)
@@ -176,7 +184,33 @@ public final class GlassButton: NSView {
                 .applying(NSImage.SymbolConfiguration(paletteColors: [glyph.color]))
             guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(configuration) else { setGlyphs([glyph]); return }
-            imageView.setSymbolImage(image, contentTransition: .replace)
+            if let swapSymbol {
+                swapSymbol(imageView, image)
+            } else {
+                imageView.setSymbolImage(image, contentTransition: .replace)
+            }
+        case (.text(let text), _) where numeric != nil:
+            let label: NumericLabelModel
+            let host: NSHostingView<NumericLabel>
+            if let existing = view as? NSHostingView<NumericLabel> {
+                host = existing
+                label = existing.rootView.model
+            } else {
+                label = NumericLabelModel(text: glyphs[0].textValue ?? text, value: numeric ?? 0)
+                host = NSHostingView(rootView: NumericLabel(model: label, glyph: glyph))
+                host.frame = view.frame
+                content?.addSubview(host, positioned: .above, relativeTo: view)
+                view.removeFromSuperview()
+            }
+            host.rootView.glyph = glyph
+            withAnimation(.smooth(duration: duration)) {
+                label.text = text
+                label.value = numeric ?? 0
+            }
+            glyphs = [glyph]
+            rendered = [(glyph, host)]
+            positionGlyphs()
+            return
         case (.text(let text), let field as NSTextField):
             field.wantsLayer = true
             let fade = CATransition()
@@ -312,6 +346,9 @@ public final class GlassButton: NSView {
                     width: w,
                     height: h
                 )
+            } else if view is NSHostingView<NumericLabel> {
+                // The rolling digits fill the button; they centre themselves.
+                view.frame = content.bounds
             } else if case .symbol = glyph.content, !glyph.frameIsExact {
                 // A symbol is drawn at its configured point size, never
                 // stretched into the design frame: stretching would thicken
@@ -667,5 +704,50 @@ public final class HoverShade: NSView {
         // release paints the fade (owner 2026-12-21).
         if pressing() { return }
         rest()
+    }
+}
+
+
+/// What a rolling-digits label shows now.
+final class NumericLabelModel: ObservableObject {
+    @Published var text: String
+    @Published var value: Double
+    init(text: String, value: Double) {
+        self.text = text
+        self.value = value
+    }
+}
+
+/// A text glyph that animates its digits as the system does: the SwiftUI
+/// `numericText` content transition inside the button.
+struct NumericLabel: View {
+    @ObservedObject var model: NumericLabelModel
+    var glyph: GlassButton.Glyph
+
+    var body: some View {
+        Text(model.text)
+            .font(.system(size: glyph.size, weight: Font.Weight(glyph.weight)))
+            .foregroundColor(Color(nsColor: glyph.color))
+            .contentTransition(.numericText(value: model.value))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private extension Font.Weight {
+    init(_ weight: NSFont.Weight) {
+        switch weight {
+        case .bold: self = .bold
+        case .semibold: self = .semibold
+        case .medium: self = .medium
+        case .regular: self = .regular
+        default: self = .regular
+        }
+    }
+}
+
+extension GlassButton.Glyph {
+    var textValue: String? {
+        if case .text(let text) = content { return text }
+        return nil
     }
 }
