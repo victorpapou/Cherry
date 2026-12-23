@@ -634,7 +634,7 @@ enum Metrics {
     /// island's own edge, so it reads alike.
     static var lineInk: NSColor { NSColor.labelColor.withAlphaComponent(0.08) }
     static var line: Color { Color(nsColor: lineInk) }
-    static let lineWidth: CGFloat = 1
+    static let lineWidth: CGFloat = 0.5
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
