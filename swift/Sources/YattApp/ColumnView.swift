@@ -551,15 +551,15 @@ final class HeadVeil: NSView {
     static let blur: CGFloat = 2
     /// The halo round it: its blur, pt, and its share of the copy.
     static let halo: CGFloat = 12
-    static let haloShare: Float = 0.3
+    static let haloShare: CGFloat = 0.3
     /// The archive's window, on glass: only a blur, no colour. What is under
     /// it pales by itself (`SoftScrollView.veiledTop`).
     static let clearBlur: CGFloat = 3
     private let clear: Bool
 
-    private let copyLayer = CALayer()
-    private let haloLayer = CALayer()
-    private let tintLayer = CALayer()
+    /// The halo stands on the tinted copy: a view of its own, for only a
+    /// view's own layer has been seen to blur what is behind it.
+    private let glow = NSView()
     /// The line at the head's foot. On the board it always stands; in the
     /// archive it comes with the first points of the scroll (owner 2026-12-23).
     private let line = HeadLine()
@@ -578,9 +578,10 @@ final class HeadVeil: NSView {
         if clear {
             layer?.backgroundFilters = Self.blurred(Self.clearBlur)
         } else {
-            copyLayer.backgroundFilters = Self.blurred(Self.blur)
-            haloLayer.backgroundFilters = Self.blurred(Self.halo)
-            for part in [copyLayer, haloLayer, tintLayer] { layer?.addSublayer(part) }
+            layer?.backgroundFilters = Self.blurred(Self.blur)
+            glow.wantsLayer = true
+            glow.layer?.backgroundFilters = Self.blurred(Self.halo)
+            addSubview(glow)
             addSubview(line)
             follow(0)
         }
@@ -607,28 +608,19 @@ final class HeadVeil: NSView {
     func follow(_ down: CGFloat) {
         let come = min(1, max(0, down / Layout.toolbarSpacing))
         line.alphaValue = ruled ? 1 : come
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        haloLayer.opacity = Self.haloShare * Float(come)
-        CATransaction.commit()
+        glow.alphaValue = Self.haloShare * come
     }
 
     override func layout() {
         super.layout()
         line.frame = NSRect(x: 0, y: bounds.height - Layout.divider, width: bounds.width, height: Layout.divider)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for part in [copyLayer, haloLayer, tintLayer] { part.frame = bounds }
-        CATransaction.commit()
+        glow.frame = bounds
     }
 
     override func updateLayer() {
         guard !clear else { return }
-        let blurs = copyLayer.backgroundFilters?.isEmpty == false
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        tintLayer.backgroundColor = Self.tint.withAlphaComponent(blurs ? Self.cover : 1).cgColor
-        CATransaction.commit()
+        let blurs = layer?.backgroundFilters?.isEmpty == false
+        layer?.backgroundColor = Self.tint.withAlphaComponent(blurs ? Self.cover : 1).cgColor
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
