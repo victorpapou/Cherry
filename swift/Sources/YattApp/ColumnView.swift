@@ -558,6 +558,12 @@ final class HeadVeil: NSView {
             // Over bare glass the saturation glows along a cover's edge.
             layer?.backgroundFilters = clear ? [blur] : [blur, colour]
         }
+        if !clear, AppVersion.isDevBuild {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(retune), name: HeadTuning.changed, object: nil
+            )
+            retune()
+        }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
         ))
@@ -576,11 +582,67 @@ final class HeadVeil: NSView {
 
     override func updateLayer() {
         guard !clear else { return }
+        if let tried {
+            layer?.backgroundColor = nil
+            ground.layer?.backgroundColor = tried.tint.withAlphaComponent(tried.share).cgColor
+            return
+        }
         let blurs = layer?.backgroundFilters?.isEmpty == false
         layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+
+    // MARK: TEMPORARY, dev builds only (`HeadTuning`)
+
+    private var tried: HeadRecipe?
+    private var usual: [Any]?
+    private lazy var glass = HeadGlass()
+    private lazy var ground = HeadGround()
+
+    @objc private func retune() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let recipe = HeadTuning.recipe(dark: dark)
+        guard recipe.on else {
+            guard tried != nil else { return }
+            tried = nil
+            glass.removeFromSuperview()
+            ground.removeFromSuperview()
+            layer?.backgroundFilters = usual
+            needsDisplay = true
+            return
+        }
+        if tried == nil {
+            usual = layer?.backgroundFilters
+            layer?.backgroundFilters = nil
+            for view in [glass, ground] {
+                view.frame = bounds
+                view.autoresizingMask = [.width, .height]
+                addSubview(view)
+            }
+        }
+        tried = recipe
+        glass.wear(recipe)
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if !clear, AppVersion.isDevBuild { retune() }
+    }
+}
+
+/// The colour over the tried material.
+private final class HeadGround: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private final class ColumnScrollView: NSScrollView {
