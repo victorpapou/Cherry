@@ -1785,11 +1785,15 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         return button
     }()
 
+    private static let addInset: CGFloat = 5.5
+
     private func placeAddButton() {
         guard isPage, !rows.isEmpty else { return }
         let side = Typography.taskLineHeight
         addButton.frame = NSRect(
-            x: bounds.width - Self.pageEdge - side, y: noteTop() + noteHeight + Self.subtasksLabelTop,
+            // Its plus, not its box, keeps the page's right margin.
+            x: bounds.width - Self.pageEdge - side + Self.addInset,
+            y: noteTop() + noteHeight + Self.subtasksLabelTop,
             width: side, height: side
         )
     }
@@ -1854,10 +1858,10 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         )
     }
 
-    private static let subtasksHeaderHeight: CGFloat = 54
+    private static let subtasksHeaderHeight: CGFloat = 50.5
     /// Inside the header's room: the dashed rule, then the label's line.
     private static let subtasksRuleTop: CGFloat = 16
-    private static let subtasksLabelTop: CGFloat = 32
+    private static let subtasksLabelTop: CGFloat = 33.5
 
     /// Attributes of the row's paragraph.
     private func rowAttributes(_ index: Int, in list: [TaskRow]) -> [NSAttributedString.Key: Any] {
@@ -3242,7 +3246,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     /// How far above the properties' room's end the tear line runs: midway
     /// between the last property and the note.
-    private static let tearLift: CGFloat = 4
+    private static let tearLift: CGFloat = 3.5
 
     /// The dotted line under the properties and over «Подзадачи», as a
     /// tear-off sheet's, from one edge of the page to the other

@@ -173,7 +173,9 @@ public enum Layout {
     /// Sketch: первый ряд на y=8 в Stack 2 (E23DAE5F) внутри Scroll View —
     /// верхний отступ списка 8 (было 12 до правки 2026-12-11).
     /// 2026-12-12: «py можно сильно больше у колонки» — 24, then «давай 20».
-    public static let listPadY: CGFloat = 20
+    /// The tokens here and on the page are picked so the gaps between
+    /// visible edges come out on the 2/4/8 grid (owner 2026-12-23).
+    public static let listPadY: CGFloat = 19
     public static let listInnerPadX: CGFloat = 4
     public static let rowGap: CGFloat = 4
     public static let rowPadX: CGFloat = 8
@@ -319,7 +321,7 @@ public enum Layout {
     /// a drawn edge.
     public static let letterBearing: CGFloat = 1
     /// The air under the properties, before the note.
-    public static let panePropsTail: CGFloat = 24
+    public static let panePropsTail: CGFloat = 21.5
     public static let paneContentTop: CGFloat = 12
     /// The page column: at most this wide, centred in a wider note window; in
     /// the pane it stays under the bar's sign.
