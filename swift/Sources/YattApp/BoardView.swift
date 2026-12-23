@@ -301,7 +301,7 @@ final class BoardView: NSView {
             addSubview(view)
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: room.leadingAnchor),
-                view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
+                view.trailingAnchor.constraint(equalTo: room.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
             view.placeTitle(libraryTitle, in: self)
@@ -664,9 +664,9 @@ final class BoardView: NSView {
             columnsScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             columnsScroll.topAnchor.constraint(equalTo: topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            // Stop at the inspector: the pane floats over the background,
-            // the interactive columns keep the safe (main) area.
-            columnsScroll.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
+            // Under the inspector's glass too (owner 2026-12-23), its last
+            // column scrolling out from there (`SwipeScrollView.trail`).
+            columnsScroll.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
     }
 
@@ -683,6 +683,14 @@ final class BoardView: NSView {
             // The scroll view tiles after this pass and keeps the old place.
             DispatchQueue.main.async { [weak self] in self?.columnsScroll.rewind() }
         }
+        // The inspector came, went or changed its width: the scroll stays
+        // where it was, held to the new end.
+        let trail = max(bounds.maxX - room.frame.maxX, 0)
+        if trail != columnsScroll.trail {
+            columnsScroll.trail = trail
+            let at = columnsScroll.contentView.bounds.origin
+            columnsScroll.contentView.scroll(to: at)
+        }
         // Traffic lights, search and help keep their room.
         // The board runs under the pane: only what the pane leaves counts.
         // Traffic lights (96), help and the gaps (88), and the search as
@@ -693,7 +701,7 @@ final class BoardView: NSView {
         columnsContainer.headRow = headHeight
         columnsContainer.headHeight = headerLine
         var viewport = columnsScroll.contentView.bounds.size
-        viewport.width -= columnsScroll.lead
+        viewport.width -= columnsScroll.lead + columnsScroll.trail
         guard viewport.width > 0, viewport.height > 0 else { return }
 
         // Equal share of the main area, never below 300 pt. Below that the

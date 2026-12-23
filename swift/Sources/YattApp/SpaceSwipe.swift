@@ -35,6 +35,13 @@ final class SwipeScrollView: NSScrollView {
         set { contentInsets.left = newValue }
     }
 
+    /// The inspector's width over the board: the columns run under it too,
+    /// and the last one scrolls out from there.
+    var trail: CGFloat {
+        get { contentInsets.right }
+        set { contentInsets.right = newValue }
+    }
+
     /// Back to the first column.
     func rewind() {
         contentView.scroll(to: NSPoint(x: -lead, y: 0))
@@ -104,7 +111,7 @@ final class SwipeScrollView: NSScrollView {
               over != 0 || abs(dx) > abs(event.scrollingDeltaY) * 1.5
         else { return pan(event) }
         let x = contentView.bounds.minX
-        let end = max(-lead, (documentView?.frame.width ?? 0) - contentView.bounds.width)
+        let end = max(-lead, (documentView?.frame.width ?? 0) - contentView.bounds.width + trail)
         // Positive: fingers to the right, towards what stands before.
         let pulling = over != 0 || (dx > 0 && x <= 0.5 - lead) || (dx < 0 && x >= end - 0.5)
         guard pulling else { return pan(event) }
@@ -132,7 +139,7 @@ final class SwipeScrollView: NSScrollView {
         let appear = min(part / 0.3, 1)
         let inset: CGFloat = 16
         sign.stand(at: NSPoint(
-            x: over > 0 ? frame.minX + lead + inset : frame.maxX - inset - size, y: frame.midY - size / 2
+            x: over > 0 ? frame.minX + lead + inset : frame.maxX - trail - inset - size, y: frame.midY - size / 2
         ))
         sign.show(found, part: part, appear: appear)
         if (part >= 1) != armed {
@@ -190,8 +197,9 @@ final class SwipeScrollView: NSScrollView {
 /// Never past either side.
 final class PinnedClipView: NSClipView {
     private func pinned(_ x: CGFloat) -> CGFloat {
-        let start = -((superview as? NSScrollView)?.contentInsets.left ?? 0)
-        return min(max(x, start), max(start, (documentView?.frame.width ?? 0) - bounds.width))
+        let insets = (superview as? NSScrollView)?.contentInsets ?? NSEdgeInsetsZero
+        let start = -insets.left
+        return min(max(x, start), max(start, (documentView?.frame.width ?? 0) - bounds.width + insets.right))
     }
 
     override func setBoundsOrigin(_ origin: NSPoint) {
