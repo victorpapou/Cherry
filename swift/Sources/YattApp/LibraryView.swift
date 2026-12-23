@@ -545,9 +545,12 @@ final class CardView: NSView {
             } else if line == "---" {
                 continue
             }
-            for link in PageLinks.find(in: text).reversed() {
-                text = (text as NSString).replacingCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
+            let words = NSMutableAttributedString(attributedString: PageMarks.shown(text, attributes: [:]))
+            for link in PageLinks.find(in: words.string).reversed()
+            where words.attribute(PageMarks.key, at: link.range.location, effectiveRange: nil) == nil {
+                words.replaceCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
             }
+            text = words.string
             let paragraph = Card.style(Card.smallLine)
             let row = NSMutableAttributedString()
             if let mark {
@@ -557,7 +560,7 @@ final class CardView: NSView {
                 // whole it left its box alone.
                 if !text.contains(" ") { paragraph.lineBreakMode = .byTruncatingTail }
             }
-            row.append(NSAttributedString(string: text))
+            row.append(words)
             if result.length > 0 { result.append(NSAttributedString(string: "\n", attributes: [.font: font])) }
             row.addAttributes(
                 [
@@ -568,6 +571,7 @@ final class CardView: NSView {
             )
             result.append(row)
         }
+        PageMarks.dress(result)
         return result
     }
 
