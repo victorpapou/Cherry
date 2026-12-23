@@ -40,15 +40,17 @@ private enum Card {
     static let gap: CGFloat = 4
     /// From the plate to the name.
     static let chipGap: CGFloat = 8
-    /// One line height for every word of the card, wrapped or not (owner
-    /// 2026-12-22), and the words in its middle.
+    /// A line per size, wrapped or not, in the same proportion to it (owner
+    /// 2026-12-23), and the words in its middle.
     static let line: CGFloat = 18
+    static let smallLine: CGFloat = 16
     /// The note's lines a card shows, items and their wraps together; what
     /// goes past them melts (owner 2026-12-22).
     static let lines = 3
-    static var lineShift: CGFloat {
+    static func shift(_ font: NSFont, _ line: CGFloat) -> CGFloat {
         ((line - (font.ascender - font.descender)) / 2 * 2).rounded() / 2
     }
+    static var smallShift: CGFloat { shift(smallFont, smallLine) }
     /// The editor's box, smaller, and a bullet's dot.
     static let box: CGFloat = 12
     static let dot: CGFloat = 4
@@ -63,7 +65,7 @@ private enum Card {
     static let headMelt: CGFloat = 14
 
     /// The card's one way to set words.
-    static func style() -> NSMutableParagraphStyle {
+    static func style(_ line: CGFloat) -> NSMutableParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = line
         paragraph.maximumLineHeight = line
@@ -71,9 +73,12 @@ private enum Card {
         return paragraph
     }
 
-    static func words(_ text: String, _ color: NSColor, font: NSFont = Card.font) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: color, .paragraphStyle: style(), .baselineOffset: lineShift,
+    /// The name's words, or with `small` the note's and the foot's.
+    static func words(_ text: String, _ color: NSColor, small: Bool = false) -> NSAttributedString {
+        let font = small ? smallFont : font, line = small ? smallLine : line
+        return NSAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: color, .paragraphStyle: style(line),
+            .baselineOffset: shift(font, line),
         ])
     }
     /// A label draws its words this far inside its frame: taken back, so they
@@ -524,7 +529,7 @@ final class CardView: NSView {
             for link in PageLinks.find(in: text).reversed() {
                 text = (text as NSString).replacingCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
             }
-            let paragraph = Card.style()
+            let paragraph = Card.style(Card.smallLine)
             let row = NSMutableAttributedString()
             if let mark {
                 row.append(mark)
@@ -538,7 +543,7 @@ final class CardView: NSView {
             row.addAttributes(
                 [
                     .font: face, .foregroundColor: Palette.textSecondary, .paragraphStyle: paragraph,
-                    .baselineOffset: Card.lineShift,
+                    .baselineOffset: Card.smallShift,
                 ],
                 range: NSRange(location: 0, length: row.length)
             )
@@ -550,12 +555,12 @@ final class CardView: NSView {
     /// Where the task lives, and before it the tick of one that is done
     /// (owner 2026-12-22: the title is the name alone, the tick a bare mark).
     static func foot(_ entry: NoteEntry) -> NSAttributedString {
-        let row = NSMutableAttributedString(attributedString: Card.words(entry.place, .tertiaryLabelColor, font: Card.smallFont))
+        let row = NSMutableAttributedString(attributedString: Card.words(entry.place, .tertiaryLabelColor, small: true))
         if entry.done {
             row.insert(tick(font: Card.smallFont), at: 0)
-            row.addAttribute(.baselineOffset, value: Card.lineShift, range: NSRange(location: 0, length: 1))
+            row.addAttribute(.baselineOffset, value: Card.smallShift, range: NSRange(location: 0, length: 1))
         }
-        let paragraph = Card.style()
+        let paragraph = Card.style(Card.smallLine)
         paragraph.lineBreakMode = .byTruncatingTail
         row.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: row.length))
         return row

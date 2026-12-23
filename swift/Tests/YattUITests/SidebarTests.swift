@@ -945,7 +945,7 @@ final class SidebarTests: XCTestCase {
             // Past the sign, before the words' first letter ends.
             let from = Int(17 * scale)
             let edges = (0..<3).map { line -> Int? in
-                let rows = Int((CGFloat(line) * 18 + 4) * scale)..<Int((CGFloat(line) * 18 + 14) * scale)
+                let rows = Int((CGFloat(line) * 16 + 3) * scale)..<Int((CGFloat(line) * 16 + 13) * scale)
                 return (from..<rep.pixelsWide).first { x in
                     rows.contains { (rep.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.2 }
                 }
