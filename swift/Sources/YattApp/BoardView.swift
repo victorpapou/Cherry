@@ -58,7 +58,9 @@ final class BoardView: NSView {
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
     private let headerRule = HeaderRule()
-    private var columnsLead: CGFloat = 0
+    /// What the sidebar and the inspector leave of the board. A view, not a
+    /// guide: its move is what lays the board out anew.
+    private let room = NSView()
 
     // MARK: - Onboarding geometry
 
@@ -167,7 +169,7 @@ final class BoardView: NSView {
     var headerLine: CGFloat { safeAreaInsets.top * (1 - lift) + headHeight }
 
     private func layoutHeaderRule() {
-        let area = columnsScroll.frame
+        let area = room.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
         headerRule.frame = NSRect(
             x: area.minX, y: headerLine - Layout.divider / 2,
@@ -287,7 +289,7 @@ final class BoardView: NSView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
             NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: columnsScroll.leadingAnchor),
+                view.leadingAnchor.constraint(equalTo: room.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
@@ -512,7 +514,7 @@ final class BoardView: NSView {
             columnsContainer.restore(places)
             columnsScroll.documentView = columnsContainer
             // Another space starts at its first column.
-            if switched { columnsScroll.contentView.scroll(to: .zero) }
+            if switched { columnsScroll.rewind() }
             needsLayout = true
             if let leaving, let from, let to { slide(leaving, forward: to > from) }
             if switched { onSpaceSwitch?() }
@@ -546,7 +548,8 @@ final class BoardView: NSView {
         layoutSubtreeIfNeeded()
         let width = columnsScroll.contentView.bounds.width
         let way = forward ? width : -width
-        let old = NSImageView(frame: NSRect(x: -way, y: 0, width: width, height: leaving.size.height))
+        // From under the sidebar, where the picture was taken from too.
+        let old = NSImageView(frame: NSRect(x: columnsScroll.contentView.bounds.minX - way, y: 0, width: width, height: leaving.size.height))
         old.image = leaving
         old.imageScaling = .scaleNone
         columnsContainer.addSubview(old)
@@ -633,10 +636,19 @@ final class BoardView: NSView {
         columnsScroll.documentView = columnsContainer
         columnsScroll.translatesAutoresizingMaskIntoConstraints = false
         addSubview(columnsScroll)
+        room.isHidden = true
+        room.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(room)
 
         NSLayoutConstraint.activate([
-            // And past the sidebar, when there is one.
-            columnsScroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            room.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            room.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
+            room.topAnchor.constraint(equalTo: topAnchor),
+            room.bottomAnchor.constraint(equalTo: bottomAnchor),
+            // Under the sidebar's glass: scrolled sideways, the columns show
+            // through it (owner 2026-12-23). At rest the first one starts at
+            // its edge (`SwipeScrollView.lead`).
+            columnsScroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             columnsScroll.topAnchor.constraint(equalTo: topAnchor),
             columnsScroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             // Stop at the inspector: the pane floats over the background,
@@ -647,21 +659,16 @@ final class BoardView: NSView {
 
     // MARK: - Layout
 
-    private func rewindColumns() {
-        columnsScroll.contentView.scroll(to: .zero)
-        columnsScroll.reflectScrolledClipView(columnsScroll.contentView)
-    }
-
     override func layout() {
         super.layout()
         defer { layoutHeaderRule() }
         // The sidebar came or went: the first column starts at its edge, not
         // where the old offset left it.
-        if columnsScroll.frame.minX != columnsLead {
-            columnsLead = columnsScroll.frame.minX
-            rewindColumns()
+        if room.frame.minX != columnsScroll.lead {
+            columnsScroll.lead = room.frame.minX
+            columnsScroll.rewind()
             // The scroll view tiles after this pass and keeps the old place.
-            DispatchQueue.main.async { [weak self] in self?.rewindColumns() }
+            DispatchQueue.main.async { [weak self] in self?.columnsScroll.rewind() }
         }
         // Traffic lights, search and help keep their room.
         // The board runs under the pane: only what the pane leaves counts.
@@ -672,7 +679,8 @@ final class BoardView: NSView {
         // ones, which know nothing of the raised row.
         columnsContainer.headRow = headHeight
         columnsContainer.headHeight = headerLine
-        let viewport = columnsScroll.contentView.bounds.size
+        var viewport = columnsScroll.contentView.bounds.size
+        viewport.width -= columnsScroll.lead
         guard viewport.width > 0, viewport.height > 0 else { return }
 
         // Equal share of the main area, never below 300 pt. Below that the
