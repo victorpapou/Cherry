@@ -137,8 +137,6 @@ class ChoiceTile: NSButton {
     var isCurrent: Bool { false }
     /// Puts this one into the settings.
     func pick() {}
-    /// How dark the edge is in the light theme.
-    var lightEdge: CGFloat { 0.1 }
     /// Paints the plate, already clipped to it.
     func drawPicture(in picture: NSRect, fill: CGFloat, tick: CGFloat) {}
 
@@ -169,11 +167,15 @@ class ChoiceTile: NSButton {
         TaskImages.continuous(picture, Self.radius).addClip()
         drawPicture(in: picture, fill: pick.fill, tick: pick.tick)
         NSGraphicsContext.restoreGraphicsState()
-        // The edge lies over the picture: black darkens it a little in the
-        // light theme, white lightens it in the dark one (owner 2026-12-22).
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        NSColor.labelColor.withAlphaComponent(dark ? 0.1 : lightEdge).setStroke()
-        TaskImages.continuous(picture.insetBy(dx: 0.5, dy: 0.5), Self.radius - 0.5).stroke()
+        // The edge lies just outside the plate, on the island's wash, as the
+        // rows' lines do. It gives way to the ring, never doubling it.
+        if pick.ring < 1 {
+            let width = Metrics.lineWidth
+            Metrics.lineInk.withAlphaComponent(Metrics.lineInk.alphaComponent * (1 - pick.ring)).setStroke()
+            let edge = TaskImages.continuous(picture.insetBy(dx: -width / 2, dy: -width / 2), Self.radius + width / 2)
+            edge.lineWidth = width
+            edge.stroke()
+        }
 
         let name = NSAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: chosen ? .semibold : .regular),
@@ -333,8 +335,6 @@ final class IconTile: ChoiceTile {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isCurrent: Bool { icon == .current }
-    /// A coloured plate needs less of an edge than a white one.
-    override var lightEdge: CGFloat { 0.05 }
     override func pick() {
         let isNew = !isCurrent
         UserDefaults.standard.set(icon.rawValue, forKey: AppIcon.key)
@@ -629,6 +629,12 @@ enum Metrics {
     /// Measured off the owner's reference picture, as the row and insets
     /// are.
     static let radius: CGFloat = 16
+    /// The one line of the settings: between rows, round the islands and
+    /// round the select cards. Always laid over the island's wash or the
+    /// island's own edge, so it reads alike.
+    static var lineInk: NSColor { NSColor.labelColor.withAlphaComponent(0.08) }
+    static var line: Color { Color(nsColor: lineInk) }
+    static let lineWidth: CGFloat = 1
 
     static func dynamic(_ light: CGFloat, _ dark: CGFloat) -> Color {
         Color(nsColor: NSColor(name: nil) {
@@ -767,12 +773,9 @@ extension View {
         return background(Metrics.card, in: shape)
             // Rows coming and going stay within the island.
             .clipShape(shape)
-            // The hairline lies just outside the fill, round the same centre.
-            .overlay(
-                RoundedRectangle(cornerRadius: Metrics.radius + 1, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                    .padding(-1)
-            )
+            // The line lies on the fill, as the rows' do: outside it, over
+            // the window's glass, the same ink read as another colour.
+            .overlay(shape.strokeBorder(Metrics.line, lineWidth: Metrics.lineWidth))
     }
 }
 
@@ -802,7 +805,7 @@ private struct Card<Content: View>: View {
             Group(subviews: content) { rows in
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
-                        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                        Rectangle().fill(Metrics.line).frame(height: Metrics.lineWidth)
                     }
                     row
                 }
