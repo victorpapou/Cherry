@@ -19,8 +19,12 @@ private enum Card {
     /// active window's bar draws no line, so nothing stands in for an edge
     /// hidden under it; the line is there only in an inactive one.
     static let underBar: CGFloat = 2
-    static let radius: CGFloat = 16
-    static let padding: CGFloat = 16
+    /// Round the plate: its corner and the space between (6 + 12).
+    static let radius: CGFloat = Layout.titleCheckboxRadius + padding
+    static let padding: CGFloat = 12
+    /// Under the last words their line box already leaves some 5 pt of air, so
+    /// this looks as deep as `padding` does above the plate.
+    static let footPadding: CGFloat = 8
     static let cover: CGFloat = 72
     /// The space's plate, as big as a page's checkbox (owner 2026-12-22).
     static let chip = Layout.titleCheckboxSize
@@ -661,7 +665,7 @@ final class CardView: NSView {
         // Right under a bare name, its second line (owner 2026-12-22).
         let foot = words.isHidden ? end : end + Card.gap
         place.frame = NSRect(x: left, y: foot, width: wide, height: height(place))
-        return (place.frame.maxY + Card.padding).rounded(.up)
+        return (place.frame.maxY + Card.footPadding).rounded(.up)
     }
 
     /// The sign's cut: the cover's rect less the sign's own shape, grown by
