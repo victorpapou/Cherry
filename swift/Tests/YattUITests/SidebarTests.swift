@@ -517,7 +517,7 @@ final class SidebarTests: XCTestCase {
         let cards = try XCTUnwrap(page.list as? NSCollectionView)
         func firstCard() -> CGFloat? { cards.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame.minY }
         XCTAssertEqual(try XCTUnwrap(firstCard()), 2, accuracy: 0.1, "close under the bar and whole: at -1 it cut their top edge")
-        XCTAssertFalse(scene.window.titlebarAppearsTransparent, "the system blurs only under an ordinary bar")
+        XCTAssertTrue(scene.window.titlebarAppearsTransparent, "the band under the bar is ours, as the board's")
         XCTAssertGreaterThanOrEqual(knob.frame.minY, bar - 0.5)
         XCTAssertLessThanOrEqual(knob.frame.maxY, scroll.bounds.height - Layout.columnFooterHeight + 0.5)
         func ink(_ down: CGFloat) throws -> CGFloat {
@@ -531,7 +531,8 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(try ink(scroll.bounds.height - 4), 0, "the foot melts over the footer")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
         scroll.reflectScrolledClipView(scroll.contentView)
-        XCTAssertEqual(try ink(1), 1, "nothing of ours melts under the system's bar")
+        XCTAssertEqual(try ink(1), 1, "the cards go under the band whole")
+        XCTAssertTrue(page.subviews.contains { $0 is HeadVeil && !$0.isHidden && $0.frame.height == Layout.titlebarHeight })
 
         // Full screen has no bar over the page: below the controls, melting.
         let chrome = try XCTUnwrap(scene.window.delegate as? FullScreenChrome)
@@ -545,9 +546,9 @@ final class SidebarTests: XCTestCase {
         chrome.set(full: false)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(page.frame.minY, 0, accuracy: 0.5)
-        XCTAssertFalse(scene.window.titlebarAppearsTransparent)
+        XCTAssertTrue(scene.window.titlebarAppearsTransparent)
         scene.board.showLibrary(false)
-        XCTAssertTrue(scene.window.titlebarAppearsTransparent, "the board's bar is clear again")
+        XCTAssertTrue(scene.window.titlebarAppearsTransparent)
         XCTAssertNil(title.superview, "the name goes with the page")
     }
 

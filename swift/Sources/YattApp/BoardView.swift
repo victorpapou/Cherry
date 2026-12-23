@@ -298,7 +298,7 @@ final class BoardView: NSView {
             view.focusList()
         }
         columnsScroll.isHidden = on
-        headerRule.isHidden = on
+        if let library { addSubview(headerRule, positioned: .above, relativeTo: library) }
         dressBar()
         onLibraryShown?(on)
     }
@@ -333,10 +333,10 @@ final class BoardView: NSView {
         ])
     }
 
-    /// The archive's cards run up under the bar, where the system blurs them,
-    /// and it does so only under an ordinary bar (owner 2026-12-23). The
-    /// board's own bar stays clear. With no bar there the cards end below the
-    /// controls and melt.
+    /// The archive's cards run up under the bar, under the board's own band:
+    /// the system's edge draws under one scroll view and never under a row of
+    /// columns, so both heads are ours (owner 2026-12-23). With no bar there
+    /// the cards end below the controls and melt.
     private func dressBar() {
         placeFilter()
         libraryTop?.isActive = false
@@ -345,7 +345,8 @@ final class BoardView: NSView {
         }
         libraryTop?.isActive = true
         library?.runsUnderBar = !barAway
-        window?.titlebarAppearsTransparent = !barAway && library == nil
+        window?.titlebarAppearsTransparent = !barAway
+        headerRule.isHidden = library != nil && barAway
     }
 
     // MARK: - Cross-column focus (фаза 3b)

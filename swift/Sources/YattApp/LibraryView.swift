@@ -202,10 +202,31 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
             scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
             scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
             scroll.automaticallyAdjustsContentInsets = runsUnderBar
+            wearVeil()
             if !runsUnderBar {
                 scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Layout.columnFooterHeight, right: 0)
             }
         }
+    }
+
+    /// The page's own band over the cards under the bar: the board's, so the
+    /// two heads are one.
+    private var pageVeil: HeadVeil?
+
+    private func wearVeil() {
+        if pageVeil == nil, runsUnderBar {
+            let veil = HeadVeil()
+            veil.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(veil, positioned: .above, relativeTo: scroll)
+            NSLayoutConstraint.activate([
+                veil.topAnchor.constraint(equalTo: topAnchor),
+                veil.leadingAnchor.constraint(equalTo: leadingAnchor),
+                veil.trailingAnchor.constraint(equalTo: trailingAnchor),
+                veil.heightAnchor.constraint(equalToConstant: Layout.titlebarHeight),
+            ])
+            pageVeil = veil
+        }
+        pageVeil?.isHidden = !runsUnderBar
     }
 
     /// The archive's name, on the page and in its window.

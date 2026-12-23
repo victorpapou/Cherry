@@ -528,15 +528,15 @@ extension NSScrollView {
     var scrolledDown: CGFloat { contentView.bounds.minY + contentInsets.top }
 }
 
-/// Under a column's header, over its rows: they blur and pale beneath it as
-/// the archive's cards do under the bar. The system's own scroll edge draws
+/// Under a column's header and the archive page's bar, over what scrolls
+/// there: it blurs and pales beneath, the same on both (owner 2026-12-23). The system's own scroll edge draws
 /// under one scroll view of a row, never under all (macOS 27.3), so the
 /// board has this (owner 2026-12-23).
 // CUSTOM-VIEW: no system edge works over several columns.
 final class HeadVeil: NSView {
-    /// Set by eye and by pixel against the archive's bar: there words all but
-    /// go out while colours stay, hence the saturation.
-    static let radius: CGFloat = 3
+    /// Set by eye and by pixel against the system's bar: words go out under it
+    /// while colours stay, hence the saturation.
+    static let radius: CGFloat = 8
     static let saturation: CGFloat = 2
     /// Of the board's own colour over the blur; with no blur, all of it.
     static let cover: CGFloat = 0.8
@@ -577,7 +577,12 @@ final class HeadVeil: NSView {
     override func updateLayer() {
         guard !clear else { return }
         let blurs = layer?.backgroundFilters?.isEmpty == false
-        layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
+        // In the dark the system's bar stands a step lighter than the page.
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let base = dark ? Palette.contentBG.blended(withFraction: 0.04, of: .labelColor.withAlphaComponent(1)) : nil
+            layer?.backgroundColor = (base ?? Palette.contentBG).withAlphaComponent(blurs ? Self.cover : 1).cgColor
+        }
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
