@@ -323,6 +323,13 @@ final class DetailPaneView: NSView {
 
     private let pill = SubtasksPill()
     /// 1 with the subtasks folded into the pill, 0 with them on the page.
+    /// Where this page keeps its fold. Set before the page is shown.
+    var foldKey = SubtasksFold.key {
+        didSet {
+            foldPart = UserDefaults.standard.bool(forKey: foldKey) ? 1 : 0
+            foldTarget = foldPart
+        }
+    }
     private var foldPart: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var foldTarget: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var folding = false
@@ -454,15 +461,9 @@ final class DetailPaneView: NSView {
         return min(max(from, foot - height), last)
     }
 
-    @objc private func foldChanged(_ note: Notification) {
-        guard note.object as? DetailPaneView !== self else { return }
-        fold(SubtasksFold.isOn)
-    }
-
-    private func press(fold on: Bool) {
-        SubtasksFold.isOn = on
+    func press(fold on: Bool) {
+        UserDefaults.standard.set(on, forKey: foldKey)
         fold(on)
-        NotificationCenter.default.post(name: SubtasksFold.changed, object: self)
     }
 
     func canTurn(forward: Bool) -> Bool {
@@ -575,9 +576,6 @@ final class DetailPaneView: NSView {
             guard let self else { return }
             press(fold: foldTarget == 0)
         }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(foldChanged), name: SubtasksFold.changed, object: nil
-        )
         NotificationCenter.default.addObserver(
             self, selector: #selector(propsMoved), name: PropsLayout.changed, object: nil
         )

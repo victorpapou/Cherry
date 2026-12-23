@@ -112,14 +112,14 @@ final class NoteWindows: NSObject, NSWindowDelegate {
             pane.boxLead = red.convert(red.bounds, to: nil).minX - pane.sideInset
         }
         if let middle = window.standardWindowButton(.miniaturizeButton) {
-            // The words start at the second light's left edge; the title alone
-            // at the third one's, clear of the big checkbox (owner 2026-12-23).
+            // The words start at the second light's left edge.
             let light = middle.convert(middle.bounds, to: nil)
             pane.textStep = light.minX - pane.sideInset - Layout.letterBearing
         }
-        if let third = window.standardWindowButton(.zoomButton) {
-            pane.titleStep = third.convert(third.bounds, to: nil).minX - pane.sideInset - Layout.letterBearing
-        }
+        // The title stands by its box, wherever the lights put that.
+        pane.titleStep = pane.boxLead + Layout.pageCheckboxSize + Layout.pageTitleGap
+        // The window folds its subtasks on its own (owner 2026-12-23).
+        pane.foldKey = SubtasksFold.windowKey
         pane.show(taskId: taskId, column: column, store: store)
         window.makeKeyAndOrderFront(nil)
     }

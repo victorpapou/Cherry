@@ -4418,7 +4418,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         drawCheckbox(
             CGRect(x: 0, y: 0, width: Layout.checkboxSize, height: Layout.checkboxSize),
             frame: frame, in: context,
-            radius: Layout.titleCheckboxRadius * Layout.checkboxSize / Layout.titleCheckboxSize
+            radius: Layout.pageCheckboxRadius * Layout.checkboxSize / Layout.pageCheckboxSize
         )
         context.restoreGState()
     }

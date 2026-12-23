@@ -175,18 +175,17 @@ final class DetailPaneLayoutTests: XCTestCase {
             editor.convert(editor.textContainerOrigin, to: nil).x + Layout.checkboxSize / 2,
             red.convert(red.bounds, to: nil).midX, accuracy: 0.25
         )
-        let third = try XCTUnwrap(window.standardWindowButton(.zoomButton))
         // The side pane keeps the same places.
         XCTAssertEqual(editor.textStep, Layout.paneTextStep)
         XCTAssertEqual(editor.titleStep, Layout.paneTitleStep)
         XCTAssertEqual(editor.boxLead, Layout.paneBoxLead)
-        // The title starts at the third one's edge, the other words at its edge.
+        // The title stands by its big box, the other words at the second light.
         let middle = try XCTUnwrap(window.standardWindowButton(.miniaturizeButton))
         let style = try XCTUnwrap(editor.textStorage?.attribute(
             .paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         XCTAssertEqual(
-            editor.convert(editor.textContainerOrigin, to: nil).x + style.headIndent + Layout.letterBearing,
-            third.convert(third.bounds, to: nil).minX, accuracy: 0.25
+            editor.convert(editor.textContainerOrigin, to: nil).x + style.headIndent,
+            editor.convert(try XCTUnwrap(editor.titleCheckRect()), to: nil).maxX + Layout.pageTitleGap, accuracy: 0.25
         )
         XCTAssertEqual(
             editor.convert(editor.textContainerOrigin, to: nil).x + editor.textStep + Layout.letterBearing,
