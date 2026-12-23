@@ -131,6 +131,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         return (id, table.convert(table.rect(ofRow: row), to: nil))
     }
 
+    var isCarrying: Bool { table.busy }
+
     /// The ring a carried task paints round the row it would land in.
     func mark(_ id: String?) {
         guard isViewLoaded else { return }
@@ -876,28 +878,44 @@ extension MainWindowFactory.Scene {
         })
     }
 
-    /// The right click on the window's head; a tab keeps its own menu.
+    /// The right click where the spaces stand, the sidebar or the bar; a
+    /// space keeps its own menu (owner 2026-12-23).
     private func headMenu(_ event: NSEvent) -> Bool {
-        guard event.window === window, !FocusMode.isOn,
-              event.locationInWindow.y >= window.frame.height - Layout.titlebarHeight,
-              let content = window.contentView, let head = content.superview
+        guard event.window === window, takesPlaceMenu(at: event.locationInWindow), let content = window.contentView
         else { return false }
-        // A column's header standing in this row keeps its own menu.
-        if sequence(first: head.hitTest(event.locationInWindow), next: { $0?.superview })
-            .contains(where: { $0?.menu != nil }) {
-            return false
+        NSMenu.popUpContextMenu(placeMenu(), with: event, for: content)
+        return true
+    }
+
+    func takesPlaceMenu(at point: NSPoint) -> Bool {
+        guard !FocusMode.isOn, let head = window.contentView?.superview else { return false }
+        if sidebarShown {
+            guard let list = sidebar?.list, list.view.bounds.contains(list.view.convert(point, from: nil)) else { return false }
+            // A row in hand: the right click drops it back.
+            return !list.isCarrying && list.spaceRow(at: point) == nil
         }
-        let tabs = board.spaceTabs
-        if !board.tabScroller.isHidden,
-           head.hitTest(event.locationInWindow)?.isDescendant(of: board.tabScroller) == true,
-           tabs.tab(at: tabs.convert(event.locationInWindow, from: nil)) != nil {
-            return false
+        guard point.y >= window.frame.height - Layout.titlebarHeight else { return false }
+        let hit = head.hitTest(head.convert(point, from: nil))
+        // A column's header standing in this row keeps its own menu.
+        if sequence(first: hit, next: { $0?.superview }).contains(where: { $0?.menu != nil }) { return false }
+        return !(hit?.isDescendant(of: board.tabScroller) == true && board.spaceTabs.hasTab(at: point))
+    }
+
+    /// «Положение спейсов»: the bar or the sidebar, the present one ticked.
+    func placeMenu() -> NSMenu {
+        let places = NSMenu()
+        for (title, left) in [(L10n.Sidebar.placeTop, false), (L10n.Sidebar.placeLeft, true)] {
+            let item = ActionItem(title) { [weak self] in
+                guard let self, sidebarShown != left else { return }
+                setSidebar(left)
+            }
+            item.state = sidebarShown == left ? .on : .off
+            places.addItem(item)
         }
         let menu = NSMenu()
-        menu.addItem(ActionItem(sidebarShown ? L10n.Sidebar.hide : L10n.Sidebar.show) { [weak self] in
-            self?.toggleSidebar()
-        })
-        NSMenu.popUpContextMenu(menu, with: event, for: content)
-        return true
+        let item = NSMenuItem(title: L10n.Sidebar.place, action: nil, keyEquivalent: "")
+        item.submenu = places
+        menu.addItem(item)
+        return menu
     }
 }

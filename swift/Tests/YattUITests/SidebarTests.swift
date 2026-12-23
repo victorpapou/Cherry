@@ -463,6 +463,51 @@ final class SidebarTests: XCTestCase {
         }
     }
 
+    /// «Положение спейсов» (owner 2026-12-23) comes up where the spaces stand
+    /// and only there; a space keeps its own menu.
+    func test_the_position_menu_follows_the_spaces() throws {
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        defer { scene.window.orderOut(nil) }
+        func wait() { RunLoop.main.run(until: Date().addingTimeInterval(0.8)) }
+        func places() throws -> [NSMenuItem] {
+            let menu = scene.placeMenu()
+            XCTAssertEqual(menu.items.map(\.title), [L10n.Sidebar.place])
+            return try XCTUnwrap(menu.items.first?.submenu).items
+        }
+        func pick(_ item: NSMenuItem) { NSApp.sendAction(item.action!, to: item.target, from: item) }
+        wait()
+        let bar = scene.window.frame.height - Layout.titlebarHeight / 2
+        let tabs = scene.board.spaceTabs
+        let onTab = try XCTUnwrap((0..<400).map { NSPoint(x: CGFloat($0), y: bar) }
+            .first { tabs.hasTab(at: NSPoint(x: $0.x - 10, y: bar)) })
+        let free = NSPoint(x: 700, y: bar), board = NSPoint(x: 700, y: 200)
+        XCTAssertTrue(scene.takesPlaceMenu(at: free), "the bar")
+        XCTAssertFalse(scene.takesPlaceMenu(at: onTab), "a tab lost its own menu")
+        XCTAssertFalse(scene.takesPlaceMenu(at: board), "the board")
+        XCTAssertEqual(try places().map(\.state), [.on, .off])
+
+        pick(try places()[1])
+        wait()
+        XCTAssertTrue(scene.sidebarShown)
+        let list = try XCTUnwrap(scene.sidebar?.list)
+        let edge = list.view.convert(list.view.bounds, to: nil)
+        XCTAssertTrue(scene.takesPlaceMenu(at: NSPoint(x: edge.midX, y: edge.midY)), "the sidebar's empty middle")
+        XCTAssertTrue(scene.takesPlaceMenu(at: NSPoint(x: edge.maxX - 20, y: bar)), "the sidebar's head")
+        XCTAssertTrue(scene.takesPlaceMenu(at: NSPoint(x: edge.midX, y: edge.minY + 20)), "«Настройки»")
+        XCTAssertFalse(scene.takesPlaceMenu(at: free), "the bar has no spaces now")
+        let rows = (Int(edge.minY)...Int(edge.maxY)).map { NSPoint(x: edge.midX, y: CGFloat($0)) }
+        let row = try XCTUnwrap(rows.first { list.spaceRow(at: $0) != nil })
+        XCTAssertFalse(scene.takesPlaceMenu(at: row), "a space's row lost its own menu")
+        XCTAssertEqual(try places().map(\.state), [.off, .on])
+
+        pick(try places()[1])
+        XCTAssertTrue(scene.sidebarShown, "the ticked place moved the spaces")
+        pick(try places()[0])
+        wait()
+        XCTAssertFalse(scene.sidebarShown)
+    }
+
     /// After another space or a changed set of columns the names stood 4 pt
     /// above the bar's middle and the columns' lines stuck 8 pt out over the
     /// header's (owner 2026-12-23): new columns came with the low row's height.

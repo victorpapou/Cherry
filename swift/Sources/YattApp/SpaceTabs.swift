@@ -392,6 +392,11 @@ final class SpaceTabs: NSView {
     }
 
     /// Another space's tab under the point, with its frame in the window.
+    /// Any tab under this point of the window, the open one too.
+    func hasTab(at point: NSPoint) -> Bool {
+        !isHiddenOrHasHiddenAncestor && tabs.contains { $0.button.frame.contains(convert(point, from: nil)) }
+    }
+
     func tab(at point: NSPoint) -> (id: String, frame: NSRect)? {
         if let row = rowAt?(point), row.id != current { return row }
         // With the sidebar out the header's tabs are not there to be hit.

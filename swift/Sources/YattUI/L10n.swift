@@ -182,8 +182,9 @@ public enum L10n {
     /// Spaces: tabs, sheets, colours.
     public enum Sidebar {
         public static var title: String { L10n.text("menu-sidebar") }
-        public static var show: String { L10n.text("sidebar-show") }
-        public static var hide: String { L10n.text("sidebar-hide") }
+        public static var place: String { L10n.text("spaces-place") }
+        public static var placeTop: String { L10n.text("spaces-place-top") }
+        public static var placeLeft: String { L10n.text("spaces-place-left") }
         public static var settings: String { L10n.text("sidebar-settings") }
         public static var archive: String { L10n.text("sidebar-archive") }
         public static var archiveEmpty: String { L10n.text("sidebar-archive-empty") }
