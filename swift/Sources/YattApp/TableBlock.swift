@@ -114,15 +114,24 @@ enum TableMetrics {
         paragraph.maximumLineHeight = Typography.taskLineHeight
         return cells.map { row in
             row.enumerated().map { c, value in
-                // An empty last line still takes its height.
-                let measured = value.hasSuffix("\n") ? value + " " : value
-                let text = (measured as NSString).boundingRect(
+                // As drawn, without the signs of the marks.
+                // Main thread only, as the note's layout is.
+                nonisolated(unsafe) var drawn = NSAttributedString()
+                nonisolated(unsafe) let base: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: paragraph]
+                MainActor.assumeIsolated {
+                    // An empty last line still takes its height.
+                    let shown = NSMutableAttributedString(attributedString: PageMarks.shownLines(
+                        value.hasSuffix("\n") ? value + " " : value, attributes: base
+                    ))
+                    PageMarks.dress(shown)
+                    drawn = shown
+                }
+                let text = drawn.boundingRect(
                     with: NSSize(
                         width: max(1, columns[min(c, columns.count - 1)] - textInset(c) - inset),
                         height: .greatestFiniteMagnitude
                     ),
-                    options: .usesLineFragmentOrigin,
-                    attributes: [.font: font, .paragraphStyle: paragraph]
+                    options: .usesLineFragmentOrigin
                 )
                 return max(rowHeight, ceil(text.height) + rowHeight - Typography.taskLineHeight)
             }.max() ?? rowHeight
@@ -274,7 +283,9 @@ final class TableView: NSView, NSTextViewDelegate {
         let cells = flat
         return Dictionary(grouping: picked.keys.sorted()) { $0 / columns }.sorted { $0.key < $1.key }
             .map { _, line in
-                line.sorted().map { (cells[$0].string as NSString).substring(with: picked[$0]!) }
+                line.sorted().map {
+                    PageMarks.markdownLines(cells[$0].attributedString().attributedSubstring(from: picked[$0]!))
+                }
                     .joined(separator: "\t")
             }
             .joined(separator: "\n")
@@ -313,7 +324,7 @@ final class TableView: NSView, NSTextViewDelegate {
     }
 
     private var typed: [[String]] {
-        fields.map { $0.map(\.string) }
+        fields.map { $0.map { PageMarks.markdownLines($0.attributedString()) } }
     }
 
     /// Sends what is typed, the cell in focus included.
@@ -346,7 +357,7 @@ final class TableView: NSView, NSTextViewDelegate {
                 field.textContainer?.widthTracksTextView = true
                 field.isVerticallyResizable = false
                 field.insertionPointColor = Palette.textPrimary
-                field.string = value
+                field.textStorage?.setAttributedString(PageMarks.shownLines(value, attributes: [:]))
                 addSubview(field)
                 return field
             }
@@ -362,15 +373,15 @@ final class TableView: NSView, NSTextViewDelegate {
     }
 
     private func align() {
+        let words = fields.map { $0.map(\.string) }
         for (c, _) in (rows.first ?? []).enumerated() {
-            let right = TableMetrics.isNumeric(rows, column: c)
+            let right = TableMetrics.isNumeric(words, column: c)
             for (r, line) in fields.enumerated() where c < line.count {
                 let attributes = TableMetrics.attributes(header: r == 0, right: right)
                 let field = line[c]
+                field.base = attributes
                 field.typingAttributes = attributes
-                field.textStorage?.setAttributes(
-                    attributes, range: NSRange(location: 0, length: field.string.utf16.count)
-                )
+                field.dress()
             }
         }
     }
@@ -507,6 +518,7 @@ final class TableView: NSView, NSTextViewDelegate {
     /// The pointer the note should set over the table's own parts.
     func cursor(at point: NSPoint) -> NSCursor? {
         if boundary(at: point) != nil { return .resizeLeftRight }
+        if flat.contains(where: { $0.link(at: $0.convert(point, from: self)) != nil }) { return .pointingHand }
         let over = [addRowBar, addColumnBar, rowHandle, columnHandle].contains {
             $0.alphaValue > 0 && $0.frame.contains(point)
         }
@@ -778,6 +790,10 @@ final class TableView: NSView, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        if let cell = notification.object as? Cell, !cell.hasMarkedText() {
+            cell.formMark()
+            cell.dress()
+        }
         onResize?(typed)
         arrange()
     }
@@ -857,6 +873,57 @@ final class TableView: NSView, NSTextViewDelegate {
         weak var table: TableView?
         var row = 0
         var column = 0
+        var base: [NSAttributedString.Key: Any] = [:]
+        /// A single letter is being typed, not deleted or pasted.
+        private var typed = false
+
+        /// The column's plain dress, the marks over it; the marks stay.
+        func dress() {
+            guard let textStorage, !hasMarkedText() else { return }
+            textStorage.beginEditing()
+            textStorage.addAttributes(base, range: NSRange(location: 0, length: textStorage.length))
+            PageMarks.dress(textStorage)
+            textStorage.endEditing()
+        }
+
+        /// The closing sign of a mark has just been typed.
+        func formMark() {
+            guard typed, let textStorage, selectedRange().length == 0 else { return }
+            typed = false
+            let text = string as NSString
+            let caret = selectedRange().location
+            let line = text.lineRange(for: NSRange(location: caret, length: 0)).location
+            let head = textStorage.attributedSubstring(from: NSRange(location: line, length: caret - line))
+            guard let found = PageMarks.typed(head, attributes: base) else { return }
+            textStorage.replaceCharacters(
+                in: NSRange(location: line + found.range.location, length: found.range.length), with: found.shown
+            )
+            setSelectedRange(NSRange(location: line + found.range.location + found.shown.length, length: 0))
+            typingAttributes = base
+        }
+
+        func link(at point: NSPoint) -> URL? {
+            guard let textStorage else { return nil }
+            return PageMarks.links(in: textStorage).first { link in
+                SoftSelection.rects(self, link.range).contains { $0.contains(point) }
+            }?.url
+        }
+
+        /// The selection with its signs, as the note copies it.
+        private var spelled: String? {
+            guard let textStorage, selectedRange().length > 0 else { return nil }
+            let markdown = PageMarks.markdownLines(textStorage.attributedSubstring(from: selectedRange()))
+            return markdown == (string as NSString).substring(with: selectedRange()) ? nil : markdown
+        }
+
+        override func paste(_ sender: Any?) {
+            guard !hasMarkedText(), let text = Clipboard.board.string(forType: .string) else {
+                return super.paste(sender)
+            }
+            let shown = PageMarks.shownLines(text, attributes: base)
+            guard shown.string != text else { return super.paste(sender) }
+            insertText(shown, replacementRange: selectedRange())
+        }
 
         // The note's own selection, not the system's.
         override func drawBackground(in rect: NSRect) {
@@ -873,6 +940,11 @@ final class TableView: NSView, NSTextViewDelegate {
             super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
             SoftSelection.hush(self)
             needsDisplay = true
+            typingAttributes = base
+            if let textStorage, selectedRange().length == 0 {
+                let spans = PageMarks.typing(textStorage, at: selectedRange().location)
+                if !spans.isEmpty { typingAttributes[PageMarks.key] = spans }
+            }
         }
 
         override func didAddSubview(_ subview: NSView) {
@@ -887,6 +959,19 @@ final class TableView: NSView, NSTextViewDelegate {
 
         override func mouseDown(with event: NSEvent) {
             guard let table else { return super.mouseDown(with: event) }
+            // A click without a pull opens the link, as in the note.
+            if event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.command, .shift, .option, .control]),
+               let url = link(at: convert(event.locationInWindow, from: nil)), let window
+            {
+                while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+                    if next.type == .leftMouseUp {
+                        NSWorkspace.shared.open(url)
+                        return
+                    }
+                    if hypot(next.locationInWindow.x - event.locationInWindow.x,
+                             next.locationInWindow.y - event.locationInWindow.y) > 3 { break }
+                }
+            }
             if event.modifierFlags.contains(.command) {
                 table.toggle(row * table.rows[0].count + column)
                 window?.makeFirstResponder(self)
@@ -909,13 +994,29 @@ final class TableView: NSView, NSTextViewDelegate {
         }
 
         override func copy(_ sender: Any?) {
-            guard let many else { return super.copy(sender) }
+            guard let many else {
+                let markdown = spelled
+                super.copy(sender)
+                if let markdown {
+                    Clipboard.board.clearContents()
+                    Clipboard.board.setString(markdown, forType: .string)
+                }
+                return
+            }
             Clipboard.board.clearContents()
             Clipboard.board.setString(many.pickedText, forType: .string)
         }
 
         override func cut(_ sender: Any?) {
-            guard let many else { return super.cut(sender) }
+            guard let many else {
+                let markdown = spelled
+                super.cut(sender)
+                if let markdown {
+                    Clipboard.board.clearContents()
+                    Clipboard.board.setString(markdown, forType: .string)
+                }
+                return
+            }
             copy(sender)
             many.deletePicked()
         }
@@ -930,6 +1031,8 @@ final class TableView: NSView, NSTextViewDelegate {
 
         override func insertText(_ string: Any, replacementRange: NSRange) {
             many?.deletePicked()
+            typed = (string as? String)?.count == 1
+            defer { typed = false }
             super.insertText(string, replacementRange: replacementRange)
         }
 

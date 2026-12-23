@@ -41,6 +41,25 @@ enum PageMarks {
         return result
     }
 
+    /// Several lines, as a table's cell holds them.
+    static func shownLines(_ text: String, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        for (index, line) in text.components(separatedBy: "\n").enumerated() {
+            if index > 0 { result.append(NSAttributedString(string: "\n", attributes: attributes)) }
+            result.append(shown(line, attributes: attributes))
+        }
+        return result
+    }
+
+    static func markdownLines(_ text: NSAttributedString) -> String {
+        var start = 0
+        return text.string.components(separatedBy: "\n").map { line in
+            let length = line.utf16.count
+            defer { start += length + 1 }
+            return markdown(text.attributedSubstring(from: NSRange(location: start, length: length)))
+        }.joined(separator: "\n")
+    }
+
     private static func parse(
         _ text: [Character], _ spans: [Span], into result: NSMutableAttributedString,
         attributes: [NSAttributedString.Key: Any]
