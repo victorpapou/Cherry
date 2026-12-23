@@ -19,8 +19,8 @@ private enum Card {
     /// active window's bar draws no line, so nothing stands in for an edge
     /// hidden under it; the line is there only in an inactive one.
     static let underBar: CGFloat = 2
-    /// Round the plate: its corner and the space between (6 + 14).
-    static let radius: CGFloat = Layout.titleCheckboxRadius + padding
+    /// The owner's pick (2026-12-23).
+    static let radius: CGFloat = 16
     static let padding: CGFloat = 14
     /// Under the last words their line box already leaves some 5 pt of air, so
     /// this looks as deep as `padding` does above the plate.
