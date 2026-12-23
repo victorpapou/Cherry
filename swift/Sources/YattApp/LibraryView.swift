@@ -59,9 +59,8 @@ private enum Card {
     /// words of them all start at one edge (owner 2026-12-23).
     static let signGap: CGFloat = 5
     static let lead = bearing + box + signGap
-    /// How deep the window's foot melts, and the head of both: low and light,
-    /// the bar above it is empty already (owner 2026-12-23).
-    static let melt: CGFloat = 32
+    /// How deep the head melts: low and light, the bar above it is empty
+    /// already (owner 2026-12-23).
     static let headMelt: CGFloat = 14
 
     /// The card's one way to set words.
@@ -147,8 +146,6 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.contentInsets.bottom = Layout.columnFooterHeight
         scroll.fadeTop = Card.headMelt
         scroll.growsTop = true
-        scroll.fadeBottom = Layout.columnFooterHeight + 16
-        scroll.clearBottom = Layout.columnFooterHeight * 0.25 / scroll.fadeBottom
         filter.spaces = { [weak self] in self?.store.spaces.map { ($0.id, $0.name) } ?? [] }
         filter.onChange = { [weak self] in
             self?.reload()
@@ -279,9 +276,6 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     /// In the plate the cards end at its foot, with no bar to clear.
     func fitFoot() {
         scroll.contentInsets.bottom = 0
-        scroll.fadeBottom = Card.melt
-        scroll.clearBottom = 0
-        scroll.growsBottom = true
         scroll.knobStop = CommandPalette.scrollStop
     }
 

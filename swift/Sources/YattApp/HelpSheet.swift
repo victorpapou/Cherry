@@ -369,7 +369,6 @@ final class HelpSheetController: NSViewController, NSTableViewDataSource, NSTabl
 
         let scroll = SoftScrollView()
         scroll.fadeTop = 24
-        scroll.fadeBottom = Metrics.footFade
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Metrics.footFade, right: 0)
         // The list runs edge to edge, so the scroller sits at the window's

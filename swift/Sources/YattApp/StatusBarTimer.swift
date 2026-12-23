@@ -343,6 +343,7 @@ struct MenuPanel: View {
                         }
                     }
                 }
+                .footMelt()
                 .frame(height: min(CGFloat(model.tasks.count) * (MenuTask.height + Layout.rowGap) - Layout.rowGap, 240))
             }
         }

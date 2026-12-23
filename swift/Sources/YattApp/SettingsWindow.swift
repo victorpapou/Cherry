@@ -880,7 +880,6 @@ private struct SettingsView: View {
     /// 2026-12-18).
     let header: CGFloat
     let cut: CGFloat
-    private static let foot: CGFloat = 24
     /// Air under the last card at the end of the scroll.
     private static let tail: CGFloat = 96
     static let side: CGFloat = 24
@@ -939,14 +938,12 @@ private struct SettingsView: View {
             .allowsHitTesting(model.page == page)
             .accessibilityHidden(model.page != page)
             // A hard edge at the rule under the tab bar — the pages do not
-            // melt under the tabs (owner 2026-12-18); at the foot the note
-            // still melts.
+            // melt under the tabs (owner 2026-12-18); the foot is everyone's.
+            .footMelt()
             .mask {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: cut)
                     Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.foot)
                 }
             }
         }

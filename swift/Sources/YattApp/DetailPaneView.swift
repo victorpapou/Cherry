@@ -142,7 +142,10 @@ final class DetailPaneView: NSView {
     private static let fadeSmear: CGFloat = 32
 
     private func fadeHead() {
-        guard fadeTop > 0, scrollView.bounds.height > fadeTop else { return }
+        guard fadeTop > 0, scrollView.bounds.height > fadeTop + FootMelt.height else {
+            scrollView.layer?.mask = nil
+            return
+        }
         scrollView.wantsLayer = true
         if bleeds {
             // The page shows above the scroll view, up to the window's edge,
@@ -176,10 +179,12 @@ final class DetailPaneView: NSView {
         // Eased all the way: no edge where it starts or ends (owner
         // 2026-12-14: «плавно размажь»).
         let height = frame.height
+        let foot = FootMelt.stops(room: height, left: scrollView.scrollLeft)
         let steps = (0...8).map { CGFloat($0) / 8 }
         topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
-            + [NSColor.black.cgColor]
-        topFade.locations = steps.map { NSNumber(value: Double((clear + (whole - clear) * $0) / height)) } + [1]
+            + foot.map(\.color)
+        topFade.locations = (steps.map { (clear + (whole - clear) * $0) / height } + foot.map { max($0.place, whole / height) })
+            .map { NSNumber(value: Double($0)) }
         scrollView.layer?.mask = topFade
         CATransaction.commit()
     }

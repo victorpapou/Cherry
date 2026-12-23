@@ -240,7 +240,6 @@ final class ReleaseHistoryController: NSViewController {
         let scroll = SoftScrollView()
         scroll.fadeTop = Metrics.topFade
         scroll.fadeTopOffset = Metrics.topFadeOffset
-        scroll.fadeBottom = Metrics.footFade
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsets(
             // The top fades by the stack's own inset; the foot's inset

@@ -146,6 +146,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         scrollView.documentView = editor
         addSubview(scrollView)
         addSubview(headVeil, positioned: .above, relativeTo: scrollView)
+        scrollView.onMove = { [weak self] in self?.meltFoot() }
         addSubview(header, positioned: .above, relativeTo: headVeil)
 
         editor.onUpOut = { [weak self] x in
@@ -166,11 +167,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
 
-    /// What is left of a row at the very foot: it darkens there and is never
-    /// gone (owner 2026-12-23).
-    static let footInk: CGFloat = 0.2
-
-    /// The rows run on under the footer and pale there, not cut off.
+    /// The rows run on under the footer and pale there, not cut off
+    /// (`FootMelt`).
     private func fadeFooter() {
         scrollView.automaticallyAdjustsContentInsets = false
         // What stood under the header stays there as its foot moves.
@@ -181,23 +179,20 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: down - headHeight))
             scrollView.reflectScrolledClipView(clip)
         }
+        meltFoot()
+    }
+
+    private func meltFoot() {
         scrollView.wantsLayer = true
-        guard footer > 0, scrollView.bounds.height > footer else {
-            scrollView.layer?.mask = nil
-            return
-        }
-        let height = scrollView.bounds.height
-        // Palest at the very foot, solid a little above the footer's room.
-        let pale = NSColor.black.withAlphaComponent(Self.footInk).cgColor
-        let low = footer * 0.25, high = footer + 16
+        let stops = FootMelt.stops(room: scrollView.bounds.height, left: scrollView.scrollLeft)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         footerFade.frame = scrollView.bounds
-        // The scroll view is flipped: 1 is its foot.
-        footerFade.startPoint = CGPoint(x: 0.5, y: 1)
-        footerFade.endPoint = CGPoint(x: 0.5, y: 0)
-        footerFade.colors = [pale, pale, NSColor.black.cgColor, NSColor.black.cgColor]
-        footerFade.locations = [0, NSNumber(value: Double(low / height)), NSNumber(value: Double(high / height)), 1]
+        // The scroll view is flipped: 0 is its head.
+        footerFade.startPoint = CGPoint(x: 0.5, y: 0)
+        footerFade.endPoint = CGPoint(x: 0.5, y: 1)
+        footerFade.colors = [NSColor.black.cgColor] + stops.map(\.color)
+        footerFade.locations = [0] + stops.map { NSNumber(value: Double($0.place)) }
         scrollView.layer?.mask = footerFade
         CATransaction.commit()
     }
@@ -593,6 +588,13 @@ private final class ColumnScrollView: NSScrollView {
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
     private var sideways: Bool?
     private var travel = CGSize.zero
+    /// Scrolled, or its rows grew or shrank.
+    var onMove: (() -> Void)?
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        onMove?()
+    }
 
     override func scrollWheel(with event: NSEvent) {
         // The board hears the fingers land and leave, whichever way they go:

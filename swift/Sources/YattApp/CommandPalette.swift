@@ -564,7 +564,7 @@ final class PaletteWindow: NSObject {
 /// The palette's list. The knob stops clear of the plate's round corner at the
 /// foot; at the head, under the search line, it runs to the rule (owner
 /// 2026-12-22).
-final class PaletteScroll: NSScrollView {
+final class PaletteScroll: SoftScrollView {
     override func tile() {
         super.tile()
         stopKnob(at: CommandPalette.scrollStop, top: CommandPalette.scrollHead)

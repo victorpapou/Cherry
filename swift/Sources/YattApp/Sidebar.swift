@@ -191,7 +191,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             onMoveSpace?(store.spaces[from].id, to)
         }
         table.onLanded = { [weak self] in self?.reload() }
-        let scroll = NSScrollView()
+        let scroll = SoftScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
