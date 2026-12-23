@@ -98,8 +98,11 @@ final class PlaceLabel: NSView {
 /// Two chevrons: the neighbours on the open task's own level
 /// (owner 2026-12-22, in place of the two-finger swipe).
 final class PaneStepper: NSView {
-    static let side = Layout.titlebarItemSize
+    /// A half is narrowed from the seam's side only: its sign keeps the
+    /// distance to the outer edge and stands nearer the other.
+    static let side = Layout.titlebarItemSize - 4
     static let width = 2 * side + GlassIsland.split
+    private static let lean: CGFloat = 2
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
@@ -139,7 +142,7 @@ final class PaneStepper: NSView {
         ])
         for button in [up, down] {
             button.widthAnchor.constraint(equalToConstant: Self.side).isActive = true
-            button.heightAnchor.constraint(equalToConstant: Self.side).isActive = true
+            button.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize).isActive = true
         }
         set(nil)
     }
@@ -152,6 +155,8 @@ final class PaneStepper: NSView {
         // The footer's pair stands 3 apart.
         upInk.frame = up.frame
         downInk.frame = down.frame
+        up.setBoundsOrigin(NSPoint(x: -Self.lean, y: 0))
+        down.setBoundsOrigin(NSPoint(x: Self.lean, y: 0))
     }
 
     private func paintInk() {

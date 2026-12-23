@@ -18,7 +18,7 @@ final class TimerBar: NSView, PointerZones {
 
     static let height: CGFloat = 36
     /// A segment's hover fill inside an island, the tomato's.
-    static let segment = NSSize(width: height - 6, height: height - 2 * GlassIsland.inset)
+    static let segment = NSSize(width: height - 8, height: height - 2 * GlassIsland.inset)
 
     private let island = GlassIsland()
     /// The stopwatch apart from the pomodoro, at rest: an island of its own.
@@ -47,7 +47,7 @@ final class TimerBar: NSView, PointerZones {
         skip.run = { [weak self] in self?.onSkip?() }
         stop.run = { [weak self] in self?.onStop?() }
         chevron.set(symbol: "chevron.down", title: nil, tip: L10n.TimerBar.durations, size: 9)
-        chevron.fixedWidth = 20
+        chevron.fixedWidth = 18
         chevron.padding.right = 2
         chevron.tint = Palette.textSecondary
         skip.set(symbol: "forward.end.fill", title: nil, tip: L10n.TimerBar.skipBreak)
@@ -361,8 +361,8 @@ final class FillView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let outer = bounds.height / 2
-        let left = inner == .left ? 6 : outer
-        let right = inner == .right ? 6 : outer
+        let left = inner == .left ? GlassIsland.seam : outer
+        let right = inner == .right ? GlassIsland.seam : outer
         let path = NSBezierPath.smooth(bounds, left: left, right: right)
         HoverBurn.color(for: self, pressed: pressed).setFill()
         path.fill()
@@ -385,6 +385,9 @@ final class GlassIsland: NSView {
     static let inset: CGFloat = 4
     private static let ruleRoom: CGFloat = 5
     static let split: CGFloat = 3
+    /// The corners a joined pair turns to its seam, in the footer and in the
+    /// task head alike.
+    static let seam: CGFloat = 4
     private let surface: NSView
     private let buttons = NSView()
     private var rules: [RuleView] = []
