@@ -2,7 +2,7 @@ import AppKit
 import YattUI
 
 /// Marks inside a line of the page: bold, italic, struck, underlined,
-/// highlighted, code and `[words](address)` links. The page stores markdown;
+/// highlighted and code. A `[words](address)` link is the link chip. The page stores markdown;
 /// the editor shows the words in their dress, without the signs.
 ///
 /// Every span remembers the sign it was written with, so text that was not
@@ -11,20 +11,18 @@ import YattUI
 enum PageMarks {
     static let key = NSAttributedString.Key("cherry.marks")
 
-    enum Kind { case bold, italic, strike, underline, highlight, code, link }
+    enum Kind { case bold, italic, strike, underline, highlight, code }
 
     /// One stretch of a mark. A class: two spans side by side stay two.
     final class Span: NSObject {
         let kind: Kind
         let open: String
         let close: String
-        let url: URL?
 
-        init(_ kind: Kind, _ open: String, _ close: String, url: URL? = nil) {
+        init(_ kind: Kind, _ open: String, _ close: String) {
             self.kind = kind
             self.open = open
             self.close = close
-            self.url = url
         }
     }
 
@@ -48,10 +46,12 @@ enum PageMarks {
             if index > 0 { result.append(NSAttributedString(string: "\n", attributes: attributes)) }
             result.append(shown(line, attributes: attributes))
         }
+        PageLinks.form(result, attributes: attributes, caret: 0, all: true)
         return result
     }
 
     static func markdownLines(_ text: NSAttributedString) -> String {
+        let text = PageLinks.plain(text)
         var start = 0
         return text.string.components(separatedBy: "\n").map { line in
             let length = line.utf16.count
@@ -87,8 +87,15 @@ enum PageMarks {
             } else if let link = link(text, at) {
                 put(plain, spans)
                 plain = ""
-                let span = Span(.link, "[", "](\(link.address))", url: link.url)
-                parse(Array(text[at + 1..<link.label]), spans + [span], into: result, attributes: attributes)
+                let inner = NSMutableAttributedString()
+                parse(Array(text[at + 1..<link.label]), [], into: inner, attributes: [:])
+                let chip = NSMutableAttributedString(attachment: PageLinks.Attachment(
+                    source: String(text[at..<link.end]), url: link.url, name: PageLinks.plain(inner).string
+                ))
+                var own = attributes
+                if !spans.isEmpty { own[key] = spans }
+                chip.addAttributes(own, range: NSRange(location: 0, length: chip.length))
+                result.append(chip)
                 at = link.end
             } else if let found = pair(text, at) {
                 put(plain, spans)
@@ -168,7 +175,7 @@ enum PageMarks {
     }
 
     /// `[words](address)`; a picture (`![`) is not a link.
-    private static func link(_ text: [Character], _ at: Int) -> (label: Int, end: Int, address: String, url: URL)? {
+    private static func link(_ text: [Character], _ at: Int) -> (label: Int, end: Int, url: URL)? {
         guard text[at] == "[", at == 0 || text[at - 1] != "!" else { return nil }
         var label = at + 1
         while label < text.count, text[label] != "]", text[label] != "[" { label += 1 }
@@ -187,7 +194,7 @@ enum PageMarks {
         let address = String(text[label + 2..<end])
         guard let url = URL(string: address), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")
         else { return nil }
-        return (label, end + 1, address, url)
+        return (label, end + 1, url)
     }
 
     // MARK: - Text to markdown
@@ -195,6 +202,7 @@ enum PageMarks {
     /// One line back as markdown. Spaces at the edges of a span stay outside
     /// its signs, or it would not read back.
     static func markdown(_ line: NSAttributedString) -> String {
+        let line = PageLinks.plain(line)
         var runs: [(text: String, spans: [Span])] = []
         line.enumerateAttribute(key, in: NSRange(location: 0, length: line.length)) { value, range, _ in
             runs.append(((line.string as NSString).substring(with: range), value as? [Span] ?? []))
@@ -243,6 +251,12 @@ enum PageMarks {
                !("*_".contains(first) && (before?.isLetter == true || before?.isNumber == true))
             {
                 let shown = shown(tail, attributes: attributes)
+                // A named link has just been closed: it is the chip.
+                if first == "[", tail.hasSuffix(")"), shown.length == 1,
+                   shown.attribute(.attachment, at: 0, effectiveRange: nil) is PageLinks.Attachment
+                {
+                    return (NSRange(location: index.utf16Offset(in: text), length: tail.utf16.count), shown)
+                }
                 // The whole tail is one span.
                 var whole = NSRange()
                 if shown.length > 0, shown.string != tail,
@@ -267,31 +281,18 @@ enum PageMarks {
     }
 
     /// What is typed at `caret` carries the marks of the letter before it; a
-    /// link or a code span ends with its last letter.
+    /// code span ends with its last letter.
     static func typing(_ text: NSAttributedString, at caret: Int) -> [Span] {
         guard caret > 0, caret <= text.length, (text.string as NSString).character(at: caret - 1) != 10,
               let before = text.attribute(key, at: caret - 1, effectiveRange: nil) as? [Span]
         else { return [] }
         let after = caret < text.length ? text.attribute(key, at: caret, effectiveRange: nil) as? [Span] : nil
         return before.filter { span in
-            (span.kind != .link && span.kind != .code) || after?.contains { $0 === span } == true
+            span.kind != .code || after?.contains { $0 === span } == true
         }
     }
 
     // MARK: - Dress
-
-    static func links(in text: NSAttributedString) -> [(range: NSRange, url: URL)] {
-        var found: [(range: NSRange, url: URL)] = []
-        text.enumerateAttribute(key, in: NSRange(location: 0, length: text.length)) { value, range, _ in
-            guard let url = (value as? [Span])?.compactMap(\.url).first else { return }
-            if let last = found.last, NSMaxRange(last.range) == range.location, last.url == url {
-                found[found.count - 1].range.length += range.length
-            } else {
-                found.append((range, url))
-            }
-        }
-        return found
-    }
 
     /// Over the plain dress `restyle` has just laid: fonts and lines.
     static func dress(_ text: NSMutableAttributedString) {
@@ -323,11 +324,8 @@ enum PageMarks {
             if kinds.contains(.strike) {
                 text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             }
-            if kinds.contains(.underline) || kinds.contains(.link) {
+            if kinds.contains(.underline) {
                 text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-            }
-            if kinds.contains(.link) {
-                text.addAttribute(.foregroundColor, value: NSColor.linkColor, range: range)
             }
         }
     }

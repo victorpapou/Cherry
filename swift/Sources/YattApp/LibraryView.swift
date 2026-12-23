@@ -553,6 +553,13 @@ final class CardView: NSView {
                 continue
             }
             let words = NSMutableAttributedString(attributedString: PageMarks.shown(text, attributes: [:]))
+            words.enumerateAttribute(
+                .attachment, in: NSRange(location: 0, length: words.length), options: .reverse
+            ) { value, range, _ in
+                if let chip = value as? PageLinks.Attachment {
+                    words.replaceCharacters(in: range, with: PageLinks.short(chip.name ?? chip.source))
+                }
+            }
             for link in PageLinks.find(in: words.string).reversed()
             where words.attribute(PageMarks.key, at: link.range.location, effectiveRange: nil) == nil {
                 words.replaceCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))

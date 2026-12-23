@@ -17,20 +17,23 @@ enum PageLinks {
     final class Attachment: NSTextAttachment {
         let source: String
         let url: URL
+        /// The words of a `[words](address)` link; `nil` for a bare address.
+        let name: String?
         /// What it was drawn with: a later answer means a new chip.
         let meta: LinkMeta.Page?
 
         @MainActor
-        init(source: String, url: URL) {
+        init(source: String, url: URL, name: String? = nil) {
             self.source = source
             self.url = url
+            self.name = name
             let meta = LinkMeta.page(url)
             self.meta = meta
             super.init(data: nil, ofType: nil)
             // A point under the text around it, on the same baseline.
             let line = NSFont.systemFont(ofSize: Typography.taskSize)
             let font = NSFont.systemFont(ofSize: Typography.taskSize - 1, weight: .regular)
-            let label = PageLinks.label(url, title: meta?.title) as NSString
+            let label = (name.map(PageLinks.short) ?? PageLinks.label(url, title: meta?.title)) as NSString
             let favicon = meta?.icon ?? LinkMeta.siteIcon(url)
             let icon: CGFloat = 16, gap: CGFloat = 5, trail: CGFloat = 11
             let lead = (PageLinks.height - icon) / 2 + 2
@@ -88,7 +91,11 @@ enum PageLinks {
             if name.hasSuffix("/") { name.removeLast() }
             name = name.removingPercentEncoding ?? name
         }
-        return name.count > limit ? name.prefix(limit - 1) + "…" : name
+        return short(name)
+    }
+
+    static func short(_ name: String) -> String {
+        name.count > limit ? name.prefix(limit - 1) + "…" : name
     }
 
     /// The first line of the title (X puts likes and replies under it),
@@ -116,7 +123,7 @@ enum PageLinks {
             }
         }
         for (range, chip) in stale {
-            let fresh = NSMutableAttributedString(attachment: Attachment(source: chip.source, url: chip.url))
+            let fresh = NSMutableAttributedString(attachment: Attachment(source: chip.source, url: chip.url, name: chip.name))
             fresh.addAttributes(attributes, range: NSRange(location: 0, length: fresh.length))
             if let spans = storage.attribute(PageMarks.key, at: range.location, effectiveRange: nil) {
                 fresh.addAttribute(PageMarks.key, value: spans, range: NSRange(location: 0, length: fresh.length))
@@ -151,8 +158,8 @@ enum PageLinks {
             guard all || closed else { continue }
             let spans = storage.attribute(PageMarks.key, at: link.range.location, effectiveRange: nil)
                 as? [PageMarks.Span] ?? []
-            // A named link and code keep their letters.
-            if spans.contains(where: { $0.kind == .link || $0.kind == .code }) { continue }
+            // Code keeps its letters.
+            if spans.contains(where: { $0.kind == .code }) { continue }
             let chip = NSMutableAttributedString(
                 attachment: Attachment(source: text.substring(with: link.range), url: link.url)
             )
@@ -197,6 +204,16 @@ enum PageLinks {
                 x: $0.minX + 1.5, y: $0.minY + Typography.taskLineHeight / 2 - 1 - height / 2,
                 width: $0.width - 3, height: height
             )
+        }
+    }
+
+    /// The capsules under the chips of `view`.
+    static func drawPlates(in view: NSTextView, hovered: NSRange?) {
+        for link in view.textStorage.map(chips) ?? [] {
+            fill(in: view.window, hovered: link.range == hovered).setFill()
+            for plate in plates(view, link.range) {
+                NSBezierPath.smooth(plate, radius: plate.height / 2).fill()
+            }
         }
     }
 
