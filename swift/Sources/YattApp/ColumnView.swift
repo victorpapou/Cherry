@@ -1571,6 +1571,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
         let overlay = DecorationOverlay(frame: bounds)
         overlay.owner = self
+        // The tear lines run past the editor to the page's edges.
+        overlay.clipsToBounds = false
         overlay.autoresizingMask = [.width, .height]
         // Drawn anew at every size: stretched old pixels slid the note marks
         // away from their words while the window was pulled.
@@ -3233,7 +3235,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let depth = CGFloat(visualDepth(index))
         return CGRect(
             x: originX + checkboxLead + depth * Layout.nestingStep,
-            y: lineTop + (lineHeight(index) - size) / 2,
+            y: lineTop + (lineHeight(index) - size) / 2 - Layout.rowCheckboxRise,
             width: size, height: size
         )
     }
@@ -3242,29 +3244,18 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// between the last property and the note.
     private static let tearLift: CGFloat = 4
 
-    /// The dotted line under the properties, as a tear-off sheet's
+    /// The dotted line under the properties and over «Подзадачи», as a
+    /// tear-off sheet's, from one edge of the page to the other
     /// (owner 2026-12-23).
-    private func drawTearLine(y: CGFloat, originX: CGFloat) {
+    private func drawTearLine(y: CGFloat) {
+        let sheet = enclosingScrollView?.documentView
+        let span = sheet.map { convert($0.bounds, from: $0) } ?? bounds
         let path = NSBezierPath()
-        path.move(to: NSPoint(x: originX + 1, y: y))
-        path.line(to: NSPoint(x: bounds.width - Self.pageEdge - 1, y: y))
+        path.move(to: NSPoint(x: span.minX + 3, y: y))
+        path.line(to: NSPoint(x: span.maxX - 3, y: y))
         path.lineWidth = 2
         path.lineCapStyle = .round
         path.setLineDash([0, 6], count: 2, phase: 0)
-        Palette.divider.setStroke()
-        path.stroke()
-    }
-
-    /// The dashed rule over «Подзадачи 2/3», which is the pane's own pill
-    /// lying on the page. `top` is where the note's room ends.
-    private func drawSubtasksRule(top: CGFloat, originX: CGFloat) {
-        let y = top + Self.subtasksRuleTop + 0.5
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: originX, y: y))
-        path.line(to: NSPoint(x: bounds.width - Self.pageEdge, y: y))
-        path.lineWidth = 1
-        path.lineCapStyle = .round
-        path.setLineDash([4, 4], count: 2, phase: 0)
         Palette.divider.setStroke()
         path.stroke()
     }
@@ -3526,7 +3517,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let rect = isPlaceholder
             ? CGRect(
                 x: origin.x + checkboxLead,
-                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
                 width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
             )
             : checkboxRect(rowIndex, lineTop: origin.y, originX: origin.x)
@@ -3553,14 +3544,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         if rowIndex >= 0, isTitleRow(rowIndex), props != nil {
             drawTearLine(
-                y: noteTop(titleTop: origin.y, textHeight: textHeight) - Self.noteGap - Self.tearLift,
-                originX: origin.x
+                y: noteTop(titleTop: origin.y, textHeight: textHeight) - Self.noteGap - Self.tearLift
             )
         }
         if rowIndex >= 0, isTitleRow(rowIndex), !folded {
-            drawSubtasksRule(
-                top: noteTop(titleTop: origin.y, textHeight: textHeight) + noteHeight,
-                originX: origin.x
+            drawTearLine(
+                y: noteTop(titleTop: origin.y, textHeight: textHeight) + noteHeight + Self.subtasksRuleTop
             )
         }
         // A lifted row leaves its connector behind.
@@ -3662,7 +3651,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         origin: CGPoint,
         in context: CGContext
     ) {
-        let centerY = origin.y + Typography.taskLineHeight / 2
+        let centerY = origin.y + Typography.taskLineHeight / 2 - Layout.rowCheckboxRise
         // Path AB20B530: y=2.5 в Stack 2 (0,24) — 26.5 от верха текста
         // родителя, т.е. на 2.5 ниже низа первой строки.
         let treeLineTopOffset: CGFloat = 2.5
@@ -4195,7 +4184,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             {
                 let rect = CGRect(
                     x: origin.x + checkboxLead,
-                    y: origin.y + lineTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                    y: origin.y + lineTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
                     width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
                 )
                 drawCheckbox(rect, state: .placeholder, in: context)
@@ -4208,7 +4197,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let origin = textContainerOrigin
             let rect = CGRect(
                 x: origin.x + checkboxLead,
-                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
                 width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
             )
             drawCheckbox(rect, state: .placeholder, in: context)
@@ -4374,7 +4363,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 // empty column): show its checkbox right away.
                 let rect = CGRect(
                     x: origin.x + self.checkboxLead,
-                    y: origin.y + frame.minY + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                    y: origin.y + frame.minY + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
                     width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
                 )
                 self.drawCheckbox(rect, state: .unchecked, in: context)
@@ -4434,7 +4423,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let viewTop = origin.y + placeholderLineTop()
         let rect = CGRect(
             x: origin.x + checkboxLead,
-            y: viewTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+            y: viewTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2 - Layout.rowCheckboxRise,
             width: Layout.rowCheckboxSize,
             height: Layout.rowCheckboxSize
         )

@@ -310,6 +310,7 @@ struct TaskPropsView: View {
     @State private var carry: RowCarry?
     @State private var dressing: PropKind?
     @State private var over = false
+    @State private var onHeading = false
     /// The row whose sign and name are under the pointer: its sign is the handle.
     @State private var grip: PropKind?
 
@@ -339,7 +340,7 @@ struct TaskPropsView: View {
     }
 
     private static let sign: CGFloat = 12
-    private static let signGap: CGFloat = 5
+    private static let signGap: CGFloat = 7
     private static let rowSign: CGFloat = 16
     private static let rowSignGap = signGap - (rowSign - sign) / 2
 
@@ -353,10 +354,14 @@ struct TaskPropsView: View {
                     .font(.system(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(layout.folded ? -90 : 0))
                     .animation(.smooth(duration: Motion.Time.normal), value: layout.folded)
+                    // Folded and left alone, the word stands by itself
+                    // (owner 2026-12-23).
+                    .opacity(layout.folded && !onHeading ? 0 : 1)
             }
             .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
+        .onHover { now in withAnimation(.smooth(duration: Motion.Time.faster)) { onHeading = now } }
         .frame(height: TaskProps.row)
         // Sign and word together start where the title's words do.
         .padding(.leading, titleStep)

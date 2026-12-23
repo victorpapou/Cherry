@@ -191,6 +191,9 @@ public enum Layout {
     public static let rowCheckboxSize: CGFloat = 20
     public static let rowCheckboxRadius: CGFloat = 6
     public static let rowCheckboxGap: CGFloat = 8
+    /// A row's words ride above the line's middle; the 20 pt box goes up with
+    /// them, or it hung under the baseline (owner 2026-12-23).
+    public static let rowCheckboxRise: CGFloat = 1
     /// The page's big box, and the space's plate as big: a touch squarer than
     /// the small one grown would be (owner 2026-12-22).
     public static let titleCheckboxRadius: CGFloat = 6
