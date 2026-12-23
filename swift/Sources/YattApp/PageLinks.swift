@@ -8,6 +8,18 @@ import YattUI
 enum PageLinks {
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     private static let limit = 32
+    /// A longer name melts away inside the chip (owner 2026-12-24).
+    static let textWidth: CGFloat = 220
+    private static let fade: CGFloat = 32
+    /// Solid to clear, eased: no line where the fade begins or ends.
+    private static var melt: NSGradient? {
+        let steps = (0...8).map { CGFloat($0) / 8 }
+        var at = steps
+        return NSGradient(
+            colors: steps.map { NSColor.black.withAlphaComponent(1 - $0 * $0 * (3 - 2 * $0)) },
+            atLocations: &at, colorSpace: .deviceRGB
+        )
+    }
     /// The chip is a capsule of this height, the icon almost filling it.
     static let height: CGFloat = 24
 
@@ -33,11 +45,12 @@ enum PageLinks {
             // A point under the text around it, on the same baseline.
             let line = NSFont.systemFont(ofSize: Typography.taskSize)
             let font = NSFont.systemFont(ofSize: Typography.taskSize - 1, weight: .regular)
-            let label = (name.map(PageLinks.short) ?? PageLinks.label(url, title: meta?.title)) as NSString
+            let label = (name ?? PageLinks.label(url, title: meta?.title)) as NSString
             let favicon = meta?.icon ?? LinkMeta.siteIcon(url)
             let icon: CGFloat = 16, gap: CGFloat = 5, trail: CGFloat = 11
             let lead = (PageLinks.height - icon) / 2 + 2
-            let text = ceil(label.size(withAttributes: [.font: font]).width)
+            let full = ceil(label.size(withAttributes: [.font: font]).width)
+            let text = min(full, PageLinks.textWidth)
             // No taller than the letters' own room, or the line grows; the
             // plate around it is drawn apart, at `PageLinks.height`.
             let size = NSSize(width: lead + icon + gap + text + trail, height: icon)
@@ -65,7 +78,24 @@ enum PageLinks {
                     }
                     // No smoothing: with it regular reads as medium, as in
                     // `CenteredTextLayoutFragment`.
-                    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(false)
+                    guard let context = NSGraphicsContext.current?.cgContext else { return }
+                    context.setShouldSmoothFonts(false)
+                    // Only the words melt: a layer of their own, cut to their room.
+                    context.saveGState()
+                    let room = NSRect(x: lead + icon + gap, y: 0, width: text, height: rect.height)
+                    context.clip(to: room)
+                    context.beginTransparencyLayer(auxiliaryInfo: nil)
+                    defer {
+                        if full > text {
+                            context.setBlendMode(.destinationIn)
+                            PageLinks.melt?.draw(
+                                from: NSPoint(x: room.maxX - PageLinks.fade, y: 0), to: NSPoint(x: room.maxX, y: 0),
+                                options: [.drawsBeforeStartingLocation]
+                            )
+                        }
+                        context.endTransparencyLayer()
+                        context.restoreGState()
+                    }
                     label.draw(
                         at: NSPoint(x: lead + icon + gap, y: (rect.height - font.capHeight) / 2 + font.descender + 0.5),
                         withAttributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
@@ -91,7 +121,7 @@ enum PageLinks {
             if name.hasSuffix("/") { name.removeLast() }
             name = name.removingPercentEncoding ?? name
         }
-        return short(name)
+        return name
     }
 
     static func short(_ name: String) -> String {

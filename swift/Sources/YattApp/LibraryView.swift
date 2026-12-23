@@ -562,7 +562,7 @@ final class CardView: NSView {
             }
             for link in PageLinks.find(in: words.string).reversed()
             where words.attribute(PageMarks.key, at: link.range.location, effectiveRange: nil) == nil {
-                words.replaceCharacters(in: link.range, with: PageLinks.label(link.url, title: nil))
+                words.replaceCharacters(in: link.range, with: PageLinks.short(PageLinks.label(link.url, title: nil)))
             }
             text = words.string
             let paragraph = Card.style(Card.smallLine)
