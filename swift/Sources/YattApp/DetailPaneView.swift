@@ -861,13 +861,12 @@ final class FadingLabel: NSTextField {
 /// board-sized box with the title directly beside it, as the note windows
 /// had before the bar took the box over (owner 2026-12-21).
 final class FoldedTaskHeader: NSView {
-    /// As wide as the narrowest pane allows before the pane's two buttons:
-    /// 350 − the 8 pt edges and gaps − two 36 pt buttons. The last 10 pt are
+    /// As wide as the narrowest pane allows before the pane's island:
+    /// 350 − the 8 pt edges and gap − the island. The last 10 pt are
     /// the system toolbar's own slack: without them the inspector tracking
     /// bar stops trailing the buttons at narrow pane widths and pushes them
     /// left (measured at 350…355 pt, owner screenshot 2026-12-22).
-    static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
-        - PaneStepper.width - Layout.toolbarSpacing
+    static let width = Layout.paneMinWidth - 3 * Layout.toolbarSpacing - PaneIsland.width - 10
     static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
     /// Where the system puts the bar's item, from the pane's edge (measured;
     /// `ToolbarTests` holds it).

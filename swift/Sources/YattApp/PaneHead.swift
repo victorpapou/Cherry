@@ -95,50 +95,72 @@ final class PlaceLabel: NSView {
     }
 }
 
-/// Two chevrons: the neighbours on the open task's own level
-/// (owner 2026-12-22, in place of the two-finger swipe).
-final class PaneStepper: NSView {
-    static let side: CGFloat = 26
-    static let width = 2 * side
+/// The signs at the head of an open task, in one island (owner 2026-12-23):
+/// the chevrons to the neighbours on its level, then the window's own buttons.
+/// The footer's island and buttons, so the hover is the pomodoro's.
+final class PaneIsland: NSView {
+    /// All four buttons: two 4 pt margins, four of 28, the 3 pt between the
+    /// chevrons and two rules of 5.
+    static let width: CGFloat = 133
 
     /// −1 is the task above, 1 the one below.
     var step: ((Int) -> Void)?
-    let up = BareButton(symbol: "chevron.up", hoverPadding: 0, pointSize: 14)
-    let down = BareButton(symbol: "chevron.down", hoverPadding: 0, pointSize: 14)
 
-    init() {
+    private let island = GlassIsland()
+    private let up = CapsuleButton()
+    private let down = CapsuleButton()
+    private var extras: [CapsuleButton] = []
+    private var steps = false
+    private lazy var wide = widthAnchor.constraint(equalToConstant: 0)
+
+    /// The buttons after the chevrons; `false` puts them away.
+    var extrasShown = true {
+        didSet { fill() }
+    }
+
+    init(_ buttons: [(symbol: String, tip: String, press: () -> Void)]) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        up.press = { [weak self] in self?.step?(-1) }
-        down.press = { [weak self] in self?.step?(1) }
-        for (button, tip) in [(up, L10n.Chrome.previousTask), (down, L10n.Chrome.nextTask)] {
-            button.toolTip = tip
-            button.setAccessibilityLabel(tip)
+        addSubview(island)
+        up.set(symbol: "chevron.up", title: nil, tip: L10n.Chrome.previousTask)
+        down.set(symbol: "chevron.down", title: nil, tip: L10n.Chrome.nextTask)
+        up.run = { [weak self] in self?.step?(-1) }
+        down.run = { [weak self] in self?.step?(1) }
+        up.join(down)
+        down.join(up)
+        extras = buttons.map { item in
+            let button = CapsuleButton()
+            button.set(symbol: item.symbol, title: nil, tip: item.tip, size: 14)
+            button.run = item.press
+            return button
         }
-        for view in [up, down] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-            view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
-        }
-        NSLayoutConstraint.activate([
-            up.leadingAnchor.constraint(equalTo: leadingAnchor),
-            down.leadingAnchor.constraint(equalTo: up.trailingAnchor),
-            down.trailingAnchor.constraint(equalTo: trailingAnchor),
-        ])
-        for button in [up, down] {
-            button.widthAnchor.constraint(equalToConstant: Self.side).isActive = true
-            button.heightAnchor.constraint(equalToConstant: Self.side).isActive = true
-        }
-        set(nil)
+        wide.isActive = true
+        heightAnchor.constraint(equalToConstant: TimerBar.height).isActive = true
+        fill()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private func fill() {
+        island.items = (steps ? [up, down] : []) + (extrasShown ? extras : [])
+        isHidden = island.items.isEmpty
+        wide.constant = island.width
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        island.frame = bounds
+    }
+
     func set(_ place: PanePlace?) {
-        isHidden = place?.count ?? 0 < 2
+        steps = place?.count ?? 0 >= 2
+        fill()
         guard let place else { return }
         up.isEnabled = place.index > 0
         down.isEnabled = place.index + 1 < place.count
     }
+
+    override var mouseDownCanMoveWindow: Bool { false }
 }
