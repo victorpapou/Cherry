@@ -322,10 +322,6 @@ final class MainWindowFactory {
         // lights sit in the bar, not pressed to the board's corner. The
         // header (title, play, 🍅) stays in the board, below the bar, as in
         // the mock («он в макете идет ПОСЛЕ тулбара»).
-        // No glass of its own: a bare sign, as the «+» beside the spaces
-        // (owner 2026-12-14).
-        let paneToggle = BareButton(symbol: "interface.window.on.rectangle.dashed", hoverPadding: 0)
-        let paneClose = BareButton(symbol: SymbolName.xmark, hoverPadding: 0)
         // The archive stays in the bar, where «?» stood; what it borrows from
         // the footer buttons is the interactive glass itself (owner 2026-12-21).
         let archive = GlassButton(
@@ -357,13 +353,6 @@ final class MainWindowFactory {
         updateBadge.setAccessibilityRole(.button)
         updateBadge.setAccessibilityLabel(L10n.Chrome.checkUpdates)
         updateBadge.toolTip = L10n.Chrome.checkUpdates
-        paneToggle.setAccessibilityLabel(L10n.Chrome.openOwnWindow)
-        paneToggle.toolTip = L10n.Chrome.openOwnWindow
-        paneToggle.press = { [weak board] in board?.onPopOut?() }
-        // While the pane is open the close button closes it; when shut, the
-        // whole section hides (the menu's ⌘⌥I brings the pane back).
-        paneClose.press = { [weak split] in split?.toggleInspector(nil) }
-
         // The open task's folded header, at the head of its pane: the small
         // box and the title beside it once the page's own head scrolls away.
         let paneCheck = FoldedTaskHeader()
@@ -373,19 +362,23 @@ final class MainWindowFactory {
         }
         pane.barCheck?(nil, nil)
         pane.onWidth = { [weak paneCheck] in paneCheck?.fit(pane: $0) }
-        let paneStep = PaneStepper()
-        paneStep.step = { [weak pane] in pane?.step($0) }
-        pane.onPlace = { [weak paneCheck, weak paneStep] place in
+        // The chevrons, «в отдельном окне» and the close, in one island
+        // (owner 2026-12-23).
+        let paneIsland = PaneIsland([
+            ("interface.window.on.rectangle.dashed", L10n.Chrome.openOwnWindow,
+             { [weak board] in board?.onPopOut?() }),
+            (SymbolName.xmark, L10n.Menu.close, { [weak split] in split?.toggleInspector(nil) }),
+        ])
+        paneIsland.step = { [weak pane] in pane?.step($0) }
+        pane.onPlace = { [weak paneCheck, weak paneIsland] place in
             paneCheck?.place.set(place)
-            paneStep?.set(place)
+            paneIsland?.set(place)
         }
 
         let delegate = BoardToolbarDelegate(
             paneCheck: paneCheck,
-            paneStep: paneStep,
-            archive: archive,
-            paneToggle: paneToggle,
-            paneClose: paneClose
+            paneIsland: paneIsland,
+            archive: archive
         )
         // Toolbars of one identifier mirror each other: a test or snapshot
         // window gets its own.
@@ -529,13 +522,11 @@ final class MainWindowFactory {
         scene.archiveButton = archive
         board.onLibraryShown = { [weak scene] _ in scene?.dressArchiveButton() }
         if let ask = delegate.control(BoardToolbarDelegate.archiveID),
-           let toggle = delegate.control(BoardToolbarDelegate.paneToggleID),
            let check = delegate.control(BoardToolbarDelegate.paneCheckID),
-           let step = delegate.control(BoardToolbarDelegate.paneStepID),
-           let close = delegate.control(BoardToolbarDelegate.paneCloseID) {
+           let island = delegate.control(BoardToolbarDelegate.paneIslandID) {
             let chrome = FullScreenChrome(
                 window: window, split: split, help: ask,
-                toggle: toggle, close: close, check: check, step: step, tabs: mountTabs)
+                island: island, check: check, tabs: mountTabs)
             scene.fullScreen = chrome
             window.delegate = chrome
         }
@@ -571,10 +562,8 @@ final class MainWindowFactory {
 /// (the window's content controller), as in Finder.
 @MainActor
 final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
-    static let paneToggleID = NSToolbarItem.Identifier("cherry.paneToggle")
-    static let paneCloseID = NSToolbarItem.Identifier("cherry.paneClose")
+    static let paneIslandID = NSToolbarItem.Identifier("cherry.paneIsland")
     static let paneCheckID = NSToolbarItem.Identifier("cherry.paneCheck")
-    static let paneStepID = NSToolbarItem.Identifier("cherry.paneStep")
     /// The system's inspector tracking separator (its identifier is a stable
     /// string constant; the split view controller manages the item itself).
     private static let inspectorSeparatorID = NSToolbarItem.Identifier(
@@ -585,7 +574,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     /// pane's width, then «в отдельном окне» right beside the close, 8 apart
     /// like any two neighbours (owner 2026-12-14).
     private static let sectionIDs: [NSToolbarItem.Identifier] = [
-        inspectorSeparatorID, paneCheckID, .flexibleSpace, paneStepID, paneToggleID, paneCloseID,
+        inspectorSeparatorID, paneCheckID, .flexibleSpace, paneIslandID,
     ]
 
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
@@ -596,7 +585,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     static let filterID = NSToolbarItem.Identifier("cherry.archiveFilter")
     var filterItem: NSToolbarItem? { items[Self.filterID] }
 
-    init(paneCheck: FoldedTaskHeader, paneStep: PaneStepper, archive: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
+    init(paneCheck: FoldedTaskHeader, paneIsland: PaneIsland, archive: GlassButton) {
         super.init()
         items[Self.paneCheckID] = Self.plain(
             Self.paneCheckID,
@@ -634,33 +623,10 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         let filter = Self.plain(Self.filterID, view: slot)
         filter.isHidden = true
         items[Self.filterID] = filter
-        let paneGapPad = Layout.buttonGap / 2
-        items[Self.paneStepID] = Self.plain(
-            Self.paneStepID,
-            view: Self.hosted(
-                paneStep,
-                capsuleWidth: PaneStepper.width,
-                capsuleHeight: Layout.titlebarItemSize,
-                leadingPad: 0, trailingPad: 0
-            )
-        )
-        items[Self.paneToggleID] = Self.plain(
-            Self.paneToggleID,
-            view: Self.hosted(
-                paneToggle,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize,
-                trailingPad: paneGapPad
-            )
-        )
-        items[Self.paneCloseID] = Self.plain(
-            Self.paneCloseID,
-            view: Self.hosted(
-                paneClose,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize,
-                leadingPad: paneGapPad
-            )
+        // The island measures itself; the item only pads it.
+        items[Self.paneIslandID] = Self.plain(
+            Self.paneIslandID,
+            view: Self.hosted(paneIsland, capsuleWidth: nil, capsuleHeight: Layout.titlebarItemSize)
         )
     }
 
@@ -726,7 +692,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     /// the pads that face each other; the outer edges keep the bar's token.
     private static func hosted(
         _ view: NSView,
-        capsuleWidth: CGFloat,
+        capsuleWidth: CGFloat?,
         capsuleHeight: CGFloat,
         leadingPad: CGFloat? = nil,
         trailingPad: CGFloat? = nil
@@ -738,10 +704,10 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
         host.translatesAutoresizingMaskIntoConstraints = false
         view.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(view)
+        if let capsuleWidth {
+            host.widthAnchor.constraint(equalToConstant: capsuleWidth + leading + trailing).isActive = true
+        }
         NSLayoutConstraint.activate([
-            host.widthAnchor.constraint(
-                equalToConstant: capsuleWidth + leading + trailing
-            ),
             host.heightAnchor.constraint(equalToConstant: capsuleHeight),
             view.topAnchor.constraint(equalTo: host.topAnchor),
             view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
