@@ -527,9 +527,12 @@ extension NSScrollView {
 /// board has this (owner 2026-12-23).
 // CUSTOM-VIEW: no system edge works over several columns.
 final class HeadVeil: NSView {
-    static let radius: CGFloat = 4
+    /// Set by eye and by pixel against the archive's bar: there words all but
+    /// go out while colours stay, hence the saturation.
+    static let radius: CGFloat = 3
+    static let saturation: CGFloat = 2
     /// Of the board's own colour over the blur; with no blur, all of it.
-    static let cover: CGFloat = 0.85
+    static let cover: CGFloat = 0.8
 
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
@@ -538,12 +541,10 @@ final class HeadVeil: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        let make = NSSelectorFromString("filterWithType:")
         // `CAFilter` is private: without it the header is simply opaque.
-        if let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make),
-           let blur = kind.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject {
-            blur.setValue(Self.radius, forKey: "inputRadius")
-            layer?.backgroundFilters = [blur]
+        if let blur = Self.filter("gaussianBlur", "inputRadius", Self.radius),
+           let colour = Self.filter("colorSaturate", "inputAmount", Self.saturation) {
+            layer?.backgroundFilters = [blur, colour]
         }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
@@ -552,6 +553,14 @@ final class HeadVeil: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    private static func filter(_ type: String, _ key: String, _ value: CGFloat) -> NSObject? {
+        let make = NSSelectorFromString("filterWithType:")
+        guard let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make),
+              let made = kind.perform(make, with: type)?.takeUnretainedValue() as? NSObject else { return nil }
+        made.setValue(value, forKey: key)
+        return made
+    }
 
     override func updateLayer() {
         let blurs = layer?.backgroundFilters?.isEmpty == false

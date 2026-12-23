@@ -1,6 +1,6 @@
 # Yatt — текущее состояние проекта
 
-**2026-12-23: общая шапка на доске** (ждёт проверки владельца): колонки идут до верха окна (`ColumnView.scrollView` на всю высоту, `contentInsets.top` = `headHeight`), под шапкой лежит `HeadVeil`: размытие 4 pt и 85 % цвета доски. Системный scroll edge на macOS 27.3 рисуется только у одного из соседних скроллов; раскладка первой версии (a3d8f54: колонки — элементы split view, `NSTrackingSeparatorToolbarItem`) в пробном окне тоже блюра не дала. Считать прокрутку колонки через `NSScrollView.scrolledDown`, видимое без шапки — `ColumnTextView.openRect`.
+**2026-12-23: общая шапка на доске** (ждёт проверки владельца): колонки идут до верха окна (`ColumnView.scrollView` на всю высоту, `contentInsets.top` = `headHeight`), под шапкой лежит `HeadVeil`: размытие 3 pt, насыщенность ×2 и 80 % цвета доски. Подобрано по шапке архива: это не стекло, а `NSScrollPocket` (`variableBlur` ≈ 2 pt плюс цвет окна), публичного класса у него нет; `NSVisualEffectView` и `NSGlassEffectView` размывают заметно сильнее. Системный scroll edge на macOS 27.3 рисуется только у одного из соседних скроллов; раскладка первой версии (a3d8f54: колонки — элементы split view, `NSTrackingSeparatorToolbarItem`) в пробном окне тоже блюра не дала. Считать прокрутку колонки через `NSScrollView.scrolledDown`, видимое без шапки — `ColumnTextView.openRect`.
 
 **2026-12-23: заголовок «Архив» в тулбаре** (ждёт проверки владельца): `BoardView.libraryTitle`, кегль и линия названий колонок.
 
