@@ -11,8 +11,9 @@ private enum Card {
     static let loneWidth: CGFloat = 360
     /// Three at the most, in a page no wider than this: more was a wall
     /// (owner 2026-12-22).
+    /// Three at the most; the cards take the page's whole width, its sides
+    /// stay `inset` (owner 2026-12-23).
     static let columns = 3
-    static let page: CGFloat = 960
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
     /// The first cards stand close at the bar, whole (owner 2026-12-23). An
@@ -32,6 +33,9 @@ private enum Card {
     static let ring: CGFloat = 3
     /// One size for the whole card, the properties' (owner 2026-12-22).
     static var font: NSFont { .systemFont(ofSize: Typography.propSize) }
+    /// The note and the foot, a step under the name (owner 2026-12-23).
+    static let smallSize: CGFloat = 12
+    static var smallFont: NSFont { .systemFont(ofSize: smallSize) }
     /// Between the card's parts.
     static let gap: CGFloat = 4
     /// From the plate to the name.
@@ -67,7 +71,7 @@ private enum Card {
         return paragraph
     }
 
-    static func words(_ text: String, _ color: NSColor) -> NSAttributedString {
+    static func words(_ text: String, _ color: NSColor, font: NSFont = Card.font) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: font, .foregroundColor: color, .paragraphStyle: style(), .baselineOffset: lineShift,
         ])
@@ -341,7 +345,7 @@ private final class Masonry: NSCollectionViewLayout {
         let outer = room
         size = NSSize(width: outer, height: 0)
         guard let collection = collectionView, collection.numberOfSections > 0 else { return }
-        let inner = min(Card.page, outer - 2 * Card.inset)
+        let inner = outer - 2 * Card.inset
         guard inner > 0 else { return }
         let (count, width) = CardGrid.fit(inner)
         let row = CGFloat(count) * (width + Card.spacing) - Card.spacing
@@ -438,12 +442,12 @@ final class CardView: NSView {
         hole.fillRule = .evenOdd
         for label in [title, words] {
             label.isSelectable = false
-            label.font = Card.font
+            label.font = label === title ? Card.font : Card.smallFont
             label.cell?.truncatesLastVisibleLine = true
         }
         words.textColor = Palette.textSecondary
         place.textColor = .tertiaryLabelColor
-        place.font = Card.font
+        place.font = Card.smallFont
         place.lineBreakMode = .byTruncatingTail
         // The words melt away at their foot, as in the owner's picture.
         words.wantsLayer = true
@@ -493,8 +497,8 @@ final class CardView: NSView {
     /// for the markdown's, at the properties' size in the quieter ink
     /// (owner 2026-12-22).
     static func preview(_ snippet: String) -> NSAttributedString {
-        let size = Typography.propSize
-        let font = NSFont.systemFont(ofSize: size)
+        let size = Card.smallSize
+        let font = Card.smallFont
         let result = NSMutableAttributedString()
         for line in snippet.components(separatedBy: "\n") {
             var text = line
@@ -546,9 +550,9 @@ final class CardView: NSView {
     /// Where the task lives, and before it the tick of one that is done
     /// (owner 2026-12-22: the title is the name alone, the tick a bare mark).
     static func foot(_ entry: NoteEntry) -> NSAttributedString {
-        let row = NSMutableAttributedString(attributedString: Card.words(entry.place, .tertiaryLabelColor))
+        let row = NSMutableAttributedString(attributedString: Card.words(entry.place, .tertiaryLabelColor, font: Card.smallFont))
         if entry.done {
-            row.insert(tick(font: Card.font), at: 0)
+            row.insert(tick(font: Card.smallFont), at: 0)
             row.addAttribute(.baselineOffset, value: Card.lineShift, range: NSRange(location: 0, length: 1))
         }
         let paragraph = Card.style()
