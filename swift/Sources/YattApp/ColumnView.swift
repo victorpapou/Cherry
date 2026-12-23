@@ -3251,8 +3251,12 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let sheet = enclosingScrollView?.documentView
         let span = sheet.map { convert($0.bounds, from: $0) } ?? bounds
         let path = NSBezierPath()
-        path.move(to: NSPoint(x: span.minX + 3, y: y))
-        path.line(to: NSPoint(x: span.maxX - 3, y: y))
+        // A whole number of steps, centred: the two margins come out equal.
+        let run = ((span.width - 6) / 6).rounded(.down) * 6
+        let from = span.minX + (span.width - run) / 2
+        path.move(to: NSPoint(x: from, y: y))
+        // A hair more, or the last dot, right on the end, is left out.
+        path.line(to: NSPoint(x: from + run + 0.1, y: y))
         path.lineWidth = 2
         path.lineCapStyle = .round
         path.setLineDash([0, 6], count: 2, phase: 0)
