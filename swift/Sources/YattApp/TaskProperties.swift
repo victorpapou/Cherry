@@ -239,8 +239,10 @@ struct RowCarry {
 
     @MainActor
     mutating func pull(_ way: CGFloat, step: CGFloat, among shown: [PropKind]) {
-        self.way = way
-        let to = min(max(from + Int((way / step).rounded()), 0), shown.count - 1)
+        // The row stays among the others: dragged past the block's end it was
+        // cut off (owner 2026-12-23).
+        self.way = min(max(way, -CGFloat(from) * step), CGFloat(shown.count - 1 - from) * step)
+        let to = min(max(from + Int((self.way / step).rounded()), 0), shown.count - 1)
         withAnimation(.smooth(duration: Motion.Time.fast)) {
             PropsLayout.shared.move(kind, to: to, among: shown)
         }
