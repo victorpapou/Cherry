@@ -437,7 +437,14 @@ final class ColumnView: NSView, NSTextFieldDelegate {
 
         let viewport = scrollView.contentView.bounds.size
         editor.updateSize(width: viewport.width, viewportHeight: viewport.height - footer - headHeight)
+        if let place, window != nil, viewport.width > 0, viewport.height > headHeight + footer {
+            self.place = nil
+            editor.go(to: place)
+        }
     }
+
+    /// Where a column built anew goes with its first layout.
+    var place: ColumnTextView.Place? { didSet { if place != nil { needsLayout = true } } }
 }
 
 /// Attributes that carry task identity through the text system. The paragraph
@@ -2323,6 +2330,28 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
               let block = rowBlocks().first(where: { $0.frame.maxY > top })
         else { return nil }
         return (block.rowId, block.frame.minY - top)
+    }
+
+    /// Where a column is scrolled: its top row, or in a long column, whose
+    /// rows are not all laid out, only how far down.
+    struct Place {
+        let down: CGFloat
+        fileprivate let row: (rowId: String, offset: CGFloat)?
+    }
+
+    /// Nil at the very top.
+    var place: Place? {
+        guard let down = enclosingScrollView?.scrolledDown, down > 0.5 else { return nil }
+        return Place(down: down, row: topRow())
+    }
+
+    func go(to place: Place) {
+        guard let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        let spot = NSPoint(x: clip.bounds.minX, y: place.down - scroll.contentInsets.top)
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: spot, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+        if let row = place.row { hold(row) }
     }
 
     /// What was at the top stays at the top, however the rows above wrap.

@@ -460,7 +460,21 @@ final class BoardView: NSView {
         store.onSpaceChange = { [weak self] in self?.rebuildColumns() }
         // Taken now: the store's reload redraws the old columns with the new
         // space's tasks, and a picture taken after it showed both at once.
-        store.onSpaceWillChange = { [weak self] in self?.departing = self?.snapshotColumns() }
+        store.onSpaceWillChange = { [weak self] in
+            guard let self else { return }
+            keepPlaces()
+            departing = snapshotColumns()
+        }
+    }
+
+    /// Where every column of every space was left (owner 2026-12-23): another
+    /// space, or a new column, builds them all anew.
+    private var places: [ColumnId: ColumnTextView.Place] = [:]
+
+    private func keepPlaces() {
+        for column in columnsContainer.columns.map(\.id) {
+            places[column] = columnsContainer.editor(column)?.place
+        }
     }
 
     /// The swipe haptic covers a turn: the tab click and the keys stay quiet
@@ -479,6 +493,7 @@ final class BoardView: NSView {
             columnsContainer.restyle(store.columns)
         } else if switched || columnsContainer.columns != store.columns {
             flushPendingEdits()
+            if !switched { keepPlaces() }
             let leaving = switched ? departing ?? snapshotColumns() : nil
             departing = nil
             let from = store.spaces.firstIndex { $0.id == columnsContainer.spaceId }
@@ -486,6 +501,7 @@ final class BoardView: NSView {
             columnsContainer = ColumnsContainerView(store: store)
             columnsContainer.onTaskTap = onTaskTap
             columnsContainer.tabs = spaceTabs
+            columnsContainer.restore(places)
             columnsScroll.documentView = columnsContainer
             // Another space starts at its first column.
             if switched { columnsScroll.contentView.scroll(to: .zero) }
@@ -868,6 +884,10 @@ final class ColumnsContainerView: NSView {
 
     private func askColumn() {
         if let window { columnMenu.add(in: window) }
+    }
+
+    func restore(_ places: [ColumnId: ColumnTextView.Place]) {
+        for view in columnViews { view.place = places[view.column] }
     }
 
     func editor(_ column: ColumnId) -> ColumnTextView? {

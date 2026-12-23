@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import YattFFIBindings
 
 @testable import YattApp
 @testable import YattUI
@@ -583,6 +584,84 @@ final class SidebarTests: XCTestCase {
         chrome.set(full: false)
         scene.setSidebar(false)
         try check("tabs again")
+    }
+
+    /// Every column of every space keeps its scroll (owner 2026-12-23): a
+    /// space change builds the columns anew, and they all came back at the top.
+    func test_the_columns_keep_their_scroll_over_other_spaces() throws {
+        let store = SharedBoardFixture.store
+        let home = store.currentSpace
+        let columns = store.columns.map(\.id)
+        let before = Dictionary(uniqueKeysWithValues: columns.map { ($0, Set(store.snapshot($0).map(\.id))) })
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        let long = Array(columns.prefix(2))
+        for column in long {
+            for index in 0..<50 { try store.dispatch([.create(column: column, after: nil, parent: nil, title: "Row \(index), long enough to wrap in a narrow column")]) }
+        }
+        defer {
+            scene.window.orderOut(nil)
+            store.selectSpace(home)
+            store.spaces.filter { $0.name == "Scroll" }.forEach { try? store.deleteSpace($0.id) }
+            store.columns.filter { !columns.contains($0.id) }.forEach { try? store.deleteColumn($0.id, moveTo: columns[0]) }
+            for column in long {
+                try? store.dispatch([.delete(ids: store.snapshot(column).map(\.id).filter { !before[column]!.contains($0) })])
+            }
+        }
+        func settle() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            scene.window.layoutIfNeeded()
+        }
+        func scroll(_ column: ColumnId) throws -> NSScrollView {
+            try XCTUnwrap(scene.board.editorForProbe(column)?.enclosingScrollView)
+        }
+        func put(_ down: CGFloat, in column: ColumnId) throws {
+            let view = try scroll(column)
+            view.contentView.scroll(to: NSPoint(x: 0, y: down - view.contentInsets.top))
+            view.reflectScrolledClipView(view.contentView)
+        }
+        func check(_ state: String) throws {
+            settle()
+            XCTAssertEqual(try scroll(long[0]).scrolledDown, 333, accuracy: 1, state)
+            XCTAssertEqual(try scroll(long[1]).scrolledDown, 777, accuracy: 1, state)
+        }
+        settle()
+        try put(333, in: long[0])
+        try put(777, in: long[1])
+        try check("at rest")
+        try store.createSpace(name: "Scroll")
+        let other = store.currentSpace
+        settle()
+        let fresh = try XCTUnwrap(store.columns.first?.id)
+        XCTAssertEqual(try scroll(fresh).scrolledDown, 0, accuracy: 1, "a new space starts at its top")
+        for index in 0..<50 { try store.dispatch([.create(column: fresh, after: nil, parent: nil, title: "Other \(index)")]) }
+        settle()
+        try put(222, in: fresh)
+        store.selectSpace(home)
+        try check("back from a new space")
+        store.selectSpace(other)
+        settle()
+        XCTAssertEqual(try scroll(fresh).scrolledDown, 222, accuracy: 1, "the other space keeps its own")
+        store.selectSpace(home)
+        store.selectSpace(other)
+        store.selectSpace(home)
+        try check("quick turns there and back")
+        scene.setSidebar(true)
+        try check("the sidebar")
+        store.selectSpace(other)
+        store.selectSpace(home)
+        try check("another space beside the sidebar")
+        scene.showArchivePage()
+        settle()
+        scene.board.showLibrary(false)
+        try check("the archive")
+        scene.setSidebar(false)
+        store.selectSpace(other)
+        settle()
+        store.selectSpace(home)
+        try check("the sidebar shut and another space at once")
+        try store.addColumn(name: "Scroll")
+        try check("a new column")
     }
 
     /// After another space or a changed set of columns the names stood 4 pt
