@@ -84,11 +84,12 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         pane.onOpenTask = { [weak self, weak pane] id in
             if let pane { self?.turn(pane, to: id) }
         }
-        let island = addIsland(to: window, pane: pane)
-        let header = addHeader(to: window, before: island)
-        let place = addPlace(to: window, before: island)
-        pane.onPlace = { [weak island, weak place] at in
-            island?.set(at)
+        let dock = addDockButton(to: window)
+        let stepper = addStepper(to: window, pane: pane, before: dock)
+        let header = addHeader(to: window, before: stepper ?? dock)
+        let place = addPlace(to: window, before: stepper ?? dock)
+        pane.onPlace = { [weak stepper, weak place] at in
+            stepper?.set(at)
             place?.set(at)
         }
         header?.title.stringValue = row.title
@@ -137,33 +138,53 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         pane.show(taskId: taskId, column: column, store: store)
     }
 
-    /// The chevrons and «back to the sidebar», at the end of the lights' row.
-    private func addIsland(to window: NSWindow, pane: DetailPaneView) -> PaneIsland? {
+    /// «Back to the sidebar», at the end of the lights' row.
+    private func addDockButton(to window: NSWindow) -> NSView? {
         guard let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview else { return nil }
-        let island = PaneIsland([("sidebar.right", L10n.Chrome.openInSidebar, { [weak self, weak window] in
+        let button = BareButton(symbol: "sidebar.right")
+        button.setAccessibilityLabel(L10n.Chrome.openInSidebar)
+        button.toolTip = L10n.Chrome.openInSidebar
+        button.press = { [weak self, weak window] in
             guard let self, let window,
                   let taskId = windows.first(where: { $0.value.window === window })?.key else { return }
             flush()
             window.close()
             onDock?(taskId)
-        })])
-        island.step = { [weak pane] in pane?.step($0) }
+        }
         // The focus mode has no sidebar to return to.
-        island.extrasShown = !FocusMode.isOn
-        titlebar.addSubview(island, positioned: .above, relativeTo: nil)
+        button.isHidden = FocusMode.isOn
+        button.translatesAutoresizingMaskIntoConstraints = false
+        titlebar.addSubview(button, positioned: .above, relativeTo: nil)
         NSLayoutConstraint.activate([
-            island.trailingAnchor.constraint(equalTo: titlebar.trailingAnchor, constant: -Layout.toolbarSpacing),
-            island.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
+            button.trailingAnchor.constraint(equalTo: titlebar.trailingAnchor, constant: -Layout.toolbarSpacing),
+            button.centerYAnchor.constraint(equalTo: lights.centerYAnchor),
+            button.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+            button.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
         ])
         NotificationCenter.default.addObserver(
             forName: FocusMode.changed, object: nil, queue: .main
-        ) { [weak island] _ in
-            MainActor.assumeIsolated { island?.extrasShown = !FocusMode.isOn }
+        ) { [weak button] _ in
+            MainActor.assumeIsolated { button?.isHidden = FocusMode.isOn }
         }
-        return island
+        return button
     }
 
     private static let headerHeight: CGFloat = 52
+
+    /// «2/8» and the chevrons, left of the dock button.
+    private func addStepper(to window: NSWindow, pane: DetailPaneView, before dock: NSView?) -> PaneStepper? {
+        guard let dock, let titlebar = dock.superview else { return nil }
+        let step = PaneStepper()
+        step.step = { [weak pane] in pane?.step($0) }
+        titlebar.addSubview(step, positioned: .above, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            step.trailingAnchor.constraint(equalTo: dock.leadingAnchor, constant: -Layout.buttonGap / 2),
+            step.centerYAnchor.constraint(equalTo: dock.centerYAnchor),
+            step.widthAnchor.constraint(equalToConstant: PaneStepper.width),
+            step.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+        ])
+        return step
+    }
 
     /// The column's name, where the folded title comes after it.
     private func addPlace(to window: NSWindow, before end: NSView?) -> PlaceLabel? {

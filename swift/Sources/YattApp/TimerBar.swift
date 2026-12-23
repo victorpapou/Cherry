@@ -205,13 +205,6 @@ final class CapsuleButton: HoverView {
     var isHovered: Bool { hovered }
     /// On its way out of the island: seen, but deaf.
     var leaving = false
-    /// Dimmed and deaf, as a disabled button.
-    var isEnabled = true {
-        didSet {
-            content.alphaValue = isEnabled ? 1 : 0.35
-            paint()
-        }
-    }
     /// The fill's width, when the glyph does not set it.
     var fixedWidth: CGFloat?
     /// Room beside the glyph, inside the fill.
@@ -236,7 +229,7 @@ final class CapsuleButton: HoverView {
     }()
     override func hoverChanged() { paint(); partner?.paint(); onHover?() }
     override func pressChanged() { paint() }
-    override func clicked(_ event: NSEvent) { if isEnabled { run?() } }
+    override func clicked(_ event: NSEvent) { run?() }
 
     /// Shares one fill with `other`, each rounded on its outer side only.
     func join(_ other: CapsuleButton?) {
@@ -324,7 +317,7 @@ final class CapsuleButton: HoverView {
         let shared: CGFloat = partner?.hovered == true ? 0.6 : 0
         // The same fade as the glass buttons' ink; the press is the glass's.
         fill.pressed = pressed
-        HoverShade.fade(fill, !isEnabled ? 0 : pressed || hovered ? 1 : shared)
+        HoverShade.fade(fill, pressed || hovered ? 1 : shared)
     }
 
     // The tile is one target: its picture and text are not.
@@ -339,7 +332,6 @@ final class CapsuleButton: HoverView {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard isEnabled else { return false }
         run?()
         return true
     }
@@ -353,7 +345,7 @@ private final class PillHost: NSHostingView<PillFace> {
 
 /// The hover fill: round, but for the corners that face the other half of a
 /// split button (owner's reference 2026-12-12).
-private final class FillView: NSView {
+final class FillView: NSView {
     enum Side { case left, right }
     var inner: Side? {
         didSet { needsDisplay = true }

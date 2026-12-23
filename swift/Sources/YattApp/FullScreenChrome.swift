@@ -15,7 +15,7 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
 
     private weak var window: NSWindow?
     private weak var split: NSSplitViewController?
-    private let help, island, check: Control
+    private let help, toggle, close, check, step: Control
     private var checkLead: NSLayoutConstraint?
     /// Stands the tabs and the badge in the given head; the bool is full screen.
     private let tabs: (NSView, Bool) -> Void
@@ -26,14 +26,16 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
 
     init(
         window: NSWindow, split: NSSplitViewController,
-        help: Control, island: Control, check: Control,
+        help: Control, toggle: Control, close: Control, check: Control, step: Control,
         tabs: @escaping (NSView, Bool) -> Void
     ) {
         self.window = window
         self.split = split
         self.help = help
-        self.island = island
+        self.toggle = toggle
+        self.close = close
         self.check = check
+        self.step = step
         self.tabs = tabs
         super.init()
         observers = [NotificationCenter.default.addObserver(
@@ -85,17 +87,25 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
         window.titleVisibility = full ? .visible : .hidden
         window.titlebarAppearsTransparent = !full
         if full {
-            for control in [help, island, check] {
+            for control in [help, toggle, close, check, step] {
                 control.view.removeFromSuperview()
                 head.addSubview(control.view)
                 placed.append(control.view.centerYAnchor.constraint(
                     equalTo: head.topAnchor, constant: Layout.titlebarHeight / 2))
             }
+            for control in [help, toggle, close] {
+                placed += [
+                    control.view.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+                    control.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+                ]
+            }
             placed += [
-                help.view.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-                help.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
                 check.view.widthAnchor.constraint(equalToConstant: FoldedTaskHeader.width),
                 check.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+                step.view.widthAnchor.constraint(equalToConstant: PaneStepper.width),
+                step.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+                step.view.trailingAnchor.constraint(
+                    equalTo: toggle.view.leadingAnchor, constant: -Layout.buttonGap / 2),
             ]
             let gap = Layout.toolbarSpacing
             let right = help.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap)
@@ -104,21 +114,31 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
             checkLead = lead
             placed.append(lead)
             placed += [
-                island.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap),
+                close.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap),
+                toggle.view.trailingAnchor.constraint(
+                    equalTo: close.view.leadingAnchor,
+                    constant: -Layout.buttonGap
+                ),
                 right,
             ]
             keepHead()
         } else {
                 split.view.additionalSafeAreaInsets.top = 0
             let pad = Layout.toolbarSpacing / 2
-            for control in [help, island, check] {
+            let panePad = Layout.buttonGap / 2
+            for control in [help, toggle, close, check, step] {
                 control.view.removeFromSuperview()
                 control.holder.addSubview(control.view)
+                // The toolbar hosts narrow only the pads that face inside
+                // the pane's toggle/close pair; returning from full screen
+                // must put exactly those pads back.
+                let leading = control.view === step.view ? 0 : control.view === close.view ? panePad : pad
+                let trailing = control.view === step.view ? 0 : control.view === toggle.view ? panePad : pad
                 placed += [
                     control.view.topAnchor.constraint(equalTo: control.holder.topAnchor),
                     control.view.bottomAnchor.constraint(equalTo: control.holder.bottomAnchor),
-                    control.view.leadingAnchor.constraint(equalTo: control.holder.leadingAnchor, constant: pad),
-                    control.holder.trailingAnchor.constraint(equalTo: control.view.trailingAnchor, constant: pad),
+                    control.view.leadingAnchor.constraint(equalTo: control.holder.leadingAnchor, constant: leading),
+                    control.holder.trailingAnchor.constraint(equalTo: control.view.trailingAnchor, constant: trailing),
                 ]
             }
         }
@@ -137,17 +157,26 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { keepHead() }
 
+    /// With the pane shut or empty there is nothing to step through.
+    private func stepHidden(_ shut: Bool) {
+        step.view.alphaValue = shut ? 0 : 1
+    }
+
     /// «?» stands by the pane's edge, its own buttons only with it.
     private func followPane() {
         guard full, let split, let pane = split.splitViewItems.last else {
-            island.view.alphaValue = 1
+            toggle.view.isHidden = false
+            close.view.isHidden = false
             check.view.isHidden = false
+            stepHidden(false)
             return
         }
-        island.view.alphaValue = pane.isCollapsed ? 0 : 1
+        toggle.view.isHidden = pane.isCollapsed
+        close.view.isHidden = pane.isCollapsed
         let width = pane.isCollapsed ? 0 : pane.viewController.view.frame.width
         trailing?.help.constant = -width - Layout.toolbarSpacing
         check.view.isHidden = pane.isCollapsed
+        stepHidden(pane.isCollapsed)
         checkLead?.constant = -width + Layout.toolbarSpacing
     }
 }

@@ -202,16 +202,18 @@ final class HeadGlass: NSVisualEffectView {
         CATransaction.commit()
     }
 
-    /// The colours of the system's film: a little richer and lighter.
+    /// The colours of the system's film: a little richer. Its own also adds
+    /// 0.03 of light, and an empty head then stood out from a dark page
+    /// (owner 2026-12-23).
     private static func filmColours() -> NSObject? {
         let make = NSSelectorFromString("filterWithType:")
         guard let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
               let filter = type.perform(make, with: "colorMatrix")?.takeUnretainedValue() as? NSObject
         else { return nil }
         let matrix: [Float] = [
-            1.197, -0.179, -0.018, 0, 0.03,
-            -0.053, 1.071, -0.018, 0, 0.03,
-            -0.053, -0.179, 1.232, 0, 0.03,
+            1.197, -0.179, -0.018, 0, 0,
+            -0.053, 1.071, -0.018, 0, 0,
+            -0.053, -0.179, 1.232, 0, 0,
             0, 0, 0, 1, 0,
         ]
         let value = matrix.withUnsafeBytes { NSValue(bytes: $0.baseAddress!, objCType: "{CAColorMatrix=ffffffffffffffffffff}") }
