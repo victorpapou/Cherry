@@ -174,7 +174,8 @@ class ChoiceTile: NSButton {
         // The edge lies just outside the plate, on the island's wash, as the
         // rows' lines do. It gives way to the ring, never doubling it.
         if pick.ring < 1 {
-            let width = Hairline.width(in: self)
+            // A border, as the islands': a whole point. Rules are thinner.
+            let width = Layout.divider
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
             NSGraphicsContext.current?.cgContext.setAlpha(1 - pick.ring)
@@ -853,7 +854,6 @@ struct SettingsRule: View {
 
 private struct Island: ViewModifier {
     let clips: Bool
-    @Environment(\.displayScale) private var scale
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Metrics.radius, style: .continuous)
@@ -864,7 +864,7 @@ private struct Island: ViewModifier {
         }
         // The line lies on the fill, as the rows' do: outside it, over
         // the window's glass, the same ink read as another colour.
-        .overlay(shape.strokeBorder(Color(nsColor: Palette.divider), lineWidth: Hairline.width(scale: scale)))
+        .overlay(shape.strokeBorder(Color(nsColor: Palette.divider), lineWidth: Layout.divider))
     }
 }
 
