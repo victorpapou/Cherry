@@ -1,8 +1,8 @@
-// Tests only, never linked into Cherry. Tests need real, ordered windows, but
-// nobody has to see them: every window is born transparent and click-through,
-// stays transparent whatever alpha is asked of it, and the test process never
-// takes the focus. The getter is left alone: AppKit reads it to give the window
-// server its alpha, so `window.alphaValue` reads 0 in tests (views are as usual).
+// Tests only, never linked into Cherry. A test run must not touch the owner's
+// Mac: no window is ever put on screen (so none takes the keyboard), none goes
+// full screen (that swaps Spaces) and the process never becomes active. There
+// is no switch to turn this off. Windows are also born transparent, in case
+// AppKit shows one by a way of its own.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #import "YattTestQuiet.h"
@@ -16,7 +16,6 @@ static IMP replace(Class cls, SEL sel, id block) {
 }
 
 __attribute__((constructor)) static void YattQuietInstall(void) {
-    if (getenv("CHERRY_TESTS_ONSCREEN")) return;
     quiet = 1;
     Class window = [NSWindow class];
 
@@ -36,6 +35,17 @@ __attribute__((constructor)) static void YattQuietInstall(void) {
         return made;
     });
 
+    replace(window, @selector(orderWindow:relativeTo:), ^(id self, NSWindowOrderingMode mode, NSInteger other) {});
+    replace(window, @selector(orderFront:), ^(id self, id sender) {});
+    replace(window, @selector(orderBack:), ^(id self, id sender) {});
+    replace(window, @selector(makeKeyAndOrderFront:), ^(id self, id sender) {});
+    replace(window, @selector(orderFrontRegardless), ^(id self) {});
+    replace(window, @selector(toggleFullScreen:), ^(id self, id sender) {});
+    static IMP policy;
+    policy = replace([NSApplication class], @selector(setActivationPolicy:), ^BOOL(id self, NSApplicationActivationPolicy asked) {
+        return ((BOOL (*)(id, SEL, NSApplicationActivationPolicy))policy)(
+            self, @selector(setActivationPolicy:), NSApplicationActivationPolicyProhibited);
+    });
     replace([NSApplication class], @selector(activateIgnoringOtherApps:), ^(id self, BOOL flag) {});
     replace([NSApplication class], @selector(activate), ^(id self) {});
 }

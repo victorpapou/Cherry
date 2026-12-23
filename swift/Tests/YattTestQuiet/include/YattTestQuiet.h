@@ -1,3 +1,2 @@
-/// YES when the test process keeps its windows off the screen (the default).
-/// `CHERRY_TESTS_ONSCREEN=1` shows them again, for debugging by eye.
+/// YES once the test process is barred from the screen (see Quiet.m).
 _Bool YattTestsAreQuiet(void);

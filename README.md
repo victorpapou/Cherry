@@ -27,7 +27,7 @@ cargo clippy -p yatt-core -p yatt-ffi --all-targets
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build --package-path swift
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path swift
+scripts/test.sh
 ```
 
 ### Building the .app bundle (release)
