@@ -15,10 +15,10 @@ private enum Card {
     static let page: CGFloat = 960
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
-    /// On the page the first cards stand right at the bar (owner 2026-12-23),
-    /// up by their edge's own width: it goes under the bar, whose line is
-    /// then the only one.
-    static let underBar: CGFloat = -1
+    /// The first cards stand close at the bar, whole (owner 2026-12-23). An
+    /// active window's bar draws no line, so nothing stands in for an edge
+    /// hidden under it; the line is there only in an inactive one.
+    static let underBar: CGFloat = 2
     static let radius: CGFloat = 16
     static let padding: CGFloat = 16
     static let cover: CGFloat = 72
@@ -185,7 +185,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     /// lays its own scroll edge: nothing of ours melts there.
     var runsUnderBar = false {
         didSet {
-            masonry.head = runsUnderBar ? Card.underBar : 0
+            masonry.head = Card.underBar
             scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
             scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
             scroll.automaticallyAdjustsContentInsets = runsUnderBar
@@ -245,23 +245,18 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.knobHead = Layout.titlebarHeight + Layout.toolbarSpacing
         scroll.veiledTop = Layout.titlebarHeight
         let veil = HeadVeil(clear: true)
-        let line = NSBox()
-        line.boxType = .custom
-        line.borderWidth = 0
-        line.fillColor = .separatorColor
-        for view in [veil, line] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
+        veil.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(veil)
+        // At rest the head is bare, and it has no line, as the active window's
+        // bar: the blur comes with the first points of the scroll.
+        scroll.onScroll = { [weak veil] down in
+            veil?.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
         }
         NSLayoutConstraint.activate([
             veil.topAnchor.constraint(equalTo: topAnchor),
             veil.leadingAnchor.constraint(equalTo: leadingAnchor),
             veil.trailingAnchor.constraint(equalTo: trailingAnchor),
             veil.heightAnchor.constraint(equalToConstant: Layout.titlebarHeight),
-            line.topAnchor.constraint(equalTo: veil.bottomAnchor),
-            line.leadingAnchor.constraint(equalTo: leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: trailingAnchor),
-            line.heightAnchor.constraint(equalToConstant: Layout.divider),
         ])
         placeTitle(Self.title(), in: self)
         placeFilter(in: self, trailing: trailingAnchor)

@@ -27,11 +27,15 @@ final class SoftScrollView: NSScrollView {
     /// Its upper stop, where a head lies over the content.
     var knobHead: CGFloat? { didSet { tile() } }
 
+    /// How far down it is scrolled, at every move.
+    var onScroll: ((CGFloat) -> Void)? { didSet { onScroll?(scrolledDown) } }
+
     private let fade = CAGradientLayer()
 
     override func reflectScrolledClipView(_ clip: NSClipView) {
         super.reflectScrolledClipView(clip)
         melt()
+        onScroll?(scrolledDown)
     }
 
     override func tile() {

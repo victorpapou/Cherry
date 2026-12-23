@@ -555,7 +555,8 @@ final class HeadVeil: NSView {
         // `CAFilter` is private: without it the header is simply opaque.
         if let blur = Self.filter("gaussianBlur", "inputRadius", Self.radius),
            let colour = Self.filter("colorSaturate", "inputAmount", Self.saturation) {
-            layer?.backgroundFilters = [blur, colour]
+            // Over bare glass the saturation glows along a cover's edge.
+            layer?.backgroundFilters = clear ? [blur] : [blur, colour]
         }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
