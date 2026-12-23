@@ -266,14 +266,7 @@ final class BoardView: NSView {
     var onLibraryShown: ((Bool) -> Void)?
     /// The page's name in the bar's row, on the columns' names' line
     /// (owner 2026-12-23).
-    private(set) lazy var libraryTitle: NSTextField = {
-        let label = designLabel(
-            L10n.Sidebar.archive, size: Typography.pageTitleSize,
-            lineHeight: Typography.columnTitleLineHeight, weight: .semibold, color: Palette.textPrimary, dropsCellPadding: true
-        )
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }()
+    private(set) lazy var libraryTitle = LibraryView.title()
     /// A space's sign changed; the store has no word of it.
     var onSpaceSign: (() -> Void)?
 
@@ -282,6 +275,7 @@ final class BoardView: NSView {
     ) {
         guard on != (library != nil) else { return }
         library?.removeFromSuperview()
+        library?.filter.view.removeFromSuperview()
         libraryTitle.removeFromSuperview()
         library = nil
         if on {
@@ -297,15 +291,7 @@ final class BoardView: NSView {
                 view.trailingAnchor.constraint(equalTo: columnsScroll.trailingAnchor),
                 view.bottomAnchor.constraint(equalTo: columnsScroll.bottomAnchor),
             ])
-            addSubview(libraryTitle, positioned: .above, relativeTo: view)
-            NSLayoutConstraint.activate([
-                libraryTitle.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: LibraryView.margin),
-                libraryTitle.topAnchor.constraint(
-                    equalTo: topAnchor,
-                    constant: (Layout.titlebarHeight - Typography.columnTitleLineHeight) / 2
-                        - Typography.columnTitleInkLift
-                ),
-            ])
+            view.placeTitle(libraryTitle, in: self)
             library = view
             dressBar()
             view.reload()
@@ -325,12 +311,34 @@ final class BoardView: NSView {
         }
     }
     private var libraryTop: NSLayoutConstraint?
+    /// The bar's place for the archive's filter.
+    weak var filterItem: NSToolbarItem?
+
+    /// An ordinary bar takes every click on it, so the button stands in the
+    /// bar itself; in full screen there is none, and it stands on the page,
+    /// clear of the pane that lies over the board.
+    private func placeFilter() {
+        filterItem?.isHidden = library == nil || barAway
+        guard let library else { return }
+        guard !barAway, let holder = filterItem?.view else {
+            return library.placeFilter(in: self, trailing: safeAreaLayoutGuide.trailingAnchor)
+        }
+        let button = library.filter.view
+        guard button.superview !== holder else { return }
+        button.removeFromSuperview()
+        holder.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+        ])
+    }
 
     /// The archive's cards run up under the bar, where the system blurs them,
     /// and it does so only under an ordinary bar (owner 2026-12-23). The
     /// board's own bar stays clear. With no bar there the cards end below the
     /// controls and melt.
     private func dressBar() {
+        placeFilter()
         libraryTop?.isActive = false
         libraryTop = library.map {
             $0.topAnchor.constraint(equalTo: barAway ? safeAreaLayoutGuide.topAnchor : topAnchor)

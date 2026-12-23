@@ -523,6 +523,7 @@ final class MainWindowFactory {
         )
 
         scene.toolbarDelegate = delegate
+        board.filterItem = delegate.filterItem
         scene.archiveButton = archive
         board.onLibraryShown = { [weak scene] _ in scene?.dressArchiveButton() }
         if let ask = delegate.control(BoardToolbarDelegate.archiveID),
@@ -588,6 +589,10 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     static let archiveID = NSToolbarItem.Identifier("cherry.archive")
+    /// The archive's filter, there only over its page; the page brings the
+    /// button (`BoardView.filterItem`).
+    static let filterID = NSToolbarItem.Identifier("cherry.archiveFilter")
+    var filterItem: NSToolbarItem? { items[Self.filterID] }
 
     init(paneCheck: FoldedTaskHeader, paneStep: PaneStepper, archive: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
         super.init()
@@ -618,6 +623,15 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
                 capsuleHeight: Layout.titlebarItemSize
             )
         )
+        let slot = NSView()
+        slot.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            slot.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize + Layout.toolbarSpacing),
+            slot.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+        ])
+        let filter = Self.plain(Self.filterID, view: slot)
+        filter.isHidden = true
+        items[Self.filterID] = filter
         let paneGapPad = Layout.buttonGap / 2
         items[Self.paneStepID] = Self.plain(
             Self.paneStepID,
@@ -666,7 +680,7 @@ final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // The design's strip: only the archive at the trailing edge of the
         // main area; the search stands at the window's foot (owner 2026-12-21).
-        return [.flexibleSpace, Self.archiveID]
+        return [.flexibleSpace, Self.archiveID, Self.filterID]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

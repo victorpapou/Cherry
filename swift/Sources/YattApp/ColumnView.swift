@@ -540,11 +540,15 @@ final class HeadVeil: NSView {
     static let saturation: CGFloat = 2
     /// Of the board's own colour over the blur; with no blur, all of it.
     static let cover: CGFloat = 0.8
+    /// On glass it lays no colour, only the blur: what is under it pales by
+    /// itself (`SoftScrollView.veiledTop`).
+    private let clear: Bool
 
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
-    init() {
+    init(clear: Bool = false) {
+        self.clear = clear
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -570,6 +574,7 @@ final class HeadVeil: NSView {
     }
 
     override func updateLayer() {
+        guard !clear else { return }
         let blurs = layer?.backgroundFilters?.isEmpty == false
         layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
     }

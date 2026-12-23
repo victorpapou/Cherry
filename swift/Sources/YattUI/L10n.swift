@@ -191,6 +191,17 @@ public enum L10n {
         public static var archiveNothing: String { L10n.text("sidebar-archive-nothing") }
     }
 
+    public enum Archive {
+        public static var filter: String { L10n.text("archive-filter") }
+        public static var filterOn: String { L10n.text("archive-filter-on") }
+        public static var spaces: String { L10n.text("archive-filter-spaces") }
+        public static var tasks: String { L10n.text("archive-filter-tasks") }
+        public static var open: String { L10n.text("archive-filter-open") }
+        public static var done: String { L10n.text("archive-filter-done") }
+        public static var noted: String { L10n.text("archive-filter-noted") }
+        public static var reset: String { L10n.text("archive-filter-reset") }
+    }
+
     public enum Space {
         public static var new: String { L10n.text("space-new") }
         public static var dialog: String { L10n.text("space-dialog") }

@@ -136,6 +136,11 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.growsTop = true
         scroll.fadeBottom = Layout.columnFooterHeight + 16
         scroll.clearBottom = Layout.columnFooterHeight * 0.25 / scroll.fadeBottom
+        filter.spaces = { [weak self] in self?.store.spaces.map { ($0.id, $0.name) } ?? [] }
+        filter.onChange = { [weak self] in
+            self?.reload()
+            self?.rewind()
+        }
         empty.textColor = .secondaryLabelColor
         for view in [scroll, empty] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -156,9 +161,12 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
 
     override func cancelOperation(_ sender: Any?) { onClose?() }
 
+    let filter = ArchiveFilterButton()
+
     func reload() {
-        let next = NotesIndex.matching(NotesIndex.all(store), store.filterText)
-        empty.stringValue = store.filterText != nil ? L10n.Sidebar.archiveNothing : L10n.Sidebar.archiveEmpty
+        filter.keep(spaces: Set(store.spaces.map(\.id)))
+        let next = NotesIndex.matching(NotesIndex.all(store), store.filterText).filter(filter.filter.passes)
+        empty.stringValue = store.filterText != nil || filter.filter.isOn ? L10n.Sidebar.archiveNothing : L10n.Sidebar.archiveEmpty
         empty.isHidden = !next.isEmpty
         guard next != entries else { return }
         entries = next
@@ -185,6 +193,79 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
                 scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Layout.columnFooterHeight, right: 0)
             }
         }
+    }
+
+    /// The archive's name, on the page and in its window.
+    static func title() -> NSTextField {
+        let label = designLabel(
+            L10n.Sidebar.archive, size: Typography.pageTitleSize,
+            lineHeight: Typography.columnTitleLineHeight, weight: .semibold, color: Palette.textPrimary,
+            dropsCellPadding: true
+        )
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }
+
+    /// The name in the bar's row of `host`.
+    func placeTitle(_ title: NSTextField, in host: NSView) {
+        host.addSubview(title)
+        NSLayoutConstraint.activate([
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.margin),
+            title.topAnchor.constraint(
+                equalTo: host.topAnchor,
+                constant: (Layout.titlebarHeight - Typography.columnTitleLineHeight) / 2
+                    - Typography.columnTitleInkLift
+            ),
+        ])
+    }
+
+    /// The filter at the end of the bar's row of `host`.
+    func placeFilter(in host: NSView, trailing: NSLayoutXAxisAnchor) {
+        filter.view.removeFromSuperview()
+        host.addSubview(filter.view)
+        NSLayoutConstraint.activate([
+            filter.view.topAnchor.constraint(
+                equalTo: host.topAnchor, constant: (Layout.titlebarHeight - Layout.titlebarItemSize) / 2
+            ),
+            filter.view.trailingAnchor.constraint(equalTo: trailing, constant: -Layout.toolbarSpacing),
+        ])
+    }
+
+    /// Another set of cards starts at its top.
+    private func rewind() {
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// In the window the same head as the page's: the cards go under it.
+    func wearHead() {
+        masonry.head = Card.underBar
+        scroll.fadeTop = 0
+        scroll.contentInsets.top = Layout.titlebarHeight
+        scroll.knobHead = Layout.titlebarHeight + Layout.toolbarSpacing
+        scroll.veiledTop = Layout.titlebarHeight
+        let veil = HeadVeil(clear: true)
+        let line = NSBox()
+        line.boxType = .custom
+        line.borderWidth = 0
+        line.fillColor = .separatorColor
+        for view in [veil, line] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            veil.topAnchor.constraint(equalTo: topAnchor),
+            veil.leadingAnchor.constraint(equalTo: leadingAnchor),
+            veil.trailingAnchor.constraint(equalTo: trailingAnchor),
+            veil.heightAnchor.constraint(equalToConstant: Layout.titlebarHeight),
+            line.topAnchor.constraint(equalTo: veil.bottomAnchor),
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+            line.heightAnchor.constraint(equalToConstant: Layout.divider),
+        ])
+        placeTitle(Self.title(), in: self)
+        placeFilter(in: self, trailing: trailingAnchor)
+        rewind()
     }
 
     /// In the plate the cards end at its foot, with no bar to clear.
@@ -623,6 +704,7 @@ final class ArchiveWindow {
         library.frame = shell.root.bounds
         library.autoresizingMask = [.width, .height]
         shell.root.addSubview(library)
+        library.wearHead()
         library.onClose = { [weak self] in self?.close() }
         shell.onOutside = { [weak self] in self?.close() }
         shell.onResign = { [weak self] in self?.close(keyBack: false) }

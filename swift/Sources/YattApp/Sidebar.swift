@@ -32,6 +32,8 @@ struct NoteEntry: Equatable {
     var done = false
     /// The first picture of the task, the card's cover.
     var cover: String?
+    /// Something is written on its page.
+    var noted = false
 }
 
 @MainActor
@@ -54,7 +56,8 @@ enum NotesIndex {
                     }
                     result.append(NoteEntry(
                         spaceId: space.id, taskId: row.taskId, sectionId: row.id,
-                        title: row.title, snippet: snippet(words), place: place, done: row.done, cover: row.images.first
+                        title: row.title, snippet: snippet(words), place: place, done: row.done, cover: row.images.first,
+                        noted: row.hasNote
                     ))
                 }
             }

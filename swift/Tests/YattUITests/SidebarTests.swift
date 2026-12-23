@@ -375,6 +375,110 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(face.layer?.sublayers?.filter { $0 is CAShapeLayer }.count ?? 0, 0)
     }
 
+    /// The archive's filter (owner 2026-12-23): spaces, done or not, a note;
+    /// with the search too, and the same button on the page and in the window.
+    func test_the_archive_filters_on_the_page_and_in_its_window() throws {
+        var note = NoteEntry(spaceId: "a", taskId: "t", sectionId: "t", title: "T", snippet: "", place: "")
+        XCTAssertTrue(ArchiveFilter().passes(note))
+        XCTAssertFalse(ArchiveFilter(noted: true).passes(note))
+        note.noted = true
+        note.done = true
+        XCTAssertTrue(ArchiveFilter(spaces: ["a", "b"], done: true, noted: true).passes(note))
+        XCTAssertFalse(ArchiveFilter(spaces: ["b"]).passes(note))
+        XCTAssertFalse(ArchiveFilter(done: false).passes(note))
+
+        let store = SharedBoardFixture.store
+        let home = store.currentSpace
+        let before = Set(store.snapshot(.backlog).map(\.id))
+        let scene = makeScene()
+        scene.window.orderFrontRegardless()
+        for index in 0..<24 { try store.dispatch([.create(column: .backlog, after: nil, parent: nil, title: "Sift \(index)")]) }
+        let made = store.snapshot(.backlog).filter { !before.contains($0.id) }
+        try store.dispatch([.toggle(id: made[0].id)])
+        try store.createSpace(name: "Sift")
+        let other = store.currentSpace
+        try store.dispatch([.create(column: try XCTUnwrap(store.columns.first?.id), after: nil, parent: nil, title: "Sift away")])
+        store.selectSpace(home)
+        defer {
+            store.setFilter(nil)
+            scene.closeArchive()
+            scene.window.orderOut(nil)
+            store.selectSpace(home)
+            try? store.deleteSpace(other)
+            for column in store.columns.map(\.id) {
+                try? store.dispatch([.delete(ids: store.snapshot(column).filter { $0.title.hasPrefix("Sift") }.map(\.id))])
+            }
+        }
+        let chrome = try XCTUnwrap(scene.window.delegate as? FullScreenChrome)
+        func check(_ library: LibraryView, _ state: String) throws {
+            func pick(_ title: String) throws {
+                let menu = library.filter.menu()
+                menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }, title))
+            }
+            func on() -> [String] { library.filter.menu().items.filter { $0.state == .on }.map(\.title) }
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            let button = library.filter.view
+            let middle = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            let root = try XCTUnwrap(button.window?.contentView?.superview)
+            XCTAssertTrue(root.hitTest(root.convert(middle, from: nil))?.isDescendant(of: button) ?? false, "covered: \(state)")
+            let all = library.entries.count
+            XCTAssertGreaterThan(all, 24, state)
+            try pick("Sift")
+            XCTAssertEqual(library.entries.map(\.title), ["Sift away"], state)
+            XCTAssertEqual(on(), ["Sift"], state)
+            XCTAssertNotNil(button.accessibilityValue(), state)
+            try pick(L10n.Archive.reset)
+            XCTAssertEqual(library.entries.count, all, state)
+            XCTAssertNil(button.accessibilityValue(), state)
+            try pick(L10n.Archive.done)
+            XCTAssertTrue(library.entries.allSatisfy(\.done) && !library.entries.isEmpty, state)
+            try pick(L10n.Archive.open)
+            XCTAssertEqual(on(), [L10n.Archive.open], "one or the other: \(state)")
+            store.setFilter("Sift 1")
+            library.reload()
+            XCTAssertTrue(!library.entries.isEmpty && library.entries.allSatisfy { !$0.done && $0.title.hasPrefix("Sift 1") }, state)
+            store.setFilter(nil)
+            try pick("Sift")
+            try pick(L10n.Archive.noted)
+            XCTAssertTrue(library.entries.isEmpty, state)
+            let words = library.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == L10n.Sidebar.archiveNothing }
+            XCTAssertEqual(words?.isHidden, false, "an empty page says so: \(state)")
+            try pick(L10n.Archive.reset)
+            XCTAssertEqual(library.entries.count, all, state)
+        }
+        scene.setSidebar(true)
+        scene.showArchivePage()
+        try check(try XCTUnwrap(scene.board.library), "page")
+        scene.inspectorItem.isCollapsed = false
+        try check(try XCTUnwrap(scene.board.library), "beside the pane")
+        let middle = scene.board.library!.filter.view
+        XCTAssertEqual(
+            middle.convert(middle.bounds, to: nil).maxX, scene.board.convert(scene.board.safeAreaRect, to: nil).maxX - 8,
+            accuracy: 1, "at the edge of the page")
+        chrome.set(full: true)
+        XCTAssertTrue(scene.board.library!.filter.view.superview === scene.board, "no bar in full screen")
+        chrome.set(full: false)
+        try check(try XCTUnwrap(scene.board.library), "out of full screen")
+        scene.board.showLibrary(false)
+        XCTAssertEqual(scene.board.filterItem?.isHidden, true)
+        XCTAssertFalse(scene.board.subviews.contains { $0 is GlassButton && $0.toolTip == L10n.Archive.filter }, "left behind")
+
+        scene.setSidebar(false)
+        scene.showArchiveWindow()
+        let library = try XCTUnwrap(scene.archivePopup?.library)
+        try check(library, "window")
+        // The cards go under its head and are not to be clicked there.
+        let scroll = try XCTUnwrap(library.list.enclosingScrollView)
+        XCTAssertEqual(scroll.contentInsets.top, Layout.titlebarHeight)
+        XCTAssertEqual(scroll.scrolledDown, 0, accuracy: 0.5, "at rest below the head")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 10))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let root = try XCTUnwrap(library.window?.contentView?.superview)
+        let under = library.convert(NSPoint(x: library.bounds.midX - 60, y: library.isFlipped ? 40 : library.bounds.maxY - 40), to: nil)
+        XCTAssertFalse(root.hitTest(root.convert(under, from: nil))?.isDescendant(of: library.list) ?? false)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(scroll.verticalScroller).frame.minY, Layout.titlebarHeight)
+    }
+
     /// The page cut its cards with a hard edge, and its knob ran down beside
     /// the timer: the ends melt and the knob stops as in the columns.
     func test_the_archive_melts_at_both_ends_and_its_knob_clears_the_footer() throws {
