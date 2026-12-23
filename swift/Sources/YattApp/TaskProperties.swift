@@ -446,11 +446,14 @@ struct TaskPropsView: View {
         return HStack(spacing: 2) {
             // A click dresses the property, a pull carries it, as in Notion.
             PropertyCell(inset: TaskProps.bleed, lit: held || dressing == item.kind, gap: Self.rowSignGap, pull: pull(item, at: index, among: shown)) {
-                // Under the pointer the sign turns into the handle, in its own
-                // place, by the system's replace (owner 2026-12-23).
-                (grip == item.kind || held ? Image(Symbols.drag, bundle: Symbols.bundle) : Image(systemName: item.symbol))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: Self.rowSign, height: Self.rowSign)
+                // Under the pointer the sign fades into the handle, a small one,
+                // in its own place (owner 2026-12-23).
+                ZStack {
+                    Image(systemName: item.symbol).opacity(grip == item.kind || held ? 0 : 1)
+                    Image(Symbols.drag, bundle: Symbols.bundle).imageScale(.small)
+                        .opacity(grip == item.kind || held ? 1 : 0)
+                }
+                .frame(width: Self.rowSign, height: Self.rowSign)
                 Text(item.kind.title)
                 Spacer(minLength: 0)
             }
