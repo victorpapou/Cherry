@@ -517,7 +517,7 @@ final class SidebarTests: XCTestCase {
         let cards = try XCTUnwrap(page.list as? NSCollectionView)
         func firstCard() -> CGFloat? { cards.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame.minY }
         XCTAssertEqual(try XCTUnwrap(firstCard()), 2, accuracy: 0.1, "close under the bar and whole: at -1 it cut their top edge")
-        XCTAssertTrue(scene.window.titlebarAppearsTransparent, "the band under the bar is ours, as the board's")
+        XCTAssertTrue(scene.window.titlebarAppearsTransparent, "the head is the columns' own, under a clear bar")
         XCTAssertGreaterThanOrEqual(knob.frame.minY, bar - 0.5)
         XCTAssertLessThanOrEqual(knob.frame.maxY, scroll.bounds.height - Layout.columnFooterHeight + 0.5)
         func ink(_ down: CGFloat) throws -> CGFloat {

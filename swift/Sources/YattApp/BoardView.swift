@@ -333,9 +333,9 @@ final class BoardView: NSView {
         ])
     }
 
-    /// The archive's cards run up under the bar, under the board's own band:
-    /// the system's edge draws under one scroll view and never under a row of
-    /// columns, so both heads are ours (owner 2026-12-23). With no bar there
+    /// The archive's cards run up under the bar, under the same system edge as
+    /// the columns' (`HeadVeil`, owner 2026-12-23): the bar itself stays clear
+    /// and lets clicks through to the names. With no bar there
     /// the cards end below the controls and melt.
     private func dressBar() {
         placeFilter()

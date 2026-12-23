@@ -147,6 +147,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         addSubview(scrollView)
         addSubview(headVeil, positioned: .above, relativeTo: scrollView)
         addSubview(header, positioned: .above, relativeTo: headVeil)
+        headVeil.lend(to: scrollView)
 
         editor.onUpOut = { [weak self] x in
             guard let self else { return }
@@ -529,10 +530,11 @@ extension NSScrollView {
 }
 
 /// Under a column's header and the archive page's bar, over what scrolls
-/// there: it blurs and pales beneath, the same on both (owner 2026-12-23). The system's own scroll edge draws
-/// under one scroll view of a row, never under all (macOS 27.3), so the
-/// board has this (owner 2026-12-23).
-// CUSTOM-VIEW: no system edge works over several columns.
+/// there. Lent to a scroll view it draws nothing itself: the system lays its
+/// own scroll edge there, the same on both pages (owner 2026-12-23). The
+/// blur below is for the archive's window, on glass, and for a system
+/// without that edge.
+// CUSTOM-VIEW: the system's edge has no public switch for a row of columns.
 final class HeadVeil: NSView {
     /// Set by eye and by pixel against the system's bar: words go out under it
     /// while colours stay, hence the saturation.
@@ -574,15 +576,70 @@ final class HeadVeil: NSView {
         return made
     }
 
+    // MARK: The system's edge
+
+    /// The edge's colour: the page's, so in the dark it never turns grey.
+    static let tint = Palette.contentBG
+    private weak var lentTo: NSScrollView?
+    private weak var named: NSView?
+    private let group = "cherry.head." + UUID().uuidString
+
+    private typealias Lend = @convention(c) (NSObject, Selector, NSObject, Int) -> Void
+    private typealias Style = @convention(c) (NSObject, Selector, Int, Int) -> Void
+    private static let lend = NSSelectorFromString("registerPocketContainer:onEdge:")
+    private static let takeBack = NSSelectorFromString("unregisterPocketContainer:onEdge:")
+    private static let style = NSSelectorFromString("setScrollPocketStyle:onEdge:")
+    private static let colour = NSSelectorFromString("_setPocketColor:forEdge:")
+    private static let groupName = NSSelectorFromString("setBackdropGroupName:")
+    private static let line = NSSelectorFromString("setAllowsSeparator:")
+    private typealias Switch = @convention(c) (NSObject, Selector, Bool) -> Void
+
+    /// The system draws its edge at the top of `scroll` where this view stands.
+    func lend(to scroll: NSScrollView) {
+        guard lentTo == nil, [Self.lend, Self.takeBack, Self.style, Self.colour].allSatisfy(scroll.responds) else { return }
+        lentTo = scroll
+        unsafeBitCast(scroll.method(for: Self.style), to: Style.self)(scroll, Self.style, 2, 0)
+        unsafeBitCast(scroll.method(for: Self.colour), to: Lend.self)(scroll, Self.colour, Self.tint, 0)
+        unsafeBitCast(scroll.method(for: Self.lend), to: Lend.self)(scroll, Self.lend, self, 0)
+        layer?.backgroundFilters = nil
+        needsDisplay = true
+        needsLayout = true
+    }
+
+    func takeBack() {
+        guard let scroll = lentTo else { return }
+        unsafeBitCast(scroll.method(for: Self.takeBack), to: Lend.self)(scroll, Self.takeBack, self, 0)
+        lentTo = nil
+        named = nil
+    }
+
+    /// The window's edges share one picture of what is under them, and it is
+    /// the first column's: each has its own.
+    func ownPicture() {
+        guard let pocket = lentTo?.subviews.first(where: { String(describing: type(of: $0)) == "NSScrollPocket" }),
+              pocket !== named, pocket.responds(to: Self.groupName) else { return }
+        pocket.perform(Self.groupName, with: group)
+        // The board's own line stands there already.
+        if pocket.responds(to: Self.line) {
+            unsafeBitCast(pocket.method(for: Self.line), to: Switch.self)(pocket, Self.line, false)
+        }
+        named = pocket
+    }
+
+    override func layout() {
+        super.layout()
+        // The system makes its edge after our own layout.
+        DispatchQueue.main.async { [weak self] in self?.ownPicture() }
+    }
+
     override func updateLayer() {
         guard !clear else { return }
-        let blurs = layer?.backgroundFilters?.isEmpty == false
-        // In the dark the system's bar stands a step lighter than the page.
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let base = dark ? Palette.contentBG.blended(withFraction: 0.04, of: .labelColor.withAlphaComponent(1)) : nil
-            layer?.backgroundColor = (base ?? Palette.contentBG).withAlphaComponent(blurs ? Self.cover : 1).cgColor
+        guard lentTo == nil else {
+            layer?.backgroundColor = nil
+            return
         }
+        let blurs = layer?.backgroundFilters?.isEmpty == false
+        layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }

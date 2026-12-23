@@ -209,8 +209,8 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         }
     }
 
-    /// The page's own band over the cards under the bar: the board's, so the
-    /// two heads are one.
+    /// The band over the cards under the bar: the board's, so the two heads
+    /// are one.
     private var pageVeil: HeadVeil?
 
     private func wearVeil() {
@@ -227,6 +227,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
             pageVeil = veil
         }
         pageVeil?.isHidden = !runsUnderBar
+        if runsUnderBar { pageVeil?.lend(to: scroll) } else { pageVeil?.takeBack() }
     }
 
     /// The archive's name, on the page and in its window.
