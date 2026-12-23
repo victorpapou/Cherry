@@ -10,8 +10,7 @@ import YattUI
 enum FootMelt {
     /// What is left of the ink at the very foot.
     static let ink: CGFloat = 0.2
-    /// Palest up to here from the foot, whole from `height` on.
-    static let low = Layout.columnFooterHeight * 0.25
+    /// Whole from here on, counted from the foot; palest at the foot itself.
     static let height = Layout.columnFooterHeight + 16
 
     /// The ink at the foot with `left` points still to scroll.
@@ -22,16 +21,19 @@ enum FootMelt {
     /// The mask's last stops, counted from the head of a view `room` high.
     static func stops(room: CGFloat, left: CGFloat) -> [(color: CGColor, place: CGFloat)] {
         guard room > height else { return [(NSColor.black.cgColor, 1)] }
-        let least = ink(left: left)
-        return ramp(to: least).map { step in
-            (NSColor.black.withAlphaComponent(step.ink).cgColor, 1 - (height - (height - low) * step.at) / room)
-        } + [(NSColor.black.withAlphaComponent(least).cgColor, 1)]
+        return ramp(to: ink(left: left)).map { step in
+            (NSColor.black.withAlphaComponent(step.ink).cgColor, 1 - height * (1 - step.at) / room)
+        }
     }
 
-    /// From the whole ink down to `least`, eased at both ends as the head's
-    /// melt is: no line where it begins or ends (owner 2026-12-23).
+    /// From the whole ink down to `least`: a soft start, most of it close to
+    /// the edge and the palest only at it, with no flat strip above it (owner
+    /// 2026-12-23). The squared way down leans the even ease to the foot.
     static func ramp(to least: CGFloat) -> [(at: CGFloat, ink: CGFloat)] {
-        (0...8).map { CGFloat($0) / 8 }.map { ($0, 1 - (1 - least) * $0 * $0 * (3 - 2 * $0)) }
+        (0...16).map { CGFloat($0) / 16 }.map { at in
+            let way = at * at
+            return (at, 1 - (1 - least) * way * way * (3 - 2 * way))
+        }
     }
 }
 
@@ -56,8 +58,7 @@ private struct FootMeltModifier: ViewModifier {
                         stops: FootMelt.ramp(to: ink).map { .init(color: .black.opacity($0.ink), location: $0.at) },
                         startPoint: .top, endPoint: .bottom
                     )
-                    .frame(height: FootMelt.height - FootMelt.low)
-                    Color.black.opacity(ink).frame(height: FootMelt.low)
+                    .frame(height: FootMelt.height)
                 }
             }
     }
