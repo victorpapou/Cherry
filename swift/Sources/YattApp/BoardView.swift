@@ -303,6 +303,7 @@ final class BoardView: NSView {
             ])
             view.placeTitle(libraryTitle, in: self)
             library = view
+            view.offerHead { [weak self] in self?.clearBar() }
             dressBar()
             view.reload()
             view.focusList()
@@ -355,7 +356,11 @@ final class BoardView: NSView {
         }
         libraryTop?.isActive = true
         library?.runsUnderBar = !barAway
-        window?.titlebarAppearsTransparent = !barAway && library == nil
+        clearBar()
+    }
+
+    private func clearBar() {
+        window?.titlebarAppearsTransparent = !barAway && (library == nil || library?.wearsTried == true)
     }
 
     // MARK: - Cross-column focus (фаза 3b)

@@ -558,7 +558,7 @@ final class HeadVeil: NSView {
             // Over bare glass the saturation glows along a cover's edge.
             layer?.backgroundFilters = clear ? [blur] : [blur, colour]
         }
-        if !clear, AppVersion.isDevBuild {
+        if AppVersion.isDevBuild {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(retune), name: HeadTuning.changed, object: nil
             )
@@ -581,12 +581,12 @@ final class HeadVeil: NSView {
     }
 
     override func updateLayer() {
-        guard !clear else { return }
         if let tried {
             layer?.backgroundColor = nil
             ground.layer?.backgroundColor = tried.tint.withAlphaComponent(tried.share).cgColor
             return
         }
+        guard !clear else { return }
         let blurs = layer?.backgroundFilters?.isEmpty == false
         layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
     }
@@ -596,23 +596,32 @@ final class HeadVeil: NSView {
     // MARK: TEMPORARY, dev builds only (`HeadTuning`)
 
     private var tried: HeadRecipe?
+    var isTried: Bool { tried != nil }
+    /// It put the tried head on, or took it off.
+    var onTried: (() -> Void)?
+    /// The board's own line lies over its columns; the archive's comes with
+    /// its head.
+    private lazy var rule = Hairline()
     private var usual: [Any]?
     private lazy var glass = HeadGlass()
     private lazy var ground = HeadGround()
 
     @objc private func retune() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let recipe = HeadTuning.recipe(dark: dark)
+        let recipe = clear ? HeadTuning.archive(dark: dark) : HeadTuning.recipe(dark: dark)
         guard recipe.on else {
             guard tried != nil else { return }
             tried = nil
             glass.removeFromSuperview()
             ground.removeFromSuperview()
+            if clear { rule.removeFromSuperview() }
             layer?.backgroundFilters = usual
             needsDisplay = true
+            onTried?()
             return
         }
-        if tried == nil {
+        let fresh = tried == nil
+        if fresh {
             usual = layer?.backgroundFilters
             layer?.backgroundFilters = nil
             for view in [glass, ground] {
@@ -620,15 +629,25 @@ final class HeadVeil: NSView {
                 view.autoresizingMask = [.width, .height]
                 addSubview(view)
             }
+            if clear { addSubview(rule) }
         }
         tried = recipe
         glass.wear(recipe)
+        needsLayout = true
         needsDisplay = true
+        if fresh { onTried?() }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        if !clear, AppVersion.isDevBuild { retune() }
+        if AppVersion.isDevBuild { retune() }
+    }
+
+    override func layout() {
+        super.layout()
+        guard clear, tried != nil else { return }
+        let line = Hairline.width(in: self)
+        rule.frame = NSRect(x: 0, y: bounds.height - line, width: bounds.width, height: line)
     }
 }
 

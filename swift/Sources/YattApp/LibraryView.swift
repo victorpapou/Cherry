@@ -202,8 +202,41 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
             if !runsUnderBar {
                 scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Layout.columnFooterHeight, right: 0)
             }
+            showHead()
         }
     }
+
+    // MARK: TEMPORARY, dev builds only (`HeadTuning`)
+
+    /// The board's tried head in place of the system's bar. The board asks
+    /// `wearsTried` and makes the bar clear under it.
+    private var pageHead: HeadVeil?
+    var wearsTried: Bool { runsUnderBar && pageHead?.isTried == true }
+
+    func offerHead(onChange: @escaping () -> Void) {
+        guard AppVersion.isDevBuild else { return }
+        let veil = HeadVeil(clear: true)
+        pageHead = veil
+        veil.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(veil)
+        veil.onTried = { [weak self] in
+            self?.showHead()
+            onChange()
+        }
+        NSLayoutConstraint.activate([
+            veil.topAnchor.constraint(equalTo: topAnchor),
+            veil.leadingAnchor.constraint(equalTo: leadingAnchor),
+            veil.trailingAnchor.constraint(equalTo: trailingAnchor),
+            veil.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+        ])
+        // As the system's: bare at rest, there with the first points.
+        scroll.onScroll = { [weak veil] down in
+            veil?.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
+        }
+        showHead()
+    }
+
+    private func showHead() { pageHead?.isHidden = !wearsTried }
 
     /// The archive's name, on the page and in its window.
     static func title() -> NSTextField {
@@ -253,8 +286,11 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
         scroll.fadeTop = 0
         scroll.contentInsets.top = Layout.titlebarHeight
         scroll.knobHead = Layout.titlebarHeight + Layout.toolbarSpacing
-        scroll.veiledTop = Layout.titlebarHeight
         let veil = HeadVeil(clear: true)
+        veil.onTried = { [weak self, weak veil] in
+            self?.scroll.veiledTop = veil?.isTried == true ? 0 : Layout.titlebarHeight
+        }
+        veil.onTried?()
         veil.translatesAutoresizingMaskIntoConstraints = false
         addSubview(veil)
         // At rest the head is bare, and it has no line, as the active window's

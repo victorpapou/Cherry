@@ -875,7 +875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         full.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(full)
         if AppVersion.isDevBuild {
-            let head = NSMenuItem(title: "Шапка доски (dev)…", action: #selector(showHeadTuning(_:)), keyEquivalent: "")
+            let head = NSMenuItem(title: "Шапка доски и архива (dev)…", action: #selector(showHeadTuning(_:)), keyEquivalent: "")
             head.target = self
             viewMenu.addItem(head)
         }

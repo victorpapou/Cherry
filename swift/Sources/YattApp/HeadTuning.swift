@@ -55,6 +55,20 @@ enum HeadTuning {
         return (try? JSONDecoder().decode(HeadRecipe.self, from: data)) ?? HeadRecipe()
     }
 
+    /// The archive keeps its own head, to compare with.
+    static let nativeKey = "cherry.headTuning.nativeArchive"
+    static var archiveIsNative: Bool {
+        get { UserDefaults.standard.bool(forKey: nativeKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: nativeKey)
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    static func archive(dark: Bool) -> HeadRecipe {
+        archiveIsNative ? HeadRecipe() : recipe(dark: dark)
+    }
+
     /// `nil` puts the head back as it was.
     static func set(_ recipe: HeadRecipe?, dark: Bool) {
         UserDefaults.standard.set(recipe.flatMap { try? JSONEncoder().encode($0) }, forKey: key(dark))
@@ -145,7 +159,7 @@ final class HeadTuningPanel {
                 contentRect: .zero, styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
                 backing: .buffered, defer: true
             )
-            made.title = "Шапка доски (dev)"
+            made.title = "Шапка доски и архива (dev)"
             made.isFloatingPanel = true
             // The board stays the active window while the knobs turn.
             made.becomesKeyOnlyIfNeeded = true
@@ -168,6 +182,7 @@ private struct HeadTuningView: View {
     let archive: () -> Void
     @State private var recipe = HeadRecipe()
     @State private var copied = false
+    @State private var native = HeadTuning.archiveIsNative
 
     var body: some View {
         Form {
@@ -190,6 +205,8 @@ private struct HeadTuningView: View {
             slider("Непрозрачность", bind(\.opacity), 0...1, "\(Int((recipe.opacity * 100).rounded()))%")
             ColorPicker("Цвет", selection: color, supportsOpacity: false)
             slider("Доля цвета", bind(\.share), 0...1, "\(Int((recipe.share * 100).rounded()))%")
+            Toggle("Родная в архиве", isOn: $native)
+                .onChange(of: native) { _, now in HeadTuning.archiveIsNative = now }
             HStack {
                 Button("Сбросить") {
                     HeadTuning.set(nil, dark: dark)
