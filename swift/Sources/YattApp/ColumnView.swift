@@ -23,7 +23,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
     private let store: BoardStore
     private var presentation: ColumnPresentation
     private let header = NSView()
-    private let headVeil = HeadVeil(ruled: true)
+    private let headVeil = HeadVeil()
     /// Counted from the string: the header may not be laid out yet.
     private var titleWidth: CGFloat { ceil(titleField.attributedStringValue.size().width) + 1 }
     private static let titleLeft: CGFloat = 48
@@ -147,7 +147,6 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         addSubview(scrollView)
         addSubview(headVeil, positioned: .above, relativeTo: scrollView)
         addSubview(header, positioned: .above, relativeTo: headVeil)
-        scrollView.onScroll = { [weak self] in self?.headVeil.follow($0) }
 
         editor.onUpOut = { [weak self] x in
             guard let self else { return }
@@ -414,7 +413,6 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         headVeil.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headHeight)
         scrollView.frame = bounds
         fadeFooter()
-        headVeil.follow(scrollView.scrolledDown)
 
         // The mock's 16 × 16 icon container, for every column — the same box
         // as the checkbox (owner 2026-12-11). The symbol image is centred on
@@ -535,55 +533,35 @@ extension NSScrollView {
     var scrolledDown: CGFloat { contentView.bounds.minY + contentInsets.top }
 }
 
-/// Under a column's header and the archive page's bar, over what scrolls
-/// there: thin glass as the system's own bar lays it, a faint copy of the
-/// content, barely blurred, with a wide halo of itself. Its numbers are
-/// fitted to pictures of that bar. The bar itself will not do for the board:
-/// it takes the clicks from the columns' names and greys in the dark
-/// (owner 2026-12-23).
-// CUSTOM-VIEW: the system's edge has no public switch for a row of columns.
+/// Under a column's header, over its rows: they blur and pale beneath it as
+/// the archive's cards do under the bar. The system's own scroll edge draws
+/// under one scroll view of a row, never under all (macOS 27.3), so the
+/// board has this (owner 2026-12-23).
+// CUSTOM-VIEW: no system edge works over several columns.
 final class HeadVeil: NSView {
-    /// The colour of the glass: the page's, so in the dark it is never grey.
-    static var tint: NSColor { Palette.contentBG }
-    /// How much of the colour lies over the copy; the rest shows through.
-    static let cover: CGFloat = 0.72
-    /// The copy's own blur, pt.
-    static let blur: CGFloat = 2
-    /// The halo round it: its blur, pt, and its share of the copy.
-    static let halo: CGFloat = 12
-    static let haloShare: CGFloat = 0.3
-    /// The archive's window, on glass: only a blur, no colour. What is under
-    /// it pales by itself (`SoftScrollView.veiledTop`).
-    static let clearBlur: CGFloat = 3
+    /// Set by eye and by pixel against the archive's bar: there words all but
+    /// go out while colours stay, hence the saturation.
+    static let radius: CGFloat = 3
+    static let saturation: CGFloat = 2
+    /// Of the board's own colour over the blur; with no blur, all of it.
+    static let cover: CGFloat = 0.8
+    /// On glass it lays no colour, only the blur: what is under it pales by
+    /// itself (`SoftScrollView.veiledTop`).
     private let clear: Bool
-
-    /// The halo stands on the tinted copy: a view of its own, for only a
-    /// view's own layer has been seen to blur what is behind it.
-    private let glow = NSView()
-    /// The line at the head's foot. On the board it always stands; in the
-    /// archive it comes with the first points of the scroll (owner 2026-12-23).
-    private let line = HeadLine()
 
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
-    private let ruled: Bool
-
-    init(clear: Bool = false, ruled: Bool = false) {
+    init(clear: Bool = false) {
         self.clear = clear
-        self.ruled = ruled
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        if clear {
-            layer?.backgroundFilters = Self.blurred(Self.clearBlur)
-        } else {
-            layer?.backgroundFilters = Self.blurred(Self.blur)
-            glow.wantsLayer = true
-            glow.layer?.backgroundFilters = Self.blurred(Self.halo)
-            addSubview(glow)
-            addSubview(line)
-            follow(0)
+        // `CAFilter` is private: without it the header is simply opaque.
+        if let blur = Self.filter("gaussianBlur", "inputRadius", Self.radius),
+           let colour = Self.filter("colorSaturate", "inputAmount", Self.saturation) {
+            // Over bare glass the saturation glows along a cover's edge.
+            layer?.backgroundFilters = clear ? [blur] : [blur, colour]
         }
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
@@ -593,86 +571,24 @@ final class HeadVeil: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// `CAFilter` is private: without it there is none, and the head is
-    /// simply opaque.
-    private static func blurred(_ radius: CGFloat) -> [Any]? {
+    private static func filter(_ type: String, _ key: String, _ value: CGFloat) -> NSObject? {
         let make = NSSelectorFromString("filterWithType:")
         guard let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make),
-              let made = kind.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject else { return nil }
-        made.setValue(radius, forKey: "inputRadius")
-        return [made]
-    }
-
-    /// How far what lies under the head is scrolled. At rest nothing shows,
-    /// or the halo would smear the first row over the line.
-    func follow(_ down: CGFloat) {
-        let come = min(1, max(0, down / Layout.toolbarSpacing))
-        line.alphaValue = ruled ? 1 : come
-        glow.alphaValue = Self.haloShare * come
-        if down > 20, !clear, !noted { note(down) }
-    }
-
-    override func layout() {
-        super.layout()
-        line.frame = NSRect(x: 0, y: bounds.height - Layout.divider, width: bounds.width, height: Layout.divider)
-        glow.frame = bounds
+              let made = kind.perform(make, with: type)?.takeUnretainedValue() as? NSObject else { return nil }
+        made.setValue(value, forKey: key)
+        return made
     }
 
     override func updateLayer() {
         guard !clear else { return }
         let blurs = layer?.backgroundFilters?.isEmpty == false
-        layer?.backgroundColor = Self.tint.withAlphaComponent(blurs ? Self.cover : 1).cgColor
+        layer?.backgroundColor = Palette.contentBG.withAlphaComponent(blurs ? Self.cover : 1).cgColor
     }
 
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
-
-    // TEMPORARY: the head's layers as they stand in the live window, once a
-    // run for each head. Classes and numbers only, no words of the tasks.
-    private var noted = false
-
-    private func note(_ down: CGFloat) {
-        guard window != nil else { return }
-        noted = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, let layer else { return }
-            var text = "== head \(ruled ? "board" : "archive") \(effectiveAppearance.name.rawValue) down \(down) hidden \(isHiddenOrHasHiddenAncestor)\n"
-            func tell(_ l: CALayer, _ depth: Int) {
-                let kinds = (l.backgroundFilters ?? []).map { "\($0) r \(($0 as? NSObject)?.value(forKey: "inputRadius") ?? "-")" }
-                text += String(repeating: " ", count: depth) + "\(type(of: l)) \(l.frame) op \(l.opacity) shown \(l.presentation()?.opacity ?? -1) hidden \(l.isHidden) bg \(l.backgroundColor?.components ?? []) filters \(kinds) mask \(l.mask != nil)\n"
-                l.sublayers?.forEach { tell($0, depth + 1) }
-            }
-            tell(layer, 1)
-            var up = superview
-            while let now = up {
-                text += "  in \(type(of: now)) \(now.frame) alpha \(now.alphaValue) mask \(now.layer?.mask != nil) order \(now.subviews.map { "\(type(of: $0))" })\n"
-                up = now.superview
-            }
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cherry-head.log")
-            let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            try? (old + text).write(to: file, atomically: true, encoding: .utf8)
-        }
-    }
-}
-
-// CUSTOM-VIEW: a hairline; AppKit's separator box has its own height.
-private final class HeadLine: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        Palette.divider.setFill()
-        bounds.fill()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private final class ColumnScrollView: NSScrollView {
-    /// How far down it is scrolled, at every move.
-    var onScroll: ((CGFloat) -> Void)?
-
-    override func reflectScrolledClipView(_ clip: NSClipView) {
-        super.reflectScrolledClipView(clip)
-        onScroll?(scrolledDown)
-    }
-
     /// The way the gesture set off; its whole run and momentum keep to it,
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
     private var sideways: Bool?
