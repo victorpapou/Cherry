@@ -57,7 +57,6 @@ final class BoardView: NSView {
 
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
-    private let headerRule = HeaderRule()
     private var columnsLead: CGFloat = 0
 
     // MARK: - Onboarding geometry
@@ -165,15 +164,6 @@ final class BoardView: NSView {
     /// Where the columns' headers end. The columns themselves start at the
     /// window's top and scroll away under all of it.
     var headerLine: CGFloat { safeAreaInsets.top * (1 - lift) + headHeight }
-
-    private func layoutHeaderRule() {
-        let area = columnsScroll.frame
-        if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
-        headerRule.frame = NSRect(
-            x: area.minX, y: headerLine - Layout.divider / 2,
-            width: area.width, height: Layout.divider
-        )
-    }
 
     /// Layer fills and cgColor snapshots do not follow appearance changes.
     /// Re-resolve explicitly against the view's NEW effective appearance: a
@@ -298,7 +288,6 @@ final class BoardView: NSView {
             view.focusList()
         }
         columnsScroll.isHidden = on
-        if let library { addSubview(headerRule, positioned: .above, relativeTo: library) }
         dressBar()
         onLibraryShown?(on)
     }
@@ -346,7 +335,6 @@ final class BoardView: NSView {
         libraryTop?.isActive = true
         library?.runsUnderBar = !barAway
         window?.titlebarAppearsTransparent = !barAway
-        headerRule.isHidden = library != nil && barAway
     }
 
     // MARK: - Cross-column focus (фаза 3b)
@@ -655,7 +643,6 @@ final class BoardView: NSView {
 
     override func layout() {
         super.layout()
-        defer { layoutHeaderRule() }
         // The sidebar came or went: the first column starts at its edge, not
         // where the old offset left it.
         if columnsScroll.frame.minX != columnsLead {
@@ -1031,13 +1018,4 @@ enum FocusMode {
     static let changed = Notification.Name("cherry.focusModeChanged")
     /// Narrower, «?» fell out of the bar and the space's name was cut.
     static let windowSize = NSSize(width: 380, height: 360)
-}
-
-private final class HeaderRule: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        Palette.divider.setFill()
-        bounds.fill()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

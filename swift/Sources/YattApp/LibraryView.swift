@@ -225,6 +225,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
                 veil.heightAnchor.constraint(equalToConstant: Layout.titlebarHeight),
             ])
             pageVeil = veil
+            scroll.onScroll = { [weak veil] in veil?.follow($0) }
         }
         pageVeil?.isHidden = !runsUnderBar
         if runsUnderBar { pageVeil?.lend(to: scroll) } else { pageVeil?.takeBack() }

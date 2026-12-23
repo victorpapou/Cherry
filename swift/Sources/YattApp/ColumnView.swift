@@ -148,6 +148,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         addSubview(headVeil, positioned: .above, relativeTo: scrollView)
         addSubview(header, positioned: .above, relativeTo: headVeil)
         headVeil.lend(to: scrollView)
+        scrollView.onScroll = { [weak self] in self?.headVeil.follow($0) }
 
         editor.onUpOut = { [weak self] x in
             guard let self else { return }
@@ -167,7 +168,11 @@ final class ColumnView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
 
-    /// The rows run on under the footer and melt there, not cut off.
+    /// What is left of a row at the very foot: it darkens there and is never
+    /// gone (owner 2026-12-23).
+    static let footInk: CGFloat = 0.2
+
+    /// The rows run on under the footer and pale there, not cut off.
     private func fadeFooter() {
         scrollView.automaticallyAdjustsContentInsets = false
         // What stood under the header stays there as its foot moves.
@@ -184,7 +189,8 @@ final class ColumnView: NSView, NSTextFieldDelegate {
             return
         }
         let height = scrollView.bounds.height
-        // Clear at the very foot, solid a little above the footer's room.
+        // Palest at the very foot, solid a little above the footer's room.
+        let pale = NSColor.black.withAlphaComponent(Self.footInk).cgColor
         let low = footer * 0.25, high = footer + 16
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -192,7 +198,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         // The scroll view is flipped: 1 is its foot.
         footerFade.startPoint = CGPoint(x: 0.5, y: 1)
         footerFade.endPoint = CGPoint(x: 0.5, y: 0)
-        footerFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+        footerFade.colors = [pale, pale, NSColor.black.cgColor, NSColor.black.cgColor]
         footerFade.locations = [0, NSNumber(value: Double(low / height)), NSNumber(value: Double(high / height)), 1]
         scrollView.layer?.mask = footerFade
         CATransaction.commit()
@@ -409,6 +415,7 @@ final class ColumnView: NSView, NSTextFieldDelegate {
         headVeil.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headHeight)
         scrollView.frame = bounds
         fadeFooter()
+        headVeil.follow(scrollView.scrolledDown)
 
         // The mock's 16 × 16 icon container, for every column — the same box
         // as the checkbox (owner 2026-12-11). The symbol image is centred on
@@ -546,14 +553,27 @@ final class HeadVeil: NSView {
     /// itself (`SoftScrollView.veiledTop`).
     private let clear: Bool
 
+    /// The line at the head's foot: none at rest, it comes with the first
+    /// points of the scroll (owner 2026-12-23).
+    private let line = HeadLine()
+
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
+
+    /// How far what lies under the head is scrolled.
+    func follow(_ down: CGFloat) {
+        line.alphaValue = min(1, max(0, down / Layout.toolbarSpacing))
+    }
 
     init(clear: Bool = false) {
         self.clear = clear
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
+        if !clear {
+            line.alphaValue = 0
+            addSubview(line)
+        }
         // `CAFilter` is private: without it the header is simply opaque.
         if let blur = Self.filter("gaussianBlur", "inputRadius", Self.radius),
            let colour = Self.filter("colorSaturate", "inputAmount", Self.saturation) {
@@ -628,6 +648,7 @@ final class HeadVeil: NSView {
 
     override func layout() {
         super.layout()
+        line.frame = NSRect(x: 0, y: bounds.height - Layout.divider, width: bounds.width, height: Layout.divider)
         // The system makes its edge after our own layout.
         DispatchQueue.main.async { [weak self] in self?.ownPicture() }
     }
@@ -645,7 +666,25 @@ final class HeadVeil: NSView {
     override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
 }
 
+// CUSTOM-VIEW: a hairline; AppKit's separator box has its own height.
+private final class HeadLine: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        Palette.divider.setFill()
+        bounds.fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private final class ColumnScrollView: NSScrollView {
+    /// How far down it is scrolled, at every move.
+    var onScroll: ((CGFloat) -> Void)?
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        onScroll?(scrolledDown)
+    }
+
     /// The way the gesture set off; its whole run and momentum keep to it,
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
     private var sideways: Bool?
