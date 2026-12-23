@@ -22,8 +22,16 @@ enum FootMelt {
     /// The mask's last stops, counted from the head of a view `room` high.
     static func stops(room: CGFloat, left: CGFloat) -> [(color: CGColor, place: CGFloat)] {
         guard room > height else { return [(NSColor.black.cgColor, 1)] }
-        let pale = NSColor.black.withAlphaComponent(ink(left: left)).cgColor
-        return [(NSColor.black.cgColor, 1 - height / room), (pale, 1 - low / room), (pale, 1)]
+        let least = ink(left: left)
+        return ramp(to: least).map { step in
+            (NSColor.black.withAlphaComponent(step.ink).cgColor, 1 - (height - (height - low) * step.at) / room)
+        } + [(NSColor.black.withAlphaComponent(least).cgColor, 1)]
+    }
+
+    /// From the whole ink down to `least`, eased at both ends as the head's
+    /// melt is: no line where it begins or ends (owner 2026-12-23).
+    static func ramp(to least: CGFloat) -> [(at: CGFloat, ink: CGFloat)] {
+        (0...8).map { CGFloat($0) / 8 }.map { ($0, 1 - (1 - least) * $0 * $0 * (3 - 2 * $0)) }
     }
 }
 
@@ -44,8 +52,11 @@ private struct FootMeltModifier: ViewModifier {
             .mask {
                 VStack(spacing: 0) {
                     Color.black
-                    LinearGradient(colors: [.black, .black.opacity(ink)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: FootMelt.height - FootMelt.low)
+                    LinearGradient(
+                        stops: FootMelt.ramp(to: ink).map { .init(color: .black.opacity($0.ink), location: $0.at) },
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: FootMelt.height - FootMelt.low)
                     Color.black.opacity(ink).frame(height: FootMelt.low)
                 }
             }
