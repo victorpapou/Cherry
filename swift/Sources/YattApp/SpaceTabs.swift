@@ -3007,11 +3007,10 @@ final class TabPlate: NSView {
     override init(frame: NSRect) {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
-            glass.style = .regular
+            ButtonGlass.dress(glass)
             glass.contentView = content
             // The pill's glass is a background for the open tab's controls,
             // like the header's glass buttons: it is interactive.
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             surface = glass
         } else {
             let effect = NSVisualEffectView()

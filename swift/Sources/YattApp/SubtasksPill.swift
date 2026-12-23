@@ -26,7 +26,7 @@ final class SubtasksPill: PressHoldButton {
     var press: (() -> Void)?
 
     private let plate: NSView
-    private let shade = HoverShade(hoverPadding: 3)
+    private let shade = HoverShade()
     private let label = NSTextField(labelWithString: L10n.Column.subtasks)
     private let sign = NSImageView()
     private let count = NSTextField(labelWithString: "")
@@ -46,6 +46,7 @@ final class SubtasksPill: PressHoldButton {
     init() {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
+            ButtonGlass.dress(glass)
             glass.cornerRadius = Self.height / 2
             plate = glass
         } else {
@@ -73,7 +74,7 @@ final class SubtasksPill: PressHoldButton {
         chevron.contentTintColor = Palette.textSecondary
         sign.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: Typography.detailTaskSize, weight: .medium))
-        sign.contentTintColor = .secondaryLabelColor
+        sign.contentTintColor = Palette.headerGlyph
         sign.alphaValue = 0
         shade.shows = { [weak self] in self?.lift ?? 0 > 0.5 }
         shade.pressing = { [weak self] in self?.isHighlighted == true }

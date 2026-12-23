@@ -315,9 +315,9 @@ final class CapsuleButton: HoverView {
 
     fileprivate func paint() {
         let shared: CGFloat = partner?.hovered == true ? 0.6 : 0
-        // At once, as Radian's (owner 2026-12-20); the press is the glass's.
+        // The same fade as the glass buttons' ink; the press is the glass's.
         fill.pressed = pressed
-        fill.alphaValue = pressed || hovered ? 1 : shared
+        HoverShade.fade(fill, pressed || hovered ? 1 : shared)
     }
 
     // The tile is one target: its picture and text are not.
@@ -474,7 +474,7 @@ final class GlassIsland: NSView {
             glass.cornerRadius = TimerBar.height / 2
             // It gives under the press as the glass buttons do, which takes
             // the buttons standing inside it.
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+            ButtonGlass.dress(glass)
             surface = glass
         } else {
             let effect = NSVisualEffectView()

@@ -436,14 +436,8 @@ public final class GlassButton: NSView {
         }
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
-            glass.style = .regular
+            ButtonGlass.dress(glass)
             glass.cornerRadius = radius
-            if #available(macOS 27.0, *) {
-                glass.effectIsInteractive = true
-            }
-            if glass.responds(to: NSSelectorFromString("setUseReducedShadowRadius:")) {
-                glass.setValue(true, forKey: "useReducedShadowRadius")
-            }
             let content = NSView(frame: .zero)
             glass.contentView = content
             return glass
