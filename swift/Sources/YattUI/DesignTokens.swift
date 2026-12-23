@@ -184,8 +184,13 @@ public enum Layout {
     /// grown to the title's 22 (owner 2026-12-22).
     public static let titleCheckboxSize: CGFloat = 24
     /// The big checkbox of an open task's page (owner 2026-12-23).
-    public static let pageCheckboxSize: CGFloat = 32
+    public static let pageCheckboxSize: CGFloat = 28
     public static let checkboxRadius: CGFloat = 5
+    /// A row's box on the board and among a page's subtasks, one step up the
+    /// scale 16 · 20 · 28 (owner 2026-12-23), and the gap to its words.
+    public static let rowCheckboxSize: CGFloat = 20
+    public static let rowCheckboxRadius: CGFloat = 6
+    public static let rowCheckboxGap: CGFloat = 8
     /// The page's big box, and the space's plate as big: a touch squarer than
     /// the small one grown would be (owner 2026-12-22).
     public static let titleCheckboxRadius: CGFloat = 6
