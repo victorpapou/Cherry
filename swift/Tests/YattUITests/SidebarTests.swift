@@ -398,6 +398,9 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(title.stringValue, L10n.Sidebar.archive)
         XCTAssertEqual(title.frame.midY + Typography.columnTitleInkLift, bar / 2, accuracy: 0.5, "on the lights' line")
         XCTAssertEqual(scroll.contentView.bounds.minY, -bar, accuracy: 0.5, "at rest they stand below it")
+        let cards = try XCTUnwrap(page.list as? NSCollectionView)
+        func firstCard() -> CGFloat? { cards.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame.minY }
+        XCTAssertEqual(try XCTUnwrap(firstCard()), 8, accuracy: 0.5, "close under the bar")
         XCTAssertFalse(scene.window.titlebarAppearsTransparent, "the system blurs only under an ordinary bar")
         XCTAssertGreaterThanOrEqual(knob.frame.minY, bar - 0.5)
         XCTAssertLessThanOrEqual(knob.frame.maxY, scroll.bounds.height - Layout.columnFooterHeight + 0.5)
@@ -419,6 +422,7 @@ final class SidebarTests: XCTestCase {
         chrome.set(full: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(page.frame.minY, scene.board.safeAreaInsets.top, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(firstCard()), 8, accuracy: 0.5, "as close in full screen")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
         scroll.reflectScrolledClipView(scroll.contentView)
         XCTAssertLessThan(try ink(1), 0.1)

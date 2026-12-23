@@ -268,8 +268,8 @@ final class BoardView: NSView {
     /// (owner 2026-12-23).
     private(set) lazy var libraryTitle: NSTextField = {
         let label = designLabel(
-            L10n.Sidebar.archive, size: Typography.columnTitleSize,
-            lineHeight: Typography.columnTitleLineHeight, color: Palette.textPrimary, dropsCellPadding: true
+            L10n.Sidebar.archive, size: Typography.pageTitleSize,
+            lineHeight: Typography.columnTitleLineHeight, weight: .semibold, color: Palette.textPrimary, dropsCellPadding: true
         )
         label.translatesAutoresizingMaskIntoConstraints = false
         return label

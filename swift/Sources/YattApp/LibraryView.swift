@@ -15,6 +15,9 @@ private enum Card {
     static let page: CGFloat = 960
     static let spacing: CGFloat = 16
     static let inset: CGFloat = 24
+    /// On the page the bar's own room is the first cards' margin (owner
+    /// 2026-12-23). Flush with the bar their edge doubled its line.
+    static let underBar: CGFloat = 8
     static let radius: CGFloat = 16
     static let padding: CGFloat = 16
     static let cover: CGFloat = 72
@@ -173,6 +176,7 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     /// lays its own scroll edge: nothing of ours melts there.
     var runsUnderBar = false {
         didSet {
+            masonry.head = Card.underBar
             scroll.fadeTop = runsUnderBar ? 0 : Card.headMelt
             scroll.additionalSafeAreaInsets.bottom = runsUnderBar ? Layout.columnFooterHeight : 0
             scroll.automaticallyAdjustsContentInsets = runsUnderBar
@@ -241,6 +245,8 @@ private final class CardCollection: NSCollectionView {
 /// centred in the page.
 private final class Masonry: NSCollectionViewLayout {
     var height: ((Int, CGFloat) -> CGFloat)?
+    /// Over the first cards: in the plate as at its sides.
+    var head = Card.inset { didSet { if head != oldValue { invalidateLayout() } } }
     private var frames: [NSRect] = []
     private var size = NSSize.zero
 
@@ -259,7 +265,7 @@ private final class Masonry: NSCollectionViewLayout {
         let (count, width) = CardGrid.fit(inner)
         let row = CGFloat(count) * (width + Card.spacing) - Card.spacing
         let left = ((outer - row) / 2).rounded()
-        var tops = Array(repeating: Card.inset, count: count)
+        var tops = Array(repeating: head, count: count)
         for index in 0 ..< collection.numberOfItems(inSection: 0) {
             let column = tops.indices.min { tops[$0] < tops[$1] } ?? 0
             let tall = height?(index, width) ?? 0

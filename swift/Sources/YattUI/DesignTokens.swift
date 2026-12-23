@@ -354,6 +354,8 @@ public enum Typography {
 
     /// Sketch: Title Copy (F4499DA3) 15 pt / lh 20, `#ffffff40`.
     public static let columnTitleSize: CGFloat = 15
+    /// A page's name in the bar's row, over the columns' names in rank.
+    public static let pageTitleSize: CGFloat = 17
     public static let columnTitleLineHeight: CGFloat = 24
 
     /// Sketch: плейсхолдер «Type new task» (7C85A125) 15 pt / lh 24.
