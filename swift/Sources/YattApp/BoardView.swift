@@ -57,7 +57,7 @@ final class BoardView: NSView {
 
     /// Under the column headers. It stands outside the scroll view, so a
     /// rubber-banding board does not carry its end into sight.
-    private let headerRule = HeaderRule()
+    private let headerRule = Hairline()
     /// What the sidebar and the inspector leave of the board. A view, not a
     /// guide: its move is what lays the board out anew.
     private let room = NSView()
@@ -168,12 +168,20 @@ final class BoardView: NSView {
     /// window's top and scroll away under all of it.
     var headerLine: CGFloat { safeAreaInsets.top * (1 - lift) + headHeight }
 
+    /// Another screen, another pixel.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsLayout = true
+    }
+
     private func layoutHeaderRule() {
         let area = room.frame
         if headerRule.superview == nil { addSubview(headerRule, positioned: .above, relativeTo: columnsScroll) }
+        // It ends where the columns' lines begin: crossed, they would show
+        // a darker dot.
+        let line = Hairline.width(in: self)
         headerRule.frame = NSRect(
-            x: area.minX, y: headerLine - Layout.divider / 2,
-            width: area.width, height: Layout.divider
+            x: area.minX, y: Hairline.snap(headerLine, in: self) - line, width: area.width, height: line
         )
     }
 
@@ -968,7 +976,7 @@ final class ColumnsContainerView: NSView {
             guard headHeight != oldValue else { return }
             columnViews.forEach { $0.headHeight = headHeight }
             needsLayout = true
-            needsDisplay = true
+            layoutRules()
         }
     }
     func layoutColumns(width: CGFloat, height: CGFloat) {
@@ -1003,29 +1011,34 @@ final class ColumnsContainerView: NSView {
                 y: headHeight - (headRow + 24) / 2, width: 24, height: 24
             )
         }
-        needsDisplay = true
+        layoutRules()
     }
 
-    // CUSTOM-VIEW: column separators. AppKit has no vertical rule control and
-    // these two hairlines are exactly the mock's geometry (`divider`).
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        // Column dividers: 0.67 px between the columns only — no rule at the
-        // board's outer edges (owner feedback 2026-12-12; the mock's tokens §4
-        // list the three inner x's).
-        Palette.divider.setFill()
-        let hairline = Layout.hairline
-        let count = CGFloat(columnViews.count)
-        if FocusMode.isOn { return }
-        for index in 1..<Int(count) {
-            let x = CGFloat(index) * (bounds.width / count) - hairline / 2
-            NSRect(
-                x: x,
-                y: headHeight,
-                width: hairline,
-                height: bounds.height - headHeight
-            ).fill()
+    /// Between the columns only, none at the board's outer edges (owner
+    /// feedback 2026-12-12).
+    private var rules: [Hairline] = []
+
+    private func layoutRules() {
+        let count = FocusMode.isOn ? 0 : max(0, columnViews.count - 1)
+        while rules.count > count { rules.removeLast().removeFromSuperview() }
+        while rules.count < count {
+            let rule = Hairline()
+            addSubview(rule, positioned: .below, relativeTo: nil)
+            rules.append(rule)
         }
+        let line = Hairline.width(in: self), top = Hairline.snap(headHeight, in: self)
+        for (index, rule) in rules.enumerated() {
+            let x = CGFloat(index + 1) * (bounds.width / CGFloat(columnViews.count))
+            rule.frame = NSRect(
+                x: Hairline.snap(x - line / 2, in: self), y: top, width: line, height: max(0, bounds.height - top)
+            )
+        }
+    }
+
+    /// Another screen, another pixel.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        layoutRules()
     }
 }
 
@@ -1038,13 +1051,4 @@ enum FocusMode {
     static let changed = Notification.Name("cherry.focusModeChanged")
     /// Narrower, «?» fell out of the bar and the space's name was cut.
     static let windowSize = NSSize(width: 380, height: 360)
-}
-
-private final class HeaderRule: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        Palette.divider.setFill()
-        bounds.fill()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

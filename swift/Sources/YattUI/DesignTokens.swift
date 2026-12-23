@@ -303,7 +303,9 @@ public enum Layout {
     /// Sketch: линия дерева 1 px, Center (Path AB20B530).
     public static let treeLineWidth: CGFloat = 1
 
-    public static let hairline: CGFloat = 0.67
+    /// The board's lines, between the columns and under their head (owner
+    /// 2026-12-23); `Hairline` never goes below a pixel.
+    public static let hairline: CGFloat = 0.5
     public static let divider: CGFloat = 1
 
     public static let cardRadius: CGFloat = 14
