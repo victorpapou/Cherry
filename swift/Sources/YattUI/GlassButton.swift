@@ -287,11 +287,26 @@ public final class GlassButton: NSView {
     /// Draws the button as it rests into the plane and puts the glass away.
     public func liftPresencePlane(coming: Bool) -> CALayer? {
         presenceComing = coming
-        if let presencePlane { return presencePlane }
+        if let presencePlane {
+            // Turned round with the glass already under it: away again.
+            if surface?.isHidden == false {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                surface?.isHidden = true
+                presenceSharp?.contents = shadowed
+                CATransaction.commit()
+            }
+            return presencePlane
+        }
         wantsLayer = true
         layoutSubtreeIfNeeded()
-        guard let host = layer, let image = presenceImage() else { return nil }
+        guard let host = layer, let image = presenceImage(), let flat = presenceImage(shadow: false) else {
+            return nil
+        }
+        shadowed = image
+        shadowless = flat
         let plane = CALayer()
+        plane.zPosition = 1
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         plane.frame = bounds.insetBy(dx: -Self.presenceMargin, dy: -Self.presenceMargin)
@@ -309,6 +324,21 @@ public final class GlassButton: NSView {
         CATransaction.commit()
         presencePlane = plane
         return plane
+    }
+
+    private var shadowed: CGImage?
+    private var shadowless: CGImage?
+
+    /// The glass back under the plane, which covers it whole and then fades
+    /// off it: no frame where one is changed for the other. The glass brings
+    /// its own shadow, so the plane's goes in the same transaction.
+    public func revealUnderPresencePlane() {
+        guard presencePlane != nil else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        surface?.isHidden = false
+        presenceSharp?.contents = shadowless
+        CATransaction.commit()
     }
 
     /// The glass back, the plane gone, in one frame.
@@ -330,8 +360,11 @@ public final class GlassButton: NSView {
         guard let presencePlane else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let revealed = surface?.isHidden == false
         surface?.isHidden = false
-        if let image = presenceImage() {
+        if let image = presenceImage(), let flat = presenceImage(shadow: false) {
+            shadowed = image
+            shadowless = flat
             // Not `frame`: under a transform it would not be the layer's size.
             presencePlane.bounds.size = NSSize(
                 width: bounds.width + 2 * Self.presenceMargin, height: bounds.height + 2 * Self.presenceMargin
@@ -339,11 +372,11 @@ public final class GlassButton: NSView {
             presencePlane.position = CGPoint(x: bounds.midX, y: bounds.midY)
             for copy in [presenceSoft, presenceSharp] {
                 copy?.frame = presencePlane.bounds
-                copy?.contents = image
+                copy?.contents = revealed && copy === presenceSharp ? flat : image
                 copy?.contentsScale = window?.backingScaleFactor ?? 2
             }
         }
-        surface?.isHidden = true
+        surface?.isHidden = !revealed
         CATransaction.commit()
     }
 
@@ -370,7 +403,7 @@ public final class GlassButton: NSView {
 
     /// The plane's picture: the resting look, the glyph taken from the very
     /// views that draw it, so the swap back shows nothing move.
-    public func presenceImage(scale forced: CGFloat? = nil) -> CGImage? {
+    public func presenceImage(scale forced: CGFloat? = nil, shadow: Bool = true) -> CGImage? {
         guard let content, bounds.width > 0,
               let glyphs = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return nil }
         content.cacheDisplay(in: content.bounds, to: glyphs)
@@ -390,7 +423,7 @@ public final class GlassButton: NSView {
             // bounds, its rim a hair of one pixel.
             let hair = 1 / scale
             let plate = button.insetBy(dx: -0.5, dy: -0.5)
-            if let ctx = NSGraphicsContext.current?.cgContext { Self.drawPlate(ctx, plate, hair: hair, scale: scale) }
+            if let ctx = NSGraphicsContext.current?.cgContext { Self.drawPlate(ctx, plate, hair: hair, scale: scale, shadow: shadow) }
             // Over the plate: a plain `draw(in:)` copies, holes and all.
             _ = glyphs.draw(
                 in: button, from: .zero, operation: .sourceOver, fraction: content.alphaValue,
@@ -401,19 +434,26 @@ public final class GlassButton: NSView {
         return page.cgImage
     }
 
-    private static func drawPlate(_ ctx: CGContext, _ plate: NSRect, hair: CGFloat, scale: CGFloat) {
+    private static func drawPlate(_ ctx: CGContext, _ plate: NSRect, hair: CGFloat, scale: CGFloat, shadow: Bool) {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let fill = CGGradient(
                   colorsSpace: space, colors: Palette.presenceFill.map(\.cgColor) as CFArray, locations: [0, 0.5, 1]
               ) else { return }
         // The shadow, only under the button, cast by the plate and then covered.
-        ctx.saveGState()
-        ctx.setShadow(
-            offset: CGSize(width: 0, height: -4 * scale), blur: 4 * scale, color: Palette.presenceShadow.cgColor
-        )
-        ctx.setFillColor(Palette.presenceFill[1].cgColor)
-        ctx.fillEllipse(in: plate)
-        ctx.restoreGState()
+        if shadow {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -4 * scale), blur: 4 * scale, color: Palette.presenceShadow.cgColor
+            )
+            ctx.setFillColor(Palette.presenceFill[1].cgColor)
+            ctx.fillEllipse(in: plate)
+            ctx.restoreGState()
+            // The glass also darkens the pixel just outside its rim. It goes
+            // with the shadow: once the real glass stands under, it draws both.
+            ctx.setStrokeColor(Palette.presenceHalo.cgColor)
+            ctx.setLineWidth(hair / 2)
+            ctx.strokeEllipse(in: plate.insetBy(dx: -hair / 4, dy: -hair / 4))
+        }
         ctx.saveGState()
         ctx.addEllipse(in: plate)
         ctx.clip()

@@ -26,6 +26,8 @@ public enum Palette {
         (45, grey(244, 52), grey(226, 52)),
         (90, grey(237, 62), grey(232, 56)),
     ]
+    /// DESIGN-TODO: measured on the light theme only; no dark reference.
+    public static let presenceHalo = dynamic(light: NSColor(white: 0, alpha: 0.038), dark: .clear)
     public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.02), dark: NSColor(white: 0, alpha: 0.25))
     private static func grey(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
         dynamic(

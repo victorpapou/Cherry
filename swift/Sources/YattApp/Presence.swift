@@ -14,13 +14,15 @@ enum Presence {
         /// Counts the changes: a motion's end acts only if none came after.
         var turn = 0
         var moving = false
+        /// The glass is back under its fading stand-in: what is seen is whole.
+        var handing = false
         init(shown: Bool) { self.shown = shown }
     }
 
     private static let table = NSMapTable<NSView, State>.weakToStrongObjects()
     private static let small = 0.9
     private static let soft = 7.0
-    private static let blurShare = 0.7
+    private static let arrival = 0.7
     private static let blurKey = "filters.presence.inputRadius"
 
     /// The system's two asks, swappable so tests can stand in for them.
@@ -97,25 +99,35 @@ enum Presence {
             if let seen = target.presentation()?.value(forKeyPath: key) as? Double { return seen }
             return (target.animation(forKey: "presence.\(key)") as? CAKeyframeAnimation)?.values?.first as? Double
         }
-        let end = shown ? Look(opacity: 0, scale: small, blur: soft, sharp: 0)
-            : Look(opacity: ink, scale: 1, blur: 0, sharp: 1)
-        let from = Look(
+        let whole = Look(opacity: ink, scale: 1, blur: 0, sharp: 1)
+        let end = shown ? Look(opacity: 0, scale: small, blur: soft, sharp: 0) : whole
+        // Turned round in the handover the glass under the plane makes it whole
+        // on screen, whatever is left of the plane.
+        let from = state.handing ? whole : Look(
             opacity: now(layer, "opacity") ?? end.opacity,
             scale: now(layer, "transform.scale") ?? end.scale,
             blur: now(blurred, blurKey) ?? end.blur,
             sharp: sharp.flatMap { now($0, "opacity") } ?? end.sharp
         )
+        state.handing = false
         state.moving = true
         let turn = state.turn
-        let run = shown ? Motion.Time.presenceIn : Motion.Time.presenceOut
+        let full = shown ? Motion.Time.presenceIn : Motion.Time.presenceOut
+        // Glass coming stops short, sharp and standing: the rest of the run is
+        // the handover.
+        let run = glass != nil && shown ? full * arrival : full
         let frames = Int((run * 120).rounded(.up))
         let looks = (0...frames).map { look(at: run * Double($0) / Double(frames), coming: shown, from: from, ink: ink) }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak view] in
             MainActor.assumeIsolated {
                 guard let view, state.turn == turn else { return }
-                rest(view, state)
-                done?()
+                if shown, let glass = view as? GlassButton, glass.presencePlane != nil {
+                    handOver(glass, state, lasting: full - run, done: done)
+                } else {
+                    rest(view, state)
+                    done?()
+                }
             }
         }
         func play(_ target: CALayer, _ key: String, _ values: [Double]) {
@@ -145,9 +157,10 @@ enum Presence {
             filter?.name = "presence"
             blurred.filters = filter.map { [$0] }
             play(blurred, blurKey, looks.map(\.blur))
-            // Sharp well before the end: the filter itself goes then too.
-            if shown {
-                DispatchQueue.main.asyncAfter(deadline: .now() + run * blurShare + 0.02) { [weak blurred] in
+            // A button without glass is sharp well before the end: its filter
+            // goes then, not at the last frame.
+            if shown, glass == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + run * arrival + 0.02) { [weak blurred] in
                     MainActor.assumeIsolated {
                         guard state.turn == turn, state.moving else { return }
                         blurred?.filters = nil
@@ -158,14 +171,41 @@ enum Presence {
         CATransaction.commit()
     }
 
+    /// The glass is put back under the plane, which is whole and covers it,
+    /// and the plane fades off. Chained to the flight's own end, so the two
+    /// cannot drift apart.
+    private static func handOver(_ view: GlassButton, _ state: State, lasting: Double, done: (() -> Void)?) {
+        guard let plane = view.presencePlane else { return }
+        state.handing = true
+        let turn = state.turn
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak view] in
+            MainActor.assumeIsolated {
+                guard let view, state.turn == turn else { return }
+                rest(view, state)
+                done?()
+            }
+        }
+        view.presenceSoft?.filters = nil
+        view.revealUnderPresencePlane()
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [1, 0]
+        fade.duration = lasting
+        fade.fillMode = .both
+        fade.isRemovedOnCompletion = false
+        plane.add(fade, forKey: "presence.opacity")
+        CATransaction.commit()
+    }
+
     /// One frame of a coming or a going: the whole's opacity and size, the
     /// blur, and how much of the sharp picture lies over the blurred one.
     struct Look: Equatable {
         var opacity, scale, blur, sharp: Double
     }
 
-    /// Coming, blur and size arrive at `blurShare` of the run and the button
-    /// stands sharp while the last of the fade comes in. Going, it starts
+    /// Coming, everything arrives at `arrival` of the run and the button
+    /// stands sharp for what is left. Going, it starts
     /// gently and then falls away. Either way from `from`, ending exactly.
     static func look(at t: Double, coming: Bool, from: Look, ink: Double) -> Look {
         let run = coming ? Motion.Time.presenceIn : Motion.Time.presenceOut
@@ -182,16 +222,17 @@ enum Presence {
                 blur: mix(from.blur, soft, part * part), sharp: mix(from.sharp, 0, ease(0, run * 0.2))
             )
         }
-        let early = law.part(t / blurShare, of: run)
+        let early = law.part(t / arrival, of: run)
         return Look(
-            opacity: mix(from.opacity, ink, part), scale: mix(from.scale, 1, early),
-            blur: mix(from.blur, 0, early), sharp: mix(from.sharp, 1, ease(run * 0.4, run * 0.8))
+            opacity: mix(from.opacity, ink, early), scale: mix(from.scale, 1, early),
+            blur: mix(from.blur, 0, early), sharp: mix(from.sharp, 1, ease(run * 0.4, run * arrival))
         )
     }
 
     /// The end of it: shown as it is, or hidden.
     private static func rest(_ view: NSView, _ state: State) {
         state.moving = false
+        state.handing = false
         view.isHidden = !state.shown
         let glass = view as? GlassButton
         guard let layer = glass?.presencePlane ?? view.layer else { return }
