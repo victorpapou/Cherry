@@ -251,7 +251,6 @@ public final class GlassButton: NSView {
         let radius = bounds.height / 2
         let surface = Self.makeSurface(radius: radius, style: style)
         surface.frame = bounds
-        surface.autoresizingMask = [.width, .height]
         addSubview(surface)
         self.surface = surface
         self.content = Self.contentView(of: surface)
@@ -267,16 +266,34 @@ public final class GlassButton: NSView {
         }
     }
 
+    /// The whole button drawn this much of its size about its middle: the
+    /// glass itself by its real geometry (a layer's transform does not move
+    /// it), what is inside with it. The button's own frame stays.
+    public var presenceScale: CGFloat = 1 {
+        didSet {
+            guard presenceScale != oldValue else { return }
+            placeSurface()
+        }
+    }
+
+    private func placeSurface() {
+        let shrink = (1 - presenceScale) / 2
+        surface?.frame = bounds.insetBy(dx: bounds.width * shrink, dy: bounds.height * shrink)
+        content?.frame = surface?.bounds ?? bounds
+        // Laid out at full size and shown smaller, glyphs and ink alike.
+        content?.bounds = NSRect(origin: .zero, size: bounds.size)
+        // Corner radius follows the drawn height.
+        let radius = bounds.height * presenceScale / 2
+        if let glass = surface as? NSGlassEffectView {
+            glass.cornerRadius = radius
+        } else {
+            surface?.layer?.cornerRadius = radius
+        }
+    }
+
     override public func layout() {
         super.layout()
-        surface?.frame = bounds
-        content?.frame = surface?.bounds ?? bounds
-        // Corner radius follows the final height.
-        if let glass = surface as? NSGlassEffectView {
-            glass.cornerRadius = bounds.height / 2
-        } else {
-            surface?.layer?.cornerRadius = bounds.height / 2
-        }
+        placeSurface()
         positionGlyphs()
     }
 
