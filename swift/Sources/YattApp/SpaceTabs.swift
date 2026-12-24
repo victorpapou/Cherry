@@ -628,9 +628,14 @@ final class SpaceTabs: NSView {
             id: id, start: convert(event.locationInWindow, from: nil).x,
             home: home, to: from
         )
-        // A press leaves the face in its button: moved into the glass it took
-        // the glass's vibrancy and flashed bright for one frame and back
-        // (owner 2026-12-24). Only a carry takes it along.
+        // The glass swells under the hand, and what the open tab says swells
+        // with it: its face goes inside. Another press keeps it there, so a
+        // run of them does not flash the name to and fro (owner 2026-12-24).
+        if id == current {
+            homeward?.cancel()
+            touched = id
+            setOpenFaceInGlass(true)
+        }
     }
 
     private func drag(_ event: NSEvent) {
@@ -680,7 +685,10 @@ final class SpaceTabs: NSView {
     private func release() -> Bool {
         guard let now = pull else { return false }
         pull = nil
-        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
+        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else {
+            if now.id == touched { sendFaceHome() }
+            return false
+        }
         settle(from: from, to: now.to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
         tabs.insert(tabs.remove(at: from), at: now.to)
@@ -705,6 +713,7 @@ final class SpaceTabs: NSView {
             guard let self, this == landing else { return }
             addSubview(plate, positioned: .below, relativeTo: glassMelt)
             plateOver = false
+            touched = nil
             setOpenFaceInGlass(false)
             lifted = nil
             needsLayout = true
@@ -847,7 +856,7 @@ final class SpaceTabs: NSView {
             x += frame.width + Self.gap
         }
         plate.place(spots)
-        setOpenFaceInGlass(plateOver)
+        setOpenFaceInGlass(plateOver || touched == current)
         guard lifted == nil, let open = tabs.firstIndex(where: { $0.id == current }) else { return }
         let frame = spots[open]
         onPlaced?(animated ? frame : nil)
@@ -861,6 +870,23 @@ final class SpaceTabs: NSView {
 
     /// True while the glass rides over the strip: a tab is carried.
     private var plateOver = false
+
+    /// The open tab pressed a moment ago: its face is still in the glass.
+    private var touched: String?
+    private var homeward: DispatchWorkItem?
+
+    /// Back into the button, once, when the presses have stopped and the
+    /// glass has settled.
+    private func sendFaceHome() {
+        homeward?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, pull == nil, lifted == nil else { return }
+            touched = nil
+            setOpenFaceInGlass(false)
+        }
+        homeward = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.slower, execute: work)
+    }
 
     /// Only over the strip does the open tab's face live inside the glass —
     /// over the glass the name would blur. At rest it stands in its button
