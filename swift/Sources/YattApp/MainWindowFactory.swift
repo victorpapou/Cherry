@@ -777,7 +777,7 @@ final class BareButton: PressHoldButton {
     /// `lean` draws the sign that far right of the middle, for half of a
     /// pair. In the picture itself: moving the button's bounds moves nothing.
     init(
-        symbol: String, hoverPadding: CGFloat = 4, pointSize: CGFloat = Typography.toolbarPaneIconSize,
+        symbol: String, hoverPadding: CGFloat = 0, pointSize: CGFloat = Typography.toolbarPaneIconSize,
         lean: CGFloat = 0
     ) {
         let size = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
