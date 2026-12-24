@@ -126,6 +126,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     private(set) var items: [Item] = []
     private var syncing = false
 
+    private var holding = false
     var archiveShown = false { didSet { reload() } }
     var onArchive: (() -> Void)?
     var onSpace: ((String) -> Void)?
@@ -228,8 +229,19 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         reload()
     }
 
+    /// Leaving the archive for a space takes two steps, the page shutting and
+    /// the space changing. The list is read once both are done: in between,
+    /// the old space stands open, and the plate was sent back to it and then
+    /// jumped (owner 2026-12-24).
+    private func picking(_ go: () -> Void) {
+        holding = true
+        go()
+        holding = false
+        reload()
+    }
+
     func reload() {
-        guard isViewLoaded else { return }
+        guard isViewLoaded, !holding else { return }
         // A row in hand keeps the list as it is until it lands.
         guard !table.busy else { return }
         items = [.archive, .gap, .spacesTitle] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
@@ -244,7 +256,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             table.selectRowIndexes([row], byExtendingSelection: false)
         }
         // Lent to «New space», it stays put: a space just made stands there.
-        if !table.lent { table.placePlate(animated: false) }
+        // By a key or a menu too, the plate rides to its row.
+        if !table.lent { table.placePlate(animated: true) }
     }
 
     private func openMenu(_ row: Int) {
@@ -351,7 +364,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             if isDoomed(id) {
                 onRevive?(id)
             } else {
-                onSpace?(id)
+                picking { onSpace?(id) }
             }
         case .addSpace: break
         }
