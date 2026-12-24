@@ -438,12 +438,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
     /// In by blur and scale, as the timer's own buttons come.
     private func popIn(_ view: NSView) {
-        view.alphaValue = 0
+        Presence.set(view, shown: false, animated: false)
         DispatchQueue.main.async { [weak view] in
             MainActor.assumeIsolated {
-                guard let view else { return }
-                PillMotion.pop(view, out: false)
-                Glide.alpha(view, to: 1, law: PillMotion.swap)
+                if let view { Presence.set(view, shown: true) }
             }
         }
     }

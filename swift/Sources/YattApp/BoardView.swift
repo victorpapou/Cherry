@@ -876,7 +876,7 @@ final class ColumnsContainerView: NSView {
         addColumn.toolTip = L10n.ColumnMenu.newColumn
         addColumn.onClick = { [weak self] in self?.askColumn() }
         // Shows only under the mouse, at the last column's header.
-        addColumn.alphaValue = 0
+        Presence.set(addColumn, shown: false, animated: false)
         addSubview(addColumn)
         applySnapshots(columns: ColumnId.all)
     }
@@ -895,12 +895,12 @@ final class ColumnsContainerView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        Glide.alpha(addColumn, to: 1, law: Motion.faster.eased)
+        Presence.set(addColumn, shown: true)
         columnViews.last?.plusShown = true
     }
 
     override func mouseExited(with event: NSEvent) {
-        Glide.alpha(addColumn, to: 0)
+        Presence.set(addColumn, shown: false)
         columnViews.last?.plusShown = false
     }
 

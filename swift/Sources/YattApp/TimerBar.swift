@@ -413,33 +413,25 @@ final class GlassIsland: NSView {
                     item.removeFromSuperview()
                     continue
                 }
-                PillMotion.pop(item, out: true)
-                Glide.alpha(item, to: 0, law: PillMotion.swap) { [weak item] in
+                Presence.set(item, shown: false) { [weak item] in
                     guard let item, item.leaving else { return }
-                    PillMotion.settle(item)
                     item.removeFromSuperview()
                 }
             }
             for item in items {
                 let fresh = item.superview == nil || item.leaving
+                // New here: unseen until layout has given it a frame to grow in.
+                if item.superview == nil, moving { Presence.set(item, shown: false, animated: false) }
                 item.leaving = false
-                PillMotion.settle(item)
                 buttons.addSubview(item)
                 item.onHover = { [weak self] in self?.fadeRule() }
                 if fresh, moving {
-                    if !Glide.isMoving(item) { item.alphaValue = 0 }
-                    Glide.alpha(item, to: 1, law: PillMotion.swap)
-                    // After layout has given it a frame to grow in.
                     DispatchQueue.main.async { [weak item] in
-                        if let item, !item.leaving { PillMotion.pop(item, out: false) }
+                        if let item, !item.leaving { Presence.set(item, shown: true) }
                     }
-                } else if fresh {
-                    // It may still be fading out of the other island: a
-                    // bare alpha would be written over (owner 2026-12-20,
-                    // play gone after a start and a stop).
-                    Glide.alpha(item, to: 1, law: PillMotion.swap)
                 } else {
-                    item.alphaValue = 1
+                    // It may still be on its way out of the other island.
+                    Presence.set(item, shown: true, animated: false)
                 }
             }
             needsLayout = true

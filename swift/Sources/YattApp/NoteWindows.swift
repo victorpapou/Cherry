@@ -152,7 +152,7 @@ final class NoteWindows: NSObject, NSWindowDelegate {
             onDock?(taskId)
         }
         // The focus mode has no sidebar to return to.
-        button.isHidden = FocusMode.isOn
+        Presence.set(button, shown: !FocusMode.isOn, animated: false)
         button.translatesAutoresizingMaskIntoConstraints = false
         titlebar.addSubview(button, positioned: .above, relativeTo: nil)
         NSLayoutConstraint.activate([
@@ -164,7 +164,9 @@ final class NoteWindows: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(
             forName: FocusMode.changed, object: nil, queue: .main
         ) { [weak button] _ in
-            MainActor.assumeIsolated { button?.isHidden = FocusMode.isOn }
+            MainActor.assumeIsolated {
+                if let button { Presence.set(button, shown: !FocusMode.isOn) }
+            }
         }
         return button
     }

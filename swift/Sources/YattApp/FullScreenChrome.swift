@@ -157,26 +157,20 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { keepHead() }
 
-    /// With the pane shut or empty there is nothing to step through.
-    private func stepHidden(_ shut: Bool) {
-        step.view.alphaValue = shut ? 0 : 1
-    }
-
     /// «?» stands by the pane's edge, its own buttons only with it.
     private func followPane() {
         guard full, let split, let pane = split.splitViewItems.last else {
-            toggle.view.isHidden = false
-            close.view.isHidden = false
-            check.view.isHidden = false
-            stepHidden(false)
+            for control in [toggle, close, check, step] {
+                Presence.set(control.view, shown: true, animated: false)
+            }
             return
         }
-        toggle.view.isHidden = pane.isCollapsed
-        close.view.isHidden = pane.isCollapsed
+        // With the pane shut or empty there is nothing to step through.
+        for control in [toggle, close, check, step] {
+            Presence.set(control.view, shown: !pane.isCollapsed)
+        }
         let width = pane.isCollapsed ? 0 : pane.viewController.view.frame.width
         trailing?.help.constant = -width - Layout.toolbarSpacing
-        check.view.isHidden = pane.isCollapsed
-        stepHidden(pane.isCollapsed)
         checkLead?.constant = -width + Layout.toolbarSpacing
     }
 }

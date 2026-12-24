@@ -1115,7 +1115,6 @@ final class UpdateBadgeHost: NSView {
         ring.zPosition = 1
         layer?.addSublayer(ring)
         isHidden = true
-        alphaValue = 0
         statusObserver = NotificationCenter.default.addObserver(
             forName: UpdateStatus.changed, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
@@ -1176,21 +1175,9 @@ final class UpdateBadgeHost: NSView {
         let animated = changed && window?.isVisible == true
         onShown?(wanted, animated)
         guard changed else { return }
-        if wanted {
-            isHidden = false
-            refreshPlates()
-        }
-        let gone = { [weak self] in
-            if let self, !self.shown {
-                self.isHidden = true
-                self.refreshPlates()
-            }
-        }
-        if animated {
-            Glide.alpha(self, to: wanted ? 1 : 0, law: Motion.slow.eased, done: gone)
-        } else {
-            alphaValue = wanted ? 1 : 0
-            gone()
+        if wanted { refreshPlates() }
+        Presence.set(self, shown: wanted, animated: animated) { [weak self] in
+            if !wanted { self?.refreshPlates() }
         }
     }
 
