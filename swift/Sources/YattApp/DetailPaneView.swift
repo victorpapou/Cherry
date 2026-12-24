@@ -12,7 +12,7 @@ import YattUI
 /// same in both places.
 final class DetailPaneView: NSView {
     private let contentStack = NSStackView()
-    let scrollView = NSScrollView()
+    let scrollView = QuietScrollView()
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.

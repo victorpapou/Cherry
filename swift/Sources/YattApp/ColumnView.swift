@@ -528,7 +528,7 @@ extension NSScrollView {
     var scrolledDown: CGFloat { contentView.bounds.minY + contentInsets.top }
 }
 
-private final class ColumnScrollView: NSScrollView {
+private final class ColumnScrollView: QuietScrollView {
     /// The way the gesture set off; its whole run and momentum keep to it,
     /// so a wobble of the finger does not slide the board (owner 2026-12-13).
     private var sideways: Bool?
