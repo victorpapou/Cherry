@@ -279,8 +279,15 @@ final class Animated {
 }
 
 extension Spring {
-    /// When an eased spring looks arrived: under 1.5 % of its way left.
-    var landing: CFTimeInterval { 6.1 / (stiffness / mass).squareRoot() }
+    /// How far along an eased spring from rest is after `t` of a run of `run`
+    /// seconds, stretched to arrive exactly: no tail left to cut off.
+    func part(_ t: Double, of run: Double) -> Double {
+        func gone(_ t: Double) -> Double {
+            let x = (stiffness / mass).squareRoot() * t
+            return 1 - (1 + x) * exp(-x)
+        }
+        return gone(min(max(t, 0), run)) / gone(run)
+    }
 
     /// The same spring for Core Animation to drive.
     func animation(_ keyPath: String, from: CGFloat, to: CGFloat) -> CASpringAnimation {
@@ -340,8 +347,9 @@ enum Motion {
         static let normal = 0.25
         static let slow = 0.4
         static let slower = 0.55
-        /// A button's coming is cut off here: the owner's 300 ms, swap and all.
-        static let presenceIn = 0.28
+        /// A button coming and going, swap and all.
+        static let presenceIn = 0.3
+        static let presenceOut = 0.28
         /// One pass of the shimmer over a task an agent is at.
         static let sweep = 1.4
         /// One round of a spinning ring.

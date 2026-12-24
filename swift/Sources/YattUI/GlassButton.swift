@@ -272,6 +272,11 @@ public final class GlassButton: NSView {
     /// shadow and glyph together — and the glass, which takes neither a fade
     /// nor a blur, lives only at rest.
     public private(set) var presencePlane: CALayer?
+    /// The plane's two pictures, the same: one to blur, one never filtered,
+    /// which takes over before the glass comes back. A filtered layer is not
+    /// drawn hair for hair, and the swap showed it.
+    public private(set) var presenceSoft: CALayer?
+    public private(set) var presenceSharp: CALayer?
     /// Room round the button for the shadow and the blur.
     public static let presenceMargin: CGFloat = 20
 
@@ -290,8 +295,15 @@ public final class GlassButton: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         plane.frame = bounds.insetBy(dx: -Self.presenceMargin, dy: -Self.presenceMargin)
-        plane.contents = image
-        plane.contentsScale = window?.backingScaleFactor ?? 2
+        let soft = CALayer(), sharp = CALayer()
+        for copy in [soft, sharp] {
+            copy.frame = plane.bounds
+            copy.contents = image
+            copy.contentsScale = window?.backingScaleFactor ?? 2
+            plane.addSublayer(copy)
+        }
+        presenceSoft = soft
+        presenceSharp = sharp
         host.addSublayer(plane)
         surface?.isHidden = true
         CATransaction.commit()
@@ -308,6 +320,8 @@ public final class GlassButton: NSView {
         presencePlane.removeFromSuperlayer()
         CATransaction.commit()
         self.presencePlane = nil
+        presenceSoft = nil
+        presenceSharp = nil
     }
 
     /// The theme, the glyph, the size or the screen changed mid-flight: the
@@ -323,8 +337,11 @@ public final class GlassButton: NSView {
                 width: bounds.width + 2 * Self.presenceMargin, height: bounds.height + 2 * Self.presenceMargin
             )
             presencePlane.position = CGPoint(x: bounds.midX, y: bounds.midY)
-            presencePlane.contents = image
-            presencePlane.contentsScale = window?.backingScaleFactor ?? 2
+            for copy in [presenceSoft, presenceSharp] {
+                copy?.frame = presencePlane.bounds
+                copy?.contents = image
+                copy?.contentsScale = window?.backingScaleFactor ?? 2
+            }
         }
         surface?.isHidden = true
         CATransaction.commit()
@@ -410,11 +427,11 @@ public final class GlassButton: NSView {
         ctx.addEllipse(in: plate)
         ctx.addEllipse(in: plate.insetBy(dx: hair, dy: hair))
         ctx.clip(using: .evenOdd)
-        ctx.setShouldAntialias(false)
         let middle = CGPoint(x: plate.midX, y: plate.midY), reach = plate.width
         let wedges = 180, step = 2 * CGFloat.pi / CGFloat(wedges)
         for index in 0..<wedges {
-            let from = CGFloat(index) * step, to = from + step, mid = from + step / 2
+            // Each runs a little under the next, so no seam shows between them.
+            let from = CGFloat(index) * step, to = from + 1.5 * step, mid = from + step / 2
             ctx.setFillColor(rimTone(atSin: sin(mid), cos: cos(mid)))
             ctx.move(to: middle)
             ctx.addLine(to: CGPoint(x: middle.x + reach * cos(from), y: middle.y + reach * sin(from)))

@@ -16,14 +16,14 @@ public enum Palette {
     /// Light is matched to the owner's recording of the resting glass;
     /// DESIGN-TODO: dark is an estimate.
     /// The plate from the top edge down: at 0, 0.5 and 1 of its height.
-    public static let presenceFill = [grey(253, 43), grey(249, 40), grey(252, 42)]
+    public static let presenceFill = [grey(250, 43), grey(246, 40), grey(249, 42)]
     /// The rim by the angle from the sides (0) to the ends (90 degrees):
     /// dark at the sides, all but gone on the shoulders, then a little back.
     public static let presenceRim: [(degrees: CGFloat, top: NSColor, bottom: NSColor)] = [
-        (0, grey(189, 88), grey(189, 88)),
-        (15, grey(217, 72), grey(217, 72)),
-        (30, grey(221, 68), grey(221, 68)),
-        (45, grey(244, 52), grey(243, 52)),
+        (0, grey(180, 88), grey(180, 88)),
+        (15, grey(210, 72), grey(210, 72)),
+        (30, grey(216, 68), grey(216, 68)),
+        (45, grey(244, 52), grey(226, 52)),
         (90, grey(237, 62), grey(232, 56)),
     ]
     public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.02), dark: NSColor(white: 0, alpha: 0.25))

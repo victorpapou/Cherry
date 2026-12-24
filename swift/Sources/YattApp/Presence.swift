@@ -18,9 +18,10 @@ enum Presence {
     }
 
     private static let table = NSMapTable<NSView, State>.weakToStrongObjects()
-    private static let small: CGFloat = 0.9
-    private static let soft: CGFloat = 7
-    private static let keys = ["transform", "opacity", "filters.presence.inputRadius"]
+    private static let small = 0.9
+    private static let soft = 7.0
+    private static let blurShare = 0.7
+    private static let blurKey = "filters.presence.inputRadius"
 
     /// The system's two asks, swappable so tests can stand in for them.
     static var reducesMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -82,15 +83,33 @@ enum Presence {
             done?()
             return
         }
-        let seen = state.moving ? layer.presentation() : nil
-        // Turned round before the first frame there is nothing seen yet: it
-        // goes from where the way it was on began.
-        let now: [Any?] = keys.map { key in
-            seen?.value(forKeyPath: key)
-                ?? (state.moving ? (layer.animation(forKey: "presence.\(key)") as? CABasicAnimation)?.fromValue : nil)
+        // Glass is blurred and faded on its two pictures, anything else on
+        // its own layer.
+        let blurred = glass?.presenceSoft ?? layer
+        let sharp = glass?.presenceSharp
+        // A filter over system glass breaks its backdrop: glass goes sharp.
+        let blurs = glass != nil || !holdsGlass(view)
+        let ink = glass == nil ? Double(view.alphaValue) : 1
+        // From what is seen; turned round before the first frame there is
+        // nothing seen yet, so from where the way it was on began.
+        func now(_ target: CALayer, _ key: String) -> Double? {
+            guard state.moving else { return nil }
+            if let seen = target.presentation()?.value(forKeyPath: key) as? Double { return seen }
+            return (target.animation(forKey: "presence.\(key)") as? CAKeyframeAnimation)?.values?.first as? Double
         }
+        let end = shown ? Look(opacity: 0, scale: small, blur: soft, sharp: 0)
+            : Look(opacity: ink, scale: 1, blur: 0, sharp: 1)
+        let from = Look(
+            opacity: now(layer, "opacity") ?? end.opacity,
+            scale: now(layer, "transform.scale") ?? end.scale,
+            blur: now(blurred, blurKey) ?? end.blur,
+            sharp: sharp.flatMap { now($0, "opacity") } ?? end.sharp
+        )
         state.moving = true
         let turn = state.turn
+        let run = shown ? Motion.Time.presenceIn : Motion.Time.presenceOut
+        let frames = Int((run * 120).rounded(.up))
+        let looks = (0...frames).map { look(at: run * Double($0) / Double(frames), coming: shown, from: from, ink: ink) }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak view] in
             MainActor.assumeIsolated {
@@ -99,43 +118,75 @@ enum Presence {
                 done?()
             }
         }
-        // About the middle, whatever the layer's anchor.
-        let dx = (0.5 - layer.anchorPoint.x) * layer.bounds.width
-        let dy = (0.5 - layer.anchorPoint.y) * layer.bounds.height
-        var scaled = CATransform3DMakeTranslation(dx, dy, 0)
-        scaled = CATransform3DScale(scaled, small, small, 1)
-        scaled = CATransform3DTranslate(scaled, -dx, -dy, 0)
-        let away = NSValue(caTransform3D: scaled), here = NSValue(caTransform3D: CATransform3DIdentity)
-        let ink = glass == nil ? view.alphaValue : 1
-        var moves: [(String, Any, Any)] = [
-            (keys[0], shown ? away : here, shown ? here : away),
-            (keys[1], shown ? 0 : ink, shown ? ink : 0),
-        ]
-        // A filter over system glass breaks its backdrop: glass goes sharp.
-        if glass != nil || !holdsGlass(view) {
-            let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 0])
-            filter?.name = "presence"
-            layer.filters = filter.map { [$0] }
-            moves.append((keys[2], shown ? soft : 0, shown ? 0 : soft))
-        }
-        // Going is quicker than coming: ~200 and ~300 ms.
-        let law = shown ? Motion.slow.eased : Motion.fast.eased
-        for (index, (key, from, to)) in moves.enumerated() {
-            let animation = CASpringAnimation(keyPath: key)
-            animation.mass = law.mass
-            animation.stiffness = law.stiffness
-            animation.damping = law.damping
-            animation.fromValue = now[index] ?? from
-            animation.toValue = to
-            // Ended as soon as it looks landed (a hundredth and a half short),
-            // not when the spring is mathematically still: the glass waits on it.
-            animation.duration = shown ? min(law.landing, Motion.Time.presenceIn) : law.landing
+        func play(_ target: CALayer, _ key: String, _ values: [Double]) {
+            let animation = CAKeyframeAnimation(keyPath: key)
+            animation.values = values
+            animation.duration = run
             // Held at the end until `rest` takes over: no frame of the old look.
             animation.fillMode = .both
             animation.isRemovedOnCompletion = false
-            layer.add(animation, forKey: "presence.\(key)")
+            target.add(animation, forKey: "presence.\(key)")
+        }
+        // About the middle, whatever the layer's anchor.
+        let dx = (0.5 - layer.anchorPoint.x) * layer.bounds.width
+        let dy = (0.5 - layer.anchorPoint.y) * layer.bounds.height
+        play(layer, "transform.scale", looks.map(\.scale))
+        if dx != 0 { play(layer, "transform.translation.x", looks.map { Double(dx) * (1 - $0.scale) }) }
+        if dy != 0 { play(layer, "transform.translation.y", looks.map { Double(dy) * (1 - $0.scale) }) }
+        play(layer, "opacity", looks.map(\.opacity))
+        if let sharp {
+            play(sharp, "opacity", looks.map(\.sharp))
+            // Under the sharp copy the soft one leaves, late enough that the
+            // two together never thin out.
+            play(blurred, "opacity", looks.map { 1 - $0.sharp * $0.sharp })
+        }
+        if blurs {
+            let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 0])
+            filter?.name = "presence"
+            blurred.filters = filter.map { [$0] }
+            play(blurred, blurKey, looks.map(\.blur))
+            // Sharp well before the end: the filter itself goes then too.
+            if shown {
+                DispatchQueue.main.asyncAfter(deadline: .now() + run * blurShare + 0.02) { [weak blurred] in
+                    MainActor.assumeIsolated {
+                        guard state.turn == turn, state.moving else { return }
+                        blurred?.filters = nil
+                    }
+                }
+            }
         }
         CATransaction.commit()
+    }
+
+    /// One frame of a coming or a going: the whole's opacity and size, the
+    /// blur, and how much of the sharp picture lies over the blurred one.
+    struct Look: Equatable {
+        var opacity, scale, blur, sharp: Double
+    }
+
+    /// Coming, blur and size arrive at `blurShare` of the run and the button
+    /// stands sharp while the last of the fade comes in. Going, it starts
+    /// gently and then falls away. Either way from `from`, ending exactly.
+    static func look(at t: Double, coming: Bool, from: Look, ink: Double) -> Look {
+        let run = coming ? Motion.Time.presenceIn : Motion.Time.presenceOut
+        let law = coming ? Motion.slow.eased : Motion.normal.eased
+        func mix(_ a: Double, _ b: Double, _ part: Double) -> Double { a + (b - a) * part }
+        func ease(_ a: Double, _ b: Double) -> Double {
+            let x = min(max((t - a) / (b - a), 0), 1)
+            return x * x * (3 - 2 * x)
+        }
+        let part = law.part(t, of: run)
+        guard coming else {
+            return Look(
+                opacity: mix(from.opacity, 0, pow(part, 1.5)), scale: mix(from.scale, small, part),
+                blur: mix(from.blur, soft, part * part), sharp: mix(from.sharp, 0, ease(0, run * 0.2))
+            )
+        }
+        let early = law.part(t / blurShare, of: run)
+        return Look(
+            opacity: mix(from.opacity, ink, part), scale: mix(from.scale, 1, early),
+            blur: mix(from.blur, 0, early), sharp: mix(from.sharp, 1, ease(run * 0.4, run * 0.8))
+        )
     }
 
     /// The end of it: shown as it is, or hidden.
@@ -145,7 +196,9 @@ enum Presence {
         let glass = view as? GlassButton
         guard let layer = glass?.presencePlane ?? view.layer else { return }
         defer { glass?.dropPresencePlane() }
-        for key in keys { layer.removeAnimation(forKey: "presence.\(key)") }
+        for key in layer.animationKeys() ?? [] where key.hasPrefix("presence.") {
+            layer.removeAnimation(forKey: key)
+        }
         if layer.filters?.contains(where: { ($0 as? CIFilter)?.name == "presence" }) == true {
             layer.filters = nil
         }
