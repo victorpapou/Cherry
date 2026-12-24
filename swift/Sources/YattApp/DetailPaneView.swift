@@ -1781,6 +1781,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func insertText(_ string: Any, replacementRange: NSRange) {
         typed = (string as? String)?.count == 1
         defer { typed = false }
+        openLineBesidePicture(string, replacementRange: replacementRange)
         super.insertText(string, replacementRange: replacementRange)
         guard string as? String == "/", !hasMarkedText(), let window else { return }
         let at = selectedRange().location - 1
@@ -1793,6 +1794,34 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         slashMenu.open(
             at: firstRect(forCharacterRange: NSRange(location: at, length: 1), actualRange: nil), in: window
         )
+    }
+
+    /// A cursor left beside a picture (there was no line to step to) writes
+    /// on a line of its own, never into the picture's.
+    private func openLineBesidePicture(_ string: Any, replacementRange: NSRange) {
+        let caret = selectedRange()
+        guard replacementRange.location == NSNotFound || replacementRange == caret, caret.length == 0, !hasMarkedText(),
+              (string as? String)?.isEmpty == false, (string as? String)?.hasPrefix("\n") == false,
+              let textStorage
+        else { return }
+        let breaks = NSAttributedString(string: "\n", attributes: Self.textAttributes)
+        if isPicture(at: caret.location - 1) {
+            guard shouldChangeText(in: caret, replacementString: "\n") else { return }
+            textStorage.insert(breaks, at: caret.location)
+            didChangeText()
+            super.setSelectedRanges(
+                [NSValue(range: NSRange(location: caret.location + 1, length: 0))],
+                affinity: .downstream, stillSelecting: false
+            )
+        } else if isPicture(at: caret.location) {
+            guard shouldChangeText(in: caret, replacementString: "\n") else { return }
+            textStorage.insert(breaks, at: caret.location)
+            didChangeText()
+            super.setSelectedRanges(
+                [NSValue(range: caret)], affinity: .downstream, stillSelecting: false
+            )
+        }
+        typingAttributes = Self.textAttributes
     }
 
     /// The menu follows what is typed after the «/», and goes with it.
@@ -1920,6 +1949,16 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func deleteBackward(_ sender: Any?) {
         if deleteAtEdge() { return }
         let caret = selectedRange()
+        // ⌫ at the start of the line under a picture picks the picture (an
+        // empty line goes with it) instead of pulling the words into it.
+        if caret.length == 0, isPicture(at: caret.location - 2) {
+            let text = self.string as NSString
+            if caret.location == text.length || text.character(at: caret.location) == 10 {
+                insertText("", replacementRange: NSRange(location: caret.location - 1, length: 1))
+            }
+            setSelectedRange(NSRange(location: caret.location - 2, length: 1))
+            return
+        }
         let start = caretLine.location
         if caret.length == 0, let textStorage, let marker = PageLists.marker(textStorage, at: start),
            caret.location == start + marker.length
@@ -2141,6 +2180,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             let back = selectedRange() == NSRange(location: range.location + 1, length: 0) && range.location > 0
             ranges = [NSValue(range: NSRange(location: range.location + (back ? -1 : 1), length: 0))]
         }
+        if ranges.count == 1, let range = ranges.first?.rangeValue, range.length == 0 {
+            ranges = [NSValue(range: NSRange(location: steppedOver(range.location), length: 0))]
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         SoftSelection.hush(self)
         needsDisplay = true
@@ -2156,6 +2198,48 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func cancelOperation(_ sender: Any?) { onEscape?() }
+
+    private func isPicture(at location: Int) -> Bool {
+        guard let textStorage, location >= 0, location < textStorage.length else { return false }
+        return textStorage.attribute(.attachment, at: location, effectiveRange: nil) is PictureAttachment
+    }
+
+    /// No cursor stands beside a picture or a video in its line (owner
+    /// 2026-12-23): a click or an arrow that lands there goes on to the line
+    /// below or back to the line above, whichever way it was going. Where
+    /// there is no line that way it stays, unseen, and typing there opens a
+    /// line of its own (`insertText`).
+    private func steppedOver(_ location: Int) -> Int {
+        let was = selectedRange()
+        var at = location
+        for _ in 0..<(textStorage?.length ?? 0) {
+            let picture: Int
+            if isPicture(at: at) { picture = at } else if isPicture(at: at - 1) { picture = at - 1 } else { break }
+            let forward: Bool
+            if was.length > 0, was.location == picture {
+                forward = at != picture
+            } else if was.location == location {
+                forward = at != picture
+            } else {
+                forward = was.location < picture
+            }
+            let next = forward ? picture + 2 : picture - 1
+            guard next >= 0, next <= (textStorage?.length ?? 0) else { break }
+            at = next
+        }
+        return at
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        let caret = selectedRange()
+        // Delete at the end of the line above picks the block, not its break.
+        if caret.length == 0, isPicture(at: caret.location + 1),
+           (string as NSString).character(at: caret.location) == 10 {
+            setSelectedRange(NSRange(location: caret.location + 1, length: 1))
+            return
+        }
+        super.deleteForward(sender)
+    }
 
     override func moveDown(_ sender: Any?) {
         let x = caretWindowX
@@ -3502,6 +3586,8 @@ final class NotePlayer: NSView, NSWindowDelegate {
             bottomBlur.trailingAnchor.constraint(equalTo: trailingAnchor),
         ]
         topBlur.maskImage = fadeMask(height: heights.top, solidAtTop: true)
+        // The full-screen window has the blur under the scrub only.
+        topBlur.isHidden = fullscreenMode
         bottomBlur.maskImage = fadeMask(height: heights.bottom, solidAtTop: false)
         if fullscreenMode {
             let playWidth = playButton.widthAnchor.constraint(equalToConstant: playSide)
