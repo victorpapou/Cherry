@@ -54,6 +54,46 @@ final class SpaceTabs: NSView {
     /// breaks Liquid Glass — the backdrop stops rendering properly).
     var glassLayer: CALayer? { plate.layer }
     private var tabs: [(id: String, button: TabButton, face: TabFace)] = []
+
+    // MARK: Down the sidebar
+
+    /// The same strip laid down a list (owner 2026-12-24: «один в один»):
+    /// everything below is written along the strip, not along x.
+    let vertical: Bool
+    /// The header's strip, where a space's timer, deletion, agent and menu
+    /// live; the list's faces only mirror them. `nil` in the header.
+    private weak var primary: SpaceTabs?
+    /// The list's own rows round the spaces.
+    static let archiveRow = "cherry.archive"
+    static let addRow = "cherry.add"
+    /// The archive stands apart: a breath and the «Spaces» line under it.
+    private static let section: CGFloat = 12 + SidebarTitle.height
+    private var title: SidebarTitle?
+
+    /// Which of the strip's places a hand may carry: the spaces'.
+    private var carriable: Range<Int> { vertical ? 1..<max(1, tabs.count - 1) : 0..<tabs.count }
+
+    private func along(_ point: NSPoint) -> CGFloat { vertical ? point.y : point.x }
+    private func start(_ rect: NSRect) -> CGFloat { vertical ? rect.minY : rect.minX }
+    private func end(_ rect: NSRect) -> CGFloat { vertical ? rect.maxY : rect.maxX }
+    private func length(_ index: Int) -> CGFloat { vertical ? Self.height : tabs[index].face.width }
+    private func rect(at: CGFloat, length: CGFloat) -> NSRect {
+        vertical
+            ? NSRect(x: 0, y: at, width: bounds.width, height: length)
+            : NSRect(x: at, y: 0, width: length, height: Self.height)
+    }
+
+    /// Where every one stands, in the order given.
+    private func spots(_ order: [Int]? = nil) -> [NSRect] {
+        var at: CGFloat = vertical ? SidebarPreference.gap / 2 : 0
+        return (order ?? Array(tabs.indices)).enumerated().map { slot, index in
+            if vertical, slot == 1 { at += Self.section }
+            defer { at += length(index) + Self.gap }
+            return rect(at: at, length: length(index))
+        }
+    }
+
+    private func isDooming(_ id: String) -> Bool { (primary ?? self).isDoomed(id) }
     /// Each space's own colour, by id: the drop ring takes it from here.
     private var colors: [String: UInt8] = [:]
     private var dropdown: GlassMenu?
@@ -84,8 +124,10 @@ final class SpaceTabs: NSView {
     private var born: String?
     private static let gap: CGFloat = 2
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(vertical: Bool = false, mirroring primary: SpaceTabs? = nil) {
+        self.vertical = vertical
+        self.primary = primary
+        super.init(frame: .zero)
         // The glass stands beside the strip, never inside a layer the melt
         // masks: an ancestor mask breaks its Liquid Glass backdrop.
         addSubview(plate)
@@ -109,6 +151,8 @@ final class SpaceTabs: NSView {
         addButton.target = self
         addButton.action = #selector(add)
         addButton.alphaValue = 0
+        // The list writes «New space» as a row of its own.
+        addButton.isHidden = vertical
     }
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
@@ -116,7 +160,9 @@ final class SpaceTabs: NSView {
     override var isFlipped: Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: fullWidth, height: Self.height)
+        vertical
+            ? NSSize(width: NSView.noIntrinsicMetric, height: (spots().last?.maxY ?? 0) + SidebarPreference.gap / 2)
+            : NSSize(width: fullWidth, height: Self.height)
     }
 
     /// The row's own width, the «+» counted in: there is one «+», and it
@@ -125,10 +171,12 @@ final class SpaceTabs: NSView {
 
     /// The scroller rides any strip that gives it these (owner 2026-12-17).
     var rowHeight: CGFloat { Self.height }
-    var tailButtonWidth: CGFloat { Self.height }
+    var tailButtonWidth: CGFloat { vertical ? 0 : Self.height }
 
     /// Where the «+» would stand at the row's end.
-    var addNaturalX: CGFloat { tabs.reduce(0) { $0 + $1.face.width + Self.gap } }
+    var addNaturalX: CGFloat {
+        vertical ? intrinsicContentSize.height : tabs.reduce(0) { $0 + $1.face.width + Self.gap }
+    }
 
     /// Where the «+» stands now: for the scroller's tests.
     var plusX: CGFloat { addButton.frame.minX }
@@ -299,19 +347,27 @@ final class SpaceTabs: NSView {
         // them and nothing blinks.
         var was: [String: CGFloat] = [:]
         var plateWas: CGFloat?, addWas: CGFloat?
-        if tabs.map(\.id) != spaces.map(\.id) {
-            if window != nil, tabs.contains(where: { tab in !spaces.contains { $0.id == tab.id } }) {
-                for tab in tabs { was[tab.id] = tab.button.frame.minX }
-                plateWas = plate.frame.minX
-                addWas = addButton.frame.minX
+        let ids = vertical ? [Self.archiveRow] + spaces.map(\.id) + [Self.addRow] : spaces.map(\.id)
+        if tabs.map(\.id) != ids {
+            if window != nil, tabs.contains(where: { tab in !ids.contains(tab.id) }) {
+                for tab in tabs { was[tab.id] = start(tab.button.frame) }
+                plateWas = start(plate.frame)
+                addWas = start(addButton.frame)
             }
             let known = Set(tabs.map(\.id))
             born = known.isEmpty ? nil : spaces.map(\.id).first { !known.contains($0) }
-            rebuild(spaces)
+            rebuild(ids)
+        }
+        if vertical {
+            for tab in tabs where tab.id == Self.archiveRow || tab.id == Self.addRow {
+                tab.face.inked(tab.id == current)
+                tab.button.isCurrent = tab.id == current
+                tab.button.setAccessibilityLabel(tab.id == Self.addRow ? L10n.Space.new : L10n.Sidebar.archive)
+            }
         }
         for (index, space) in spaces.enumerated() {
-            let tab = tabs[index]
-            tab.face.show(title(of: space), space.id == current ? Palette.textPrimary : Palette.textSecondary)
+            let tab = tabs[vertical ? index + 1 : index]
+            tab.face.show((primary ?? self).title(of: space), space.id == current ? Palette.textPrimary : Palette.textSecondary)
             tab.button.setAccessibilityLabel(space.name)
             tab.face.tintPlate(space.color)
             colors[space.id] = space.color
@@ -330,14 +386,14 @@ final class SpaceTabs: NSView {
         layoutSubtreeIfNeeded()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         var moves: [(NSView, CGFloat)] = tabs.compactMap { tab in
-            was[tab.id].map { (tab.button, $0 - tab.button.frame.minX) }
+            was[tab.id].map { (tab.button, $0 - start(tab.button.frame)) }
         }
-        moves.append((addButton, addWas - addButton.frame.minX))
-        if !Glide.isMoving(plate) { moves.append((plate, plateWas - plate.frame.minX)) }
+        moves.append((addButton, addWas - start(addButton.frame)))
+        if !(vertical ? Glide.isMovingY(plate) : Glide.isMoving(plate)) { moves.append((plate, plateWas - start(plate.frame))) }
         for (view, travel) in moves where abs(travel) > 0.5 {
             view.wantsLayer = true
             let law = Motion.normal.eased
-            let slide = CASpringAnimation(keyPath: "transform.translation.x")
+            let slide = CASpringAnimation(keyPath: vertical ? "transform.translation.y" : "transform.translation.x")
             slide.fromValue = travel
             slide.toValue = 0
             slide.mass = law.mass
@@ -348,25 +404,39 @@ final class SpaceTabs: NSView {
         }
     }
 
-    private func rebuild(_ spaces: [SpaceInfo]) {
+    private func rebuild(_ ids: [String]) {
         dropdown?.close()
         colors = [:]
         tabs.forEach { $0.button.removeFromSuperview() }
         hovered = nil
-        tabs = spaces.enumerated().map { index, space in
+        tabs = ids.enumerated().map { index, id in
             let button = TabButton(title: "", target: self, action: #selector(select(_:)))
             button.isBordered = false
             button.tag = index
-            if index < 9 { button.toolTip = "⌘\(index + 1)" }
-            button.onRightClick = { [weak self] in self?.popUp(space.id) }
-            button.onPress = { [weak self] event in self?.press(space.id, event) }
+            if !vertical, index < 9 { button.toolTip = "⌘\(index + 1)" }
+            button.onRightClick = { [weak self] in self?.popUp(id) }
+            button.onPress = { [weak self] event in self?.press(id, event) }
             button.onDrag = { [weak self] event in self?.drag(event) }
             button.onRelease = { [weak self] in self?.release() ?? false }
-            let face = TabFace()
-            face.onMore = { [weak self] in self?.popUp(space.id) }
+            let face = switch id {
+            case Self.archiveRow: TabFace(symbol: "archivebox", name: L10n.Sidebar.archive)
+            case Self.addRow: TabFace(symbol: "plus", name: L10n.Space.new)
+            default: TabFace()
+            }
+            face.onMore = { [weak self] in self?.popUp(id) }
             button.addSubview(face)
             strip.addSubview(button)
-            return (space.id, button, face)
+            return (id, button, face)
+        }
+        if vertical {
+            if title == nil {
+                let line = SidebarTitle(L10n.Sidebar.spaces)
+                strip.addSubview(line)
+                title = line
+            }
+            for tab in tabs where tab.id != Self.archiveRow && tab.id != Self.addRow {
+                primary?.mirror(tab.face, of: tab.id)
+            }
         }
         // The glass lies over the open tab: its press is that tab's.
         plate.onPress = { [weak self] event in
@@ -384,8 +454,10 @@ final class SpaceTabs: NSView {
             guard let self else { return }
             popUp(current)
         }
-        timer(clock?.look, on: clock?.space)
-        applyNumbers()
+        if !vertical {
+            timer(clock?.look, on: clock?.space)
+            applyNumbers()
+        }
         for (id, doom) in doomed {
             faces(of: id).forEach { $0.doom(for: max(0, doom.end.timeIntervalSinceNow), of: Self.grace) }
         }
@@ -402,7 +474,9 @@ final class SpaceTabs: NSView {
         // With the sidebar out the header's tabs are not there to be hit.
         guard !isHiddenOrHasHiddenAncestor else { return nil }
         let local = convert(point, from: nil)
-        guard let tab = tabs.first(where: { $0.id != current && $0.button.frame.contains(local) })
+        guard visibleRect.contains(local),
+              let tab = tabs.first(where: { $0.id != current && $0.button.frame.contains(local)
+                  && $0.id != Self.archiveRow && $0.id != Self.addRow && !isDooming($0.id) })
         else { return nil }
         return (tab.id, convert(tab.button.frame, to: nil))
     }
@@ -429,18 +503,27 @@ final class SpaceTabs: NSView {
         strip.frame = bounds
         // A tick of the clock must not snap a held tab home.
         if lifted != nil { return }
-        var x: CGFloat = 0
-        for tab in tabs {
-            let width = tab.face.width
-            tab.button.frame = NSRect(x: x, y: 0, width: width, height: Self.height)
+        // The signs stand under the red light's middle (owner 2026-12-22).
+        let sign = vertical
+            ? (SidebarPreference.signAt(in: self).map { $0 - SidebarPreference.plateInset } ?? SidebarPreference.signRest - SidebarPreference.plateInset)
+            : nil
+        for (tab, frame) in zip(tabs, spots()) {
+            tab.button.frame = frame
+            tab.face.rowSign = sign
             // The open tab's face is pinned by the glass, not by the button.
             if tab.face !== plate.hosted { tab.face.frame = tab.button.bounds }
-            x += width + Self.gap
         }
+        // Out past the strip's edge, as the cells stood: the line finds the signs itself.
+        title?.frame = NSRect(
+            x: -SidebarPreference.plateInset, y: SidebarPreference.gap / 2 + Self.height + Self.gap + 12 - 1,
+            width: bounds.width + 2 * SidebarPreference.plateInset, height: SidebarTitle.height
+        )
         // The «+» sticks at the melted edge; nil is not told here — the
         // scroller's stick() runs on every scroll and resize (owner
         // 2026-12-15).
-        addButton.frame = NSRect(x: addLimit ?? addNaturalX, y: 0, width: Self.height, height: Self.height)
+        if !vertical {
+            addButton.frame = NSRect(x: addLimit ?? addNaturalX, y: 0, width: Self.height, height: Self.height)
+        }
         place(animated: false)
         watchBand()
         pop()
@@ -477,6 +560,12 @@ final class SpaceTabs: NSView {
     override func viewDidMoveToWindow() {
         NotificationCenter.default.removeObserver(self, name: Self.agentAt, object: nil)
         NotificationCenter.default.removeObserver(self, name: Self.agentFailedAt, object: nil)
+        // The list hears all of it through the header's faces.
+        if vertical {
+            super.viewDidMoveToWindow()
+            watchClicks()
+            return
+        }
         if window != nil {
             NotificationCenter.default.addObserver(self, selector: #selector(agent(_:)), name: Self.agentAt, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(agentFailed(_:)), name: Self.agentFailedAt, object: nil)
@@ -495,6 +584,7 @@ final class SpaceTabs: NSView {
     }
 
     @objc private func watchBand() {
+        guard !vertical else { return }
         if let bandArea { bandArea.view.removeTrackingArea(bandArea.area) }
         bandArea = nil
         guard let root = window?.contentView?.superview ?? window?.contentView else { return }
@@ -621,13 +711,12 @@ final class SpaceTabs: NSView {
 
 
     private func press(_ id: String, _ event: NSEvent) {
-        guard doomed[id] == nil, let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard !isDooming(id), let from = tabs.firstIndex(where: { $0.id == id }) else { return }
         // Its own place, wherever it happens to be flying just now.
-        let home = tabs.prefix(from).reduce(0) { $0 + $1.face.width + Self.gap }
-        pull = Pull(
-            id: id, start: convert(event.locationInWindow, from: nil).x,
-            home: home, to: from
-        )
+        pull = carriable.contains(from) ? Pull(
+            id: id, start: along(convert(event.locationInWindow, from: nil)),
+            home: start(spots()[from]) - start(spots()[carriable.lowerBound]), to: from - carriable.lowerBound
+        ) : nil
         // The glass swells under the hand, and what the open tab says swells
         // with it: its face goes inside. Another press keeps it there, so a
         // run of them does not flash the name to and fro (owner 2026-12-24).
@@ -639,9 +728,9 @@ final class SpaceTabs: NSView {
     }
 
     private func drag(_ event: NSEvent) {
-        guard var now = pull, tabs.count > 1,
+        guard var now = pull, carriable.count > 1,
               let from = tabs.firstIndex(where: { $0.id == now.id }) else { return }
-        let travel = convert(event.locationInWindow, from: nil).x - now.start
+        let travel = along(convert(event.locationInWindow, from: nil)) - now.start
         if !now.moving {
             guard abs(travel) > TabCarry.slop else { return }
             now.moving = true
@@ -663,50 +752,67 @@ final class SpaceTabs: NSView {
             if now.id == current { addSubview(plate, positioned: .above, relativeTo: strip) }
         }
         let button = tabs[from].button
-        let width = button.frame.width
-        let total = tabs.reduce(0) { $0 + $1.face.width + Self.gap }
-        let x = TabCarry.position(home: now.home, travel: travel, total: total - Self.gap, length: width)
+        let size = length(from)
+        let first = start(spots()[carriable.lowerBound])
+        let total = carriable.reduce(0) { $0 + length($1) + Self.gap }
+        let at = first + TabCarry.position(home: now.home, travel: travel, total: total - Self.gap, length: size)
         // Under the hand there is no spring: tab and glass stay on it.
-        Glide.hold(button, x: x, width: width)
-        if now.id == current { Glide.hold(plate, x: x, width: width) }
-        let others = tabs.enumerated().filter { $0.offset != from }.map(\.element.face.width)
-        let place = TabCarry.place(at: x, length: width, others: others, gap: Self.gap)
+        hold(button, at: at, length: size)
+        if now.id == current { hold(plate, at: at, length: size) }
+        let others = carriable.filter { $0 != from }.map { length($0) }
+        let place = TabCarry.place(at: at - first, length: size, others: others, gap: Self.gap)
         if place != now.to {
             now.to = place
             // A light tap as the carried one passes a place (owner 2026-12-24).
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-            settle(from: from, to: place, held: true)
+            settle(from: from, to: carriable.lowerBound + place, held: true)
         }
         pull = now
         button.autoscroll(with: event)
     }
 
+    private func hold(_ view: NSView, at: CGFloat, length: CGFloat) {
+        guard vertical else { return Glide.hold(view, x: at, width: length) }
+        Glide.stop(view, "y")
+        view.frame = NSRect(x: view.frame.minX, y: at, width: view.frame.width, height: length)
+    }
+
+    private func span(_ view: NSView, to frame: NSRect, spring: Spring) {
+        guard vertical else { return Glide.span(view, x: frame.minX, width: frame.width, spring: spring) }
+        view.setFrameSize(frame.size)
+        Glide.value(view, "y", from: view.frame.minY, to: frame.minY, law: PointSpring(spring: spring)) {
+            [weak view] in view?.setFrameOrigin(NSPoint(x: frame.minX, y: $0))
+        }
+    }
+
     /// True when the press had turned into a drag.
     private func release() -> Bool {
-        guard let now = pull else { return false }
+        guard let now = pull else {
+            // A row that is not carried: its face only went in for the press.
+            if touched != nil { sendFaceHome() }
+            return false
+        }
         pull = nil
         guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else {
             if now.id == touched { sendFaceHome() }
             return false
         }
-        settle(from: from, to: now.to, held: false)
+        let to = carriable.lowerBound + now.to
+        let moved = to != from
+        settle(from: from, to: to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
-        tabs.insert(tabs.remove(at: from), at: now.to)
+        tabs.insert(tabs.remove(at: from), at: to)
         for (index, tab) in tabs.enumerated() {
             tab.button.tag = index
-            tab.button.toolTip = index < 9 ? "⌘\(index + 1)" : nil
+            if !vertical { tab.button.toolTip = index < 9 ? "⌘\(index + 1)" : nil }
         }
-        applyNumbers()
+        if !vertical { applyNumbers() }
         // The face's place moves with the new order; it rides its glass
         // until both have landed.
-        var x: CGFloat = 0
-        plate.place(tabs.map { tab in
-            defer { x += tab.face.width + Self.gap }
-            return NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
-        })
+        plate.place(spots())
         plate.held = tabs.firstIndex { $0.id == current }
         // Kept at once: a carry begun before the landing must find this order.
-        if now.to != from { onMove?(now.id, now.to) }
+        if moved { onMove?(now.id, now.to) }
         landing += 1
         let this = landing
         DispatchQueue.main.asyncAfter(deadline: .now() + TabCarry.landing) { [weak self] in
@@ -754,7 +860,10 @@ final class SpaceTabs: NSView {
             let view: NSView = tab.face
             view.wantsLayer = true
             // Only as far as it is truly covered: at rest nothing melts.
-            let covered = carried.map { $0.intersection(tab.button.frame).width } ?? 0
+            let covered = carried.map {
+                let both = $0.intersection(tab.button.frame)
+                return vertical ? both.height : both.width
+            } ?? 0
             let hold = veil * min(max(covered / Self.melt, 0), 1)
             guard !over, hold > 0.01, tab.id != veiled, let carried, let layer = view.layer else {
                 view.layer?.mask = nil
@@ -764,26 +873,29 @@ final class SpaceTabs: NSView {
             // Over the whole row, not just the visible width: the strip
             // scrolls, and a mask pinned to the first screenful shows its
             // edge on a tab carried to the right (owner 2026-12-17).
-            let wide = max(
-                strip.bounds.width,
-                tabs.reduce(0) { $0 + $1.face.width + Self.gap },
-                1
-            )
-            let at = tab.button.frame.minX
-            mask.frame = CGRect(x: -at, y: -8, width: wide, height: tab.button.frame.height + 16)
-            mask.startPoint = CGPoint(x: 0, y: 0.5)
-            mask.endPoint = CGPoint(x: 1, y: 0.5)
+            let wide = max(vertical ? strip.bounds.height : strip.bounds.width, spots().last.map(end) ?? 0, 1)
+            let at = start(tab.button.frame)
+            if vertical {
+                // The face counts from its foot, the strip from its head.
+                mask.frame = CGRect(x: -8, y: tab.button.frame.height + at - wide, width: tab.button.frame.width + 16, height: wide)
+                mask.startPoint = CGPoint(x: 0.5, y: 1)
+                mask.endPoint = CGPoint(x: 0.5, y: 0)
+            } else {
+                mask.frame = CGRect(x: -at, y: -8, width: wide, height: tab.button.frame.height + 16)
+                mask.startPoint = CGPoint(x: 0, y: 0.5)
+                mask.endPoint = CGPoint(x: 1, y: 0.5)
+            }
             func alpha(_ a: CGFloat) -> CGColor { CGColor(gray: 0, alpha: 1 - hold * (1 - a)) }
             // Eased, not straight: no line where the fade begins or ends.
             let steps: [(CGFloat, CGFloat)] = [(1, 1), (0.75, 0.85), (0.5, 0.5), (0.25, 0.15), (0, 0)]
             var colors: [CGColor] = [], places: [NSNumber] = []
             for (far, a) in steps {
                 colors.append(alpha(a))
-                places.append(NSNumber(value: Double(min(max((carried.minX - far * Self.melt) / wide, 0), 1))))
+                places.append(NSNumber(value: Double(min(max((start(carried) - far * Self.melt) / wide, 0), 1))))
             }
             for (far, a) in steps.reversed() {
                 colors.append(alpha(a))
-                places.append(NSNumber(value: Double(min(max((carried.maxX + far * Self.melt) / wide, 0), 1))))
+                places.append(NSNumber(value: Double(min(max((end(carried) + far * Self.melt) / wide, 0), 1))))
             }
             mask.colors = colors
             mask.locations = places
@@ -800,16 +912,12 @@ final class SpaceTabs: NSView {
 
     private func settle(from: Int, to: Int, held: Bool) {
         let order = TabCarry.order(tabs.count, from: from, to: to)
-        var x: CGFloat = 0
-        for index in order {
+        for (index, frame) in zip(order, spots(order)) where index != from || !held {
             let tab = tabs[index]
-            if index != from || !held {
-                // Coming to rest is softer than making way.
-                let spring = held ? TabCarry.making : TabCarry.resting
-                Glide.span(tab.button, x: x, width: tab.face.width, spring: spring)
-                if tab.id == current { Glide.span(plate, x: x, width: tab.face.width, spring: spring) }
-            }
-            x += tab.face.width + Self.gap
+            // Coming to rest is softer than making way.
+            let spring = held ? TabCarry.making : TabCarry.resting
+            span(tab.button, to: frame, spring: spring)
+            if tab.id == current { span(plate, to: frame, spring: spring) }
         }
     }
 
@@ -839,32 +947,24 @@ final class SpaceTabs: NSView {
 
     /// Where the open tab stands.
     var openFrame: NSRect {
-        var x: CGFloat = 0
-        for tab in tabs {
-            if tab.id == current { return NSRect(x: x, y: 0, width: tab.face.width, height: Self.height) }
-            x += tab.face.width + Self.gap
-        }
-        return .zero
+        zip(tabs, spots()).first { $0.0.id == current }?.1 ?? .zero
     }
 
     private func place(animated: Bool) {
-        var x: CGFloat = 0
-        var spots: [NSRect] = []
-        for tab in tabs {
-            let frame = NSRect(x: x, y: 0, width: tab.face.width, height: Self.height)
-            spots.append(frame)
-            x += frame.width + Self.gap
-        }
+        let spots = spots()
         plate.place(spots)
         setOpenFaceInGlass(plateOver || touched == current)
         guard lifted == nil, let open = tabs.firstIndex(where: { $0.id == current }) else { return }
         let frame = spots[open]
         onPlaced?(animated ? frame : nil)
+        let riding = vertical ? Glide.isMovingY(plate) : Glide.isMoving(plate)
         // Under a new space the glass doesn't travel: it pops with the tab.
         if animated, window != nil, current != born {
-            Glide.span(plate, x: frame.minX, width: frame.width, spring: Motion.fast.eased)
-        } else if current == born || !Glide.isMoving(plate) {
+            span(plate, to: frame, spring: Motion.fast.eased)
+        } else if current == born || !riding {
             plate.frame = frame
+        } else if vertical {
+            plate.setFrameSize(frame.size)
         }
     }
 
@@ -919,13 +1019,14 @@ final class SpaceTabs: NSView {
               let tab = tabs.first(where: { $0.id == id }), tab.button.frame.width > 0 else { return }
         born = nil
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
-        var moves: [(NSView, CGFloat)] = [(tab.button, -28), (addButton, -tab.button.frame.width)]
+        var moves: [(NSView, CGFloat)] = [(tab.button, -28)]
+        if !vertical { moves.append((addButton, -tab.button.frame.width)) }
         if id == current { moves.append((plate, -28)) }
         for (view, travel) in moves {
             view.wantsLayer = true
             guard let layer = view.layer else { continue }
             let law = Motion.normal.eased
-            let slide = CASpringAnimation(keyPath: "transform.translation.x")
+            let slide = CASpringAnimation(keyPath: vertical ? "transform.translation.y" : "transform.translation.x")
             slide.fromValue = travel
             slide.toValue = 0
             slide.mass = law.mass
@@ -947,6 +1048,15 @@ final class SpaceTabs: NSView {
     }
 
     private func popUp(_ id: String) {
+        guard id != Self.archiveRow, id != Self.addRow else { return }
+        // The list's row opens the header's own menu, hung on itself.
+        if let primary, let tab = tabs.first(where: { $0.id == id }) {
+            return primary.openMenu(id, at: tab.button) { [weak self, weak tab = tab.face] color, icon in
+                if let color { tab?.tintPlate(color) }
+                if let icon { tab?.plateIcon(icon) }
+                if color == nil, icon == nil, let self { self.show(self.shown, current: self.current) }
+            }
+        }
         popUp(id, at: nil, mirror: nil)
     }
 
@@ -1033,7 +1143,7 @@ final class SpaceTabs: NSView {
         guard tabs.indices.contains(sender.tag) else { return }
         let id = tabs[sender.tag].id
         // A click on a tab on its way out only takes that back.
-        if doomed[id] != nil { return revive(id) }
+        if isDooming(id) { return (primary ?? self).revive(id) }
         onSelect?(id)
     }
 
@@ -1062,12 +1172,9 @@ final class TabFace: NSView {
     /// In a list's row: the sign's middle from the row's left edge; the name
     /// runs to the row's end and the dots sit there. `nil` is a header tab.
     var rowSign: CGFloat? { didSet { if rowSign != oldValue { needsLayout = true } } }
-    /// The row's plate from the row's edges.
-    var rowInset: CGFloat = 0
     private var badgeLeft: CGFloat { rowSign.map { $0 - Self.badgeSize.width / 2 } ?? Self.leading }
     private var dotsSide: CGFloat { 22 }
-    private var dotsInset: CGFloat { rowInset + (bounds.height - 2 * Self.rowGap - dotsSide) / 2 }
-    private static var rowGap: CGFloat { SidebarPreference.gap / 2 }
+    private var dotsInset: CGFloat { (bounds.height - dotsSide) / 2 }
     private static let height: CGFloat = 30
     private static let badgeSize = NSSize(width: 21, height: 17)
 
@@ -1126,6 +1233,7 @@ final class TabFace: NSView {
 
     /// The dots stand while the agent works, or after the hover's dwell.
     private var dotsShown: Bool {
+        if symbol != nil { return false }
         if thinkingAgent { return !isDoomed }
         return isHovered && !isDoomed && dotsArmed && !menuOpen
     }
@@ -1136,7 +1244,7 @@ final class TabFace: NSView {
     private var roomForText: CGFloat {
         guard rowSign != nil else { return 150 }
         let start = badgeLeft + Self.badgeSize.width + 2 * Self.labelPad
-        return max(0, bounds.width - start - rowInset - Self.badgePad - Self.tail)
+        return max(0, bounds.width - start - Self.badgePad - Self.tail)
     }
     /// The label's own box: a 4 pt breath before the words and after them,
     /// plus the tail slack — the increase lives in the text, not the plate
@@ -1153,6 +1261,20 @@ final class TabFace: NSView {
         // (owner 2026-12-18 — the old minWidth 120 is gone).
         if label.stringValue.isEmpty { return Self.leading + Self.badgeSize.width + Self.badgePad }
         return Self.leading + Self.badgeSize.width + labelWidth + Self.badgePad
+    }
+
+    /// A row of the list that is no space: a plain sign where the plate stands.
+    private var symbol: NSImageView?
+
+    convenience init(symbol name: String, name title: String) {
+        self.init()
+        let image = NSImageView(image: NSImage(systemSymbolName: name, accessibilityDescription: nil) ?? NSImage())
+        image.contentTintColor = Palette.textPrimary
+        image.imageScaling = .scaleNone
+        addSubview(image)
+        symbol = image
+        badge.isHidden = true
+        show(title, Palette.textSecondary)
     }
 
     init() {
@@ -1459,6 +1581,7 @@ final class TabFace: NSView {
         if label.textColor != Palette.textPrimary { label.textColor = Palette.textPrimary }
         let on = isHovered || rest == Palette.textPrimary
         label.alphaValue = on ? 1 : 0.6
+        symbol?.alphaValue = on ? 1 : 0.6
         // On a nameless tab the badge answers to the step-aside's own fade;
         // a direct set here would jump it.
         if !label.stringValue.isEmpty { badge.alphaValue = on ? 1 : 0.9 }
@@ -1476,6 +1599,7 @@ final class TabFace: NSView {
             x: badgeLeft, y: (bounds.height - Self.badgeSize.height) / 2,
             width: Self.badgeSize.width, height: Self.badgeSize.height
         )
+        symbol?.frame = badge.frame
         label.frame = NSRect(
             x: badge.frame.maxX + Self.labelPad, y: (bounds.height - height) / 2 + 1,
             width: labelWidth, height: height
@@ -3089,8 +3213,10 @@ final class TabPlate: NSView {
     private func pin() {
         guard let face = hosted, spots.indices.contains(hostedAt) else { return }
         let at = spots[hostedAt]
+        // The glass counts from its foot, the strip from its head.
         face.frame = NSRect(
-            x: held == nil ? at.minX - frame.minX : 0, y: 0, width: at.width, height: bounds.height
+            x: held == nil ? at.minX - frame.minX : 0, y: held == nil ? frame.minY - at.minY : 0,
+            width: at.width, height: bounds.height
         )
     }
 
@@ -3175,6 +3301,12 @@ protocol TabStrip: NSView {
     var onPlaced: ((NSRect?) -> Void)? { get set }
     /// The row's own height, without the scroller's spill.
     var rowHeight: CGFloat { get }
+    /// The strip runs down a list instead of along a bar.
+    var vertical: Bool { get }
+}
+
+extension TabStrip {
+    var vertical: Bool { false }
 }
 
 /// The row of tabs, scrolling when it outgrows its room: it melts away under
@@ -3189,6 +3321,10 @@ final class TabScroller: NSScrollView {
     private let fade = CAGradientLayer()
     private var wide: NSLayoutConstraint?
     private var sideways: Bool?
+    private var vertical: Bool { tabs.vertical }
+    private var offset: CGFloat { vertical ? contentView.bounds.minY : contentView.bounds.minX }
+    private var span: CGFloat { vertical ? bounds.height : bounds.width }
+    private var docSpan: CGFloat { vertical ? tabs.frame.height : tabs.frame.width }
     /// Clear room round the row: the glass swells past its tab under the
     /// finger, and a scroll view cuts whatever leaves it.
     static let spill: CGFloat = 8
@@ -3221,8 +3357,8 @@ final class TabScroller: NSScrollView {
         drawsBackground = false
         hasHorizontalScroller = false
         hasVerticalScroller = false
-        verticalScrollElasticity = .none
-        horizontalScrollElasticity = .allowed
+        verticalScrollElasticity = tabs.vertical ? .allowed : .none
+        horizontalScrollElasticity = tabs.vertical ? .none : .allowed
         borderType = .noBorder
         automaticallyAdjustsContentInsets = false
         // The road bleeds 8 pt past the row on both ends (owner 2026-12-16:
@@ -3230,13 +3366,18 @@ final class TabScroller: NSScrollView {
         // the melt's room reaches 8 pt past it — the smear no longer stands
         // pressed to the edge. Top and bottom keep the glass's swell.
         contentInsets = NSEdgeInsets(top: Self.spill, left: Self.spill, bottom: Self.spill, right: Self.spill)
-        contentView = LevelClip()
+        let clip = LevelClip()
+        clip.vertical = tabs.vertical
+        contentView = clip
         contentView.drawsBackground = false
         documentView = tabs
         tabs.translatesAutoresizingMaskIntoConstraints = true
-        translatesAutoresizingMaskIntoConstraints = !pinned
+        translatesAutoresizingMaskIntoConstraints = !pinned && !tabs.vertical
         wantsLayer = true
-        heightAnchor.constraint(equalToConstant: tabs.intrinsicContentSize.height + 2 * Self.spill).isActive = true
+        // Down a list the owner's constraints are the room.
+        if !tabs.vertical {
+            heightAnchor.constraint(equalToConstant: tabs.intrinsicContentSize.height + 2 * Self.spill).isActive = true
+        }
         if pinned {
             wide = widthAnchor.constraint(equalToConstant: 200)
             wide?.isActive = true
@@ -3247,7 +3388,7 @@ final class TabScroller: NSScrollView {
         )
         tabs.onPlaced = { [weak self] open in
             self?.fit()
-            if let open { self?.tabs.scrollToVisible(open.insetBy(dx: -32, dy: 0)) }
+            if let open, let self { show(open) }
         }
         rememberedX = -Self.spill
         fit()
@@ -3256,9 +3397,14 @@ final class TabScroller: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private func show(_ open: NSRect) {
+        tabs.scrollToVisible(open.insetBy(dx: vertical ? 0 : -32, dy: vertical ? -32 : 0))
+    }
+
     private func fit() {
         let most = max(80, room - headroom)
-        let size = tabs.intrinsicContentSize
+        var size = tabs.intrinsicContentSize
+        if vertical { size.width = max(0, bounds.width - 2 * Self.spill) }
         tabs.setFrameSize(size)
         // The road fills its whole room (owner 2026-12-16) plus the 8 pt
         // bleed on every side (owner 2026-12-16: «-mx-8 px-8»): the melt
@@ -3270,6 +3416,7 @@ final class TabScroller: NSScrollView {
 
     override func layout() {
         super.layout()
+        if vertical { fit() }
         rest()
         stick()
         melt()
@@ -3282,6 +3429,7 @@ final class TabScroller: NSScrollView {
     /// moment its place comes back inside — pulled past an end, it rides
     /// back with the row (owner 2026-12-16).
     private func stick() {
+        guard !vertical else { return }
         let raw = contentView.bounds.minX + bounds.width - Self.spill - tabs.tailButtonWidth
         tabs.stickAdd(at: min(tabs.addNaturalX, raw))
     }
@@ -3298,14 +3446,14 @@ final class TabScroller: NSScrollView {
     /// it from its beginning, as far as the open tab needs. A width change
     /// later keeps the row where the hand left it.
     private func rest() {
-        guard bounds.width != rested else { return }
+        guard span != rested else { return }
         let first = rested == 0
-        rested = bounds.width
-        let end = max(-Self.spill, tabs.frame.width - bounds.width + Self.spill)
-        let x = first ? -Self.spill : min(max(rememberedX, -Self.spill), end)
-        contentView.scroll(to: NSPoint(x: x, y: -Self.spill))
+        rested = span
+        let end = max(-Self.spill, docSpan - span + Self.spill)
+        let at = first ? -Self.spill : min(max(rememberedX, -Self.spill), end)
+        contentView.scroll(to: vertical ? NSPoint(x: -Self.spill, y: at) : NSPoint(x: at, y: -Self.spill))
         reflectScrolledClipView(contentView)
-        if first { tabs.scrollToVisible(tabs.openFrame.insetBy(dx: -32, dy: 0)) }
+        if first { show(tabs.openFrame) }
     }
 
     /// Every move of the row re-tells the sticky edge and re-melts the ends.
@@ -3328,14 +3476,15 @@ final class TabScroller: NSScrollView {
     /// pulls away from the edge with air, and no mask eats into it
     /// (owner 2026-12-17 — the unravel read as a bug).
     private func melt() {
-        let docW = tabs.frame.width
-        let over = docW - (bounds.width - 2 * Self.spill)
-        let end = max(-Self.spill, docW - (bounds.width - 2 * Self.spill))
-        let minX = contentView.bounds.minX
+        // Along the strip, whichever way it runs.
+        let docW = docSpan
+        let over = docW - (span - 2 * Self.spill)
+        let end = max(-Self.spill, docW - (span - 2 * Self.spill))
+        let minX = offset
         let bLeft = max(0, -Self.spill - minX)
         let bRight = max(0, minX - end)
         let banding = bLeft > 0.5 || bRight > 0.5
-        guard over > 0.5 || banding, bounds.width > 64, docW > 1 else {
+        guard over > 0.5 || banding, span > 64, docW > 1 else {
             tabs.stripLayer?.mask = nil
             tabs.meltGlass(nil)
             return
@@ -3352,11 +3501,13 @@ final class TabScroller: NSScrollView {
             let pad = tabs.rowHeight
             let lo = min(CGFloat(0), stops.first?.x ?? 0) - pad
             let hi = max(docW, stops.last?.x ?? docW) + pad
-            fade.startPoint = CGPoint(x: 0, y: 0.5)
-            fade.endPoint = CGPoint(x: 1, y: 0.5)
+            fade.startPoint = vertical ? CGPoint(x: 0.5, y: 0) : CGPoint(x: 0, y: 0.5)
+            fade.endPoint = vertical ? CGPoint(x: 0.5, y: 1) : CGPoint(x: 1, y: 0.5)
             fade.colors = stops.map { $0.ink }
             fade.locations = stops.map { NSNumber(value: Double(($0.x - lo) / (hi - lo))) }
-            fade.frame = CGRect(x: lo, y: -pad, width: hi - lo, height: tabs.bounds.height + 2 * pad)
+            fade.frame = vertical
+                ? CGRect(x: -pad, y: lo, width: tabs.bounds.width + 2 * pad, height: hi - lo)
+                : CGRect(x: lo, y: -pad, width: hi - lo, height: tabs.bounds.height + 2 * pad)
         }
         // The left edge: the head has left the road, and the melt deepens
         // while the head is still close to it (owner 2026-12-16).
@@ -3383,7 +3534,7 @@ final class TabScroller: NSScrollView {
         // кнопкой»), and it deepens as the tail slides under — the same
         // look as the left edge, coming and going without a jump when the
         // button sticks.
-        let visRight = minX + bounds.width - Self.spill
+        let visRight = minX + span - Self.spill
         var rightStops = Stops()
         var lastRS: CGFloat = 0
         let crossing = docW - visRight
@@ -3409,7 +3560,9 @@ final class TabScroller: NSScrollView {
         for (x, ink) in rightStops { rise(&stops, x, ink, &lastS) }
         fill(fade, Self.eased(stops))
         tabs.stripLayer?.mask = fade
-        tabs.meltGlass(fade)
+        // The list stands on the sidebar's glass: there is no ground to lay
+        // back over the plate.
+        tabs.meltGlass(vertical ? nil : fade)
         CATransaction.commit()
     }
 
@@ -3466,6 +3619,11 @@ final class TabScroller: NSScrollView {
     /// system's own now: a vertical hand is retold sideways, and the scroll
     /// view rubber-bands it natively (owner 2026-12-15).
     override func scrollWheel(with event: NSEvent) {
+        if vertical {
+            super.scrollWheel(with: event)
+            if docSpan - (span - 2 * Self.spill) > 0.5 { rememberedX = offset }
+            return
+        }
         if event.phase.contains(.began) { sideways = nil }
         let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
         let across = sideways ?? (abs(dx) >= abs(dy))
@@ -3513,9 +3671,11 @@ final class TabScroller: NSScrollView {
 /// the system's own now — native banding runs past whatever a clip view
 /// would clamp.
 private final class LevelClip: NSClipView {
+    var vertical = false
+
     override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposed)
-        rect.origin.y = -TabScroller.spill
+        if vertical { rect.origin.x = -TabScroller.spill } else { rect.origin.y = -TabScroller.spill }
         return rect
     }
 }
