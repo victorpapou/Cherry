@@ -13,14 +13,20 @@ public enum Palette {
     public static let textPrimary = NSColor.labelColor
     /// The stand-in for a glass button while it comes and goes: the look of
     /// the resting glass, since the system's own takes neither fade nor blur.
-    /// Light is measured off the owner's recording (grey of 255 on white);
+    /// Light is matched to the owner's recording of the resting glass;
     /// DESIGN-TODO: dark is an estimate.
-    /// The plate from the top edge down: at 0, 0.22 and 1 of its height.
-    public static let presenceFill = [grey(251, 44), grey(246, 40), grey(253, 42)]
-    /// The rim at the sides, and at the top and bottom.
-    public static let presenceRimSide = grey(182, 88)
-    public static let presenceRimEnd = grey(234, 62)
-    public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.025), dark: NSColor(white: 0, alpha: 0.25))
+    /// The plate from the top edge down: at 0, 0.5 and 1 of its height.
+    public static let presenceFill = [grey(253, 43), grey(249, 40), grey(252, 42)]
+    /// The rim by the angle from the sides (0) to the ends (90 degrees):
+    /// dark at the sides, all but gone on the shoulders, then a little back.
+    public static let presenceRim: [(degrees: CGFloat, top: NSColor, bottom: NSColor)] = [
+        (0, grey(189, 88), grey(189, 88)),
+        (15, grey(217, 72), grey(217, 72)),
+        (30, grey(221, 68), grey(221, 68)),
+        (45, grey(244, 52), grey(243, 52)),
+        (90, grey(237, 62), grey(232, 56)),
+    ]
+    public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.02), dark: NSColor(white: 0, alpha: 0.25))
     private static func grey(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
         dynamic(
             light: NSColor(srgbRed: light / 255, green: light / 255, blue: light / 255, alpha: 1),

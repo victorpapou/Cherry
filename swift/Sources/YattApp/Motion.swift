@@ -279,6 +279,9 @@ final class Animated {
 }
 
 extension Spring {
+    /// When an eased spring looks arrived: under 1.5 % of its way left.
+    var landing: CFTimeInterval { 6.1 / (stiffness / mass).squareRoot() }
+
     /// The same spring for Core Animation to drive.
     func animation(_ keyPath: String, from: CGFloat, to: CGFloat) -> CASpringAnimation {
         let animation = CASpringAnimation(keyPath: keyPath)

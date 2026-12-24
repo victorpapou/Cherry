@@ -43,6 +43,13 @@ enum Presence {
             }
             return
         }
+        // Sent away before it ever came: it simply stays unseen.
+        if !shown, view.isHidden, !state.moving {
+            state.shown = false
+            state.turn += 1
+            done?()
+            return
+        }
         // Asked to stand as it is already going to: the motion runs on.
         if !animated, state.moving, state.shown == shown, view.window != nil, done == nil { return }
         let calm = !animated || view.window == nil || still
@@ -63,13 +70,18 @@ enum Presence {
         // Glass flies as its stand-in; anything else as itself.
         view.layerUsesCoreImageFilters = true
         let glass = view as? GlassButton
-        guard let layer = glass.map({ $0.liftPresencePlane() }) ?? view.layer else {
+        guard let layer = glass.map({ $0.liftPresencePlane(coming: shown) }) ?? view.layer else {
             rest(view, state)
             done?()
             return
         }
         let seen = state.moving ? layer.presentation() : nil
-        let now = keys.map { seen?.value(forKeyPath: $0) }
+        // Turned round before the first frame there is nothing seen yet: it
+        // goes from where the way it was on began.
+        let now: [Any?] = keys.map { key in
+            seen?.value(forKeyPath: key)
+                ?? (state.moving ? (layer.animation(forKey: "presence.\(key)") as? CABasicAnimation)?.fromValue : nil)
+        }
         state.moving = true
         let turn = state.turn
         CATransaction.begin()
@@ -99,8 +111,8 @@ enum Presence {
             layer.filters = filter.map { [$0] }
             moves.append((keys[2], shown ? soft : 0, shown ? 0 : soft))
         }
-        // Going is quicker than coming, as the reference's: ~170 and ~220 ms.
-        let law = shown ? Motion.fast.eased : Motion.faster.eased
+        // Going is quicker than coming: ~200 and ~300 ms.
+        let law = shown ? Motion.slow.eased : Motion.fast.eased
         for (index, (key, from, to)) in moves.enumerated() {
             let animation = CASpringAnimation(keyPath: key)
             animation.mass = law.mass
@@ -108,7 +120,9 @@ enum Presence {
             animation.damping = law.damping
             animation.fromValue = now[index] ?? from
             animation.toValue = to
-            animation.duration = animation.settlingDuration
+            // Ended as soon as it looks landed (a hundredth and a half short),
+            // not when the spring is mathematically still: the glass waits on it.
+            animation.duration = law.landing
             // Held at the end until `rest` takes over: no frame of the old look.
             animation.fillMode = .both
             animation.isRemovedOnCompletion = false
