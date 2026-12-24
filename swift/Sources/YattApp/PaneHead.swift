@@ -198,8 +198,22 @@ final class PaneStepper: NSView {
         }
     }
 
+    /// Its pane is shut: nothing to step through, whatever the count.
+    private(set) var away = false
+    private var alone = true
+
+    func setAway(_ away: Bool, animated: Bool) {
+        self.away = away
+        dressPresence(animated: animated)
+    }
+
+    private func dressPresence(animated: Bool = true) {
+        Presence.set(self, shown: !away && !alone, animated: animated)
+    }
+
     func set(_ place: PanePlace?) {
-        isHidden = place?.count ?? 0 < 2
+        alone = place?.count ?? 0 < 2
+        dressPresence()
         guard let place else { return }
         up.isEnabled = place.index > 0
         down.isEnabled = place.index + 1 < place.count

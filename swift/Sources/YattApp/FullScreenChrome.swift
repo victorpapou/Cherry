@@ -160,15 +160,16 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
     /// «?» stands by the pane's edge, its own buttons only with it.
     private func followPane() {
         guard full, let split, let pane = split.splitViewItems.last else {
-            for control in [toggle, close, check, step] {
+            for control in [toggle, close, check] {
                 Presence.set(control.view, shown: true, animated: false)
             }
+            (step.view as? PaneStepper)?.setAway(false, animated: false)
             return
         }
-        // With the pane shut or empty there is nothing to step through.
-        for control in [toggle, close, check, step] {
+        for control in [toggle, close, check] {
             Presence.set(control.view, shown: !pane.isCollapsed)
         }
+        (step.view as? PaneStepper)?.setAway(pane.isCollapsed, animated: true)
         let width = pane.isCollapsed ? 0 : pane.viewController.view.frame.width
         trailing?.help.constant = -width - Layout.toolbarSpacing
         checkLead?.constant = -width + Layout.toolbarSpacing

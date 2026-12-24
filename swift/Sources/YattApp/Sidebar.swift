@@ -411,23 +411,13 @@ extension MainWindowFactory.Scene {
     func dressArchiveButton() {
         guard let button = archiveButton else { return }
         let shown = archiveButtonShown
-        // Only a faded button leaves the bar: the bar's own holder would keep
-        // its sign and take the clicks meant for the header under it.
-        let settle = { [weak self, weak button] in
+        if shown { archiveItem?.isHidden = false }
+        // Only a button that is gone leaves the bar: the bar's own holder
+        // would keep its sign and take the clicks meant for the header under it.
+        Presence.set(button, shown: shown, animated: window.isVisible) { [weak self] in
             guard let self else { return }
-            button?.isHidden = !archiveButtonShown
             archiveItem?.isHidden = !archiveButtonShown
         }
-        guard window.isVisible else {
-            Glide.stop(button, "alpha")
-            button.alphaValue = shown ? 1 : 0
-            return settle()
-        }
-        if shown {
-            archiveItem?.isHidden = false
-            button.isHidden = false
-        }
-        Glide.alpha(button, to: shown ? 1 : 0, law: Motion.slow.eased, done: settle)
     }
 
     /// The bar's button. Its own press already shut an open window by taking

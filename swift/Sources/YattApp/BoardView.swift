@@ -331,19 +331,38 @@ final class BoardView: NSView {
     /// bar itself; in full screen there is none, and it stands on the page,
     /// clear of the pane that lies over the board.
     private func placeFilter() {
-        filterItem?.isHidden = library == nil || barAway
-        guard let library else { return }
-        guard !barAway, let holder = filterItem?.view else {
+        let holder = filterItem?.view
+        guard let library else {
+            // It leaves before its place in the bar closes.
+            guard let button = holder?.subviews.first, !barAway else {
+                filterItem?.isHidden = true
+                return
+            }
+            Presence.set(button, shown: false, animated: window?.isVisible == true) { [weak self, weak button] in
+                guard let self, self.library == nil else { return }
+                filterItem?.isHidden = true
+                button?.removeFromSuperview()
+            }
+            return
+        }
+        filterItem?.isHidden = barAway
+        let button = library.filter.view
+        guard !barAway, let holder else {
+            Presence.set(button, shown: true, animated: false)
             return library.placeFilter(in: self, trailing: safeAreaLayoutGuide.trailingAnchor)
         }
-        let button = library.filter.view
-        guard button.superview !== holder else { return }
-        button.removeFromSuperview()
-        holder.addSubview(button)
-        NSLayoutConstraint.activate([
-            button.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
-            button.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
-        ])
+        if button.superview !== holder {
+            holder.subviews.forEach { $0.removeFromSuperview() }
+            button.removeFromSuperview()
+            holder.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
+                button.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+            ])
+            Presence.set(button, shown: false, animated: false)
+            holder.layoutSubtreeIfNeeded()
+        }
+        Presence.set(button, shown: true, animated: window?.isVisible == true)
     }
 
     /// The archive's cards run up to the window's top under the board's own
