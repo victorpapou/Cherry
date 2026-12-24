@@ -72,8 +72,10 @@ extension AppDelegate {
             card("palette-card-stopwatch", "palette-stopwatch", "stopwatch") { [weak scene] in scene?.board.onPlay?() },
             card("palette-card-pomodoro", "palette-pomodoro", "timer") { [weak scene] in scene?.board.onPomodoro?() },
             // The archive takes the commands' place; the plate stays up.
-            stays(card("palette-card-archive", "sidebar-archive", "archivebox", "⇧⌘A") { [weak scene] in
+            stays(card("palette-card-archive", "sidebar-archive", "archivebox", "⇧⌘A") { [weak self, weak scene] in
                 guard !FocusMode.isOn else { return NSSound.beep() }
+                // Already on the archive's page: nothing to open over it.
+                if scene?.board.library != nil { self?.palette.close(); return }
                 scene?.showArchiveWindow()
             }),
             card("palette-card-log", "menu-time-log", "clock", "⌘L") { [weak self] in self?.showTimeLog(nil) },
@@ -117,7 +119,7 @@ extension AppDelegate {
                         symbol: row.done ? "checkmark.square" : "square", run: open
                     ))
                     guard row.hasNote else { continue }
-                    let body = store.core.page(id: row.id)
+                    let body = store.core.page(id: row.taskId)
                         .filter { $0.kind != "image" }.map(\.text).joined(separator: "\n")
                     var note = PaletteItem(
                         kind: .note, title: title, detail: place, body: body, symbol: "note.text", run: open

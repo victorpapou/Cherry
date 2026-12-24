@@ -259,7 +259,7 @@ final class BoardStore {
     /// Whether the search text stands in the task's note.
     func noteMatches(_ row: TaskRow) -> Bool {
         guard row.hasNote, let needle = filterText, !needle.isEmpty else { return false }
-        return core.page(id: row.id).contains {
+        return core.page(id: row.taskId).contains {
             $0.kind == "paragraph" && $0.text.range(of: needle, options: .caseInsensitive) != nil
         }
     }

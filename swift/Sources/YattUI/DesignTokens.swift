@@ -197,7 +197,7 @@ public enum Layout {
     /// scale 16 · 18 · 28 (owner 2026-12-23), and the gap to its words.
     public static let rowCheckboxSize: CGFloat = 18
     public static let rowCheckboxRadius: CGFloat = 5
-    public static let rowCheckboxGap: CGFloat = 9
+    public static let rowCheckboxGap: CGFloat = 10
     /// The page's big box, and the space's plate as big: a touch squarer than
     /// the small one grown would be (owner 2026-12-22).
     public static let titleCheckboxRadius: CGFloat = 6
@@ -205,7 +205,9 @@ public enum Layout {
     public static let checkboxBorderWidth: CGFloat = 0.5
     public static let checkboxBareBorderWidth: CGFloat = 1
     public static let rowTextGap: CGFloat = 8
-    public static let nestingStep: CGFloat = 24
+    /// A subtask's box stands where its parent's words start (owner
+    /// 2026-12-23: the two were off one line).
+    public static let nestingStep = rowCheckboxSize + rowCheckboxGap
     /// Единый зазор между всеми соседними строками списка: карточка→карточка,
     /// родитель→первая подзадача, подзадача→подзадача — одинаковый (владелец
     /// 2026-12-12: «давай 8 попробуем», затем «между основными тоже нужно
@@ -247,8 +249,9 @@ public enum Layout {
     /// The blur under the player's bars fades out over this height past the
     /// bar (owner 2026-12-22: progressive blur under both).
     public static let notePlayerBlurFade: CGFloat = 36
-    /// The speed's button is as wide as its longest label ("0.5×") plus margins.
-    public static let notePlayerSpeedWidth: CGFloat = 48
+    /// The speed's button hugs its longest label ("0.5×"), so it does not
+    /// jump when the speed changes (owner 2026-12-23).
+    public static let notePlayerSpeedWidth: CGFloat = 36
     /// The full-screen window's controls are a size up, its scrub stands well
     /// off the bottom edge, and play is big enough to find (owner 2026-12-23).
     public static let notePlayerFullscreenScale: CGFloat = 1.5

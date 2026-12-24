@@ -359,7 +359,9 @@ final class CommandPalette: NSObject, NSTextFieldDelegate, NSTableViewDataSource
                 width: size.width, height: size.height
             )
         }
-        let end = Self.plate(width: width, height: height)
+        // The field rises by its own height as the plate grows (owner
+        // 2026-12-23); the way back puts it down again.
+        let end = Self.plate(width: width, height: height).offsetBy(dx: 0, dy: field.frame.height)
         panel.makeFirstResponder(field)
         library.fitFoot()
         guard standing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {

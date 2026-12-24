@@ -12,7 +12,7 @@ import YattUI
 /// same in both places.
 final class DetailPaneView: NSView {
     private let contentStack = NSStackView()
-    let scrollView = NSScrollView()
+    let scrollView = QuietScrollView()
     private var page: PageEditorHost?
     private var body: PageBodyHost?
     /// Shown while no task is open: how to open one.
@@ -50,9 +50,10 @@ final class DetailPaneView: NSView {
     var boxLead = Layout.paneBoxLead
     var titleStep: CGFloat? = Layout.paneTitleStep
     var textStep = Layout.paneTextStep
-    /// The top of a note window: the page melts away under the lights.
-    var fadeTop: CGFloat = 0
-    /// The fade stands above the page's own top, `fadeTop` high and still.
+    /// How far under the pane's top the header's line runs: a note window's
+    /// page fills it to the edge, the side pane's starts at that line.
+    var headLine: CGFloat = 0
+    /// The side pane's page stands at its left, not in its middle.
     var bleeds = false {
         didSet {
             centred?.isActive = !bleeds
@@ -64,6 +65,7 @@ final class DetailPaneView: NSView {
     private let topFade = CAGradientLayer()
 
     private let pinned = PinnedCheck()
+    private let tear = TearLine()
     private static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
     /// Where the box's row starts; a note window's starts after its lights.
     var barLead: CGFloat?
@@ -91,6 +93,7 @@ final class DetailPaneView: NSView {
         placeCheck()
         placePill()
         fadeHead()
+        placeTear()
         onScrolled?()
     }
 
@@ -123,7 +126,7 @@ final class DetailPaneView: NSView {
             return
         }
         // The main window's page starts below the bar and melts inside it.
-        let stuck = titleGone(under: bleeds ? -12 : Layout.titlebarHeight)
+        let stuck = titleGone(under: headLine)
         if let barCheck {
             pinned.isHidden = true
             barCheck(stuck ? editor.titleDone : nil, stuck ? editor.pageTitle : nil)
@@ -136,57 +139,36 @@ final class DetailPaneView: NSView {
         pinned.dress()
     }
 
-    private static let fadeRamp: CGFloat = 32
-    /// How much further down the page the fade smears once it has gone up:
-    /// lines showed through right under the folded title (owner 2026-12-23).
-    private static let fadeSmear: CGFloat = 32
-
+    /// The page is cut at the header's line, with no fade above it (owner
+    /// 2026-12-23), and melts at its foot as the board's columns do.
     private func fadeHead() {
-        guard fadeTop > 0, scrollView.bounds.height > fadeTop + FootMelt.height else {
+        guard scrollView.bounds.height > headLine + FootMelt.height else {
             scrollView.layer?.mask = nil
             return
         }
         scrollView.wantsLayer = true
-        if bleeds {
-            // The page shows above the scroll view, up to the window's edge,
-            // while the scroll view itself stays clear of the bar: run under
-            // it, the system lays a plate and a line there.
-            scrollView.clipsToBounds = false
-            scrollView.contentView.clipsToBounds = false
-            scrollView.layer?.masksToBounds = false
-            scrollView.contentView.layer?.masksToBounds = false
-        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let above = bleeds ? fadeTop : 0
-        var frame = scrollView.bounds
-        frame.size.height += above
-        if scrollView.isFlipped { frame.origin.y -= above }
-        topFade.frame = frame
-        // At rest nothing that stands on the page is touched; the fade
-        // grows to its full depth as the page goes up under the lights.
-        let inset = scrollView.contentInsets.top
-        let up = max(0, scrolled)
-        // Gone under the bar, so it never reads together with what is there.
-        let solid = bleeds ? fadeTop : min(fadeTop, inset + up)
-        // In the main window it is gone before it reaches the bar's words.
-        let clear = max(0, solid - (bleeds ? Self.fadeRamp / 2 : Self.fadeRamp))
-        // At rest none of it, so the page's own head stays whole.
-        let whole = solid + min(Self.fadeSmear, up)
+        topFade.frame = scrollView.bounds
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
-        // Eased all the way: no edge where it starts or ends (owner
-        // 2026-12-14: «плавно размажь»).
-        let height = frame.height
+        let height = scrollView.bounds.height
+        let line = headLine / height
         let foot = FootMelt.stops(room: height, left: scrollView.scrollLeft)
-        let steps = (0...8).map { CGFloat($0) / 8 }
-        topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
-            + foot.map(\.color)
-        topFade.locations = (steps.map { (clear + (whole - clear) * $0) / height } + foot.map { max($0.place, whole / height) })
-            .map { NSNumber(value: Double($0)) }
+        topFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor] + foot.map(\.color)
+        topFade.locations = ([0, line, line] + foot.map { max($0.place, line) }).map { NSNumber(value: Double($0)) }
         scrollView.layer?.mask = topFade
         CATransaction.commit()
+    }
+
+    /// The dotted line stands at the header's line once the title has gone
+    /// under it, and stays.
+    private func placeTear() {
+        let gone = titleGone(under: headLine)
+        tear.frame = NSRect(x: 0, y: bounds.maxY - headLine - TearLine.height, width: bounds.width, height: TearLine.height)
+        tear.needsDisplay = true
+        tear.isHidden = !gone
     }
 
     /// The way to the task shown now.
@@ -353,6 +335,7 @@ final class DetailPaneView: NSView {
     }
     private var foldPart: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var foldTarget: CGFloat = SubtasksFold.isOn ? 1 : 0
+    private var knobFlight: (from: CGFloat, to: CGFloat) = (0, 0)
     private var folding = false
     /// The flight under way: where it began, and the page's scroll at both ends.
     private var flight = (part: CGFloat(0), from: CGFloat(0), to: CGFloat(0))
@@ -407,6 +390,7 @@ final class DetailPaneView: NSView {
             return
         }
         if on, window?.firstResponder === editor, editor.caretRow ?? 0 > 0 { window?.makeFirstResponder(nil) }
+        let before = scrollLength()
         editor.fold(false)
         page?.needsLayout = true
         needsLayout = true
@@ -426,6 +410,8 @@ final class DetailPaneView: NSView {
         folding = true
         let scroll = scrollView.contentView.bounds.minY
         flight = (foldPart, scroll, foldScroll(editor, on: on, from: scroll))
+        let after = scrollLength()
+        knobFlight = (before, on ? after - editor.frame.height + editor.foldedHeight : after)
         Glide.value(
             self, "fold", from: foldPart, to: target, law: Motion.slow.bouncy1,
             apply: { [weak self] in self?.passFold($0) }, done: { [weak self] in self?.landFold() }
@@ -444,6 +430,7 @@ final class DetailPaneView: NSView {
             scrollView.reflectScrolledClipView(clip)
         }
         let down = convert(pillAtRest(editor), from: editor), up = pillAfloat()
+        placeKnob(gone)
         pill.lift = part
         pill.frame = NSRect(
             x: down.minX + (up.minX - down.minX) * part, y: down.minY + (up.minY - down.minY) * part,
@@ -462,6 +449,21 @@ final class DetailPaneView: NSView {
         needsLayout = true
         layoutSubtreeIfNeeded()
         placePill()
+    }
+
+    /// All there is to scroll over, as the scroller counts it.
+    private func scrollLength() -> CGFloat {
+        (scrollView.documentView?.frame.height ?? 0) + scrollView.contentInsets.top + scrollView.contentInsets.bottom
+    }
+
+    /// The page takes its new length at one stroke; the scroller's knob goes
+    /// there along with the fold (owner 2026-12-23: it twitched).
+    private func placeKnob(_ gone: CGFloat) {
+        let clip = scrollView.contentView
+        let length = knobFlight.from + (knobFlight.to - knobFlight.from) * gone
+        guard let scroller = scrollView.verticalScroller, length > clip.bounds.height else { return }
+        scroller.knobProportion = clip.bounds.height / length
+        scroller.doubleValue = (clip.bounds.minY + scrollView.contentInsets.top) / (length - clip.bounds.height)
     }
 
     /// Where the page must stand at the end: unfolded, with the heading and a
@@ -556,6 +558,7 @@ final class DetailPaneView: NSView {
         placeCheck()
         placePill()
         fadeHead()
+        placeTear()
     }
 
     private func scrollToTop() {
@@ -593,6 +596,8 @@ final class DetailPaneView: NSView {
         addSubview(emptyHint)
         pinned.isHidden = true
         addSubview(pinned)
+        tear.isHidden = true
+        addSubview(tear)
         pill.press = { [weak self] in
             guard let self else { return }
             press(fold: foldTarget == 0)
@@ -1776,6 +1781,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func insertText(_ string: Any, replacementRange: NSRange) {
         typed = (string as? String)?.count == 1
         defer { typed = false }
+        openLineBesidePicture(string, replacementRange: replacementRange)
         super.insertText(string, replacementRange: replacementRange)
         guard string as? String == "/", !hasMarkedText(), let window else { return }
         let at = selectedRange().location - 1
@@ -1788,6 +1794,35 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
         slashMenu.open(
             at: firstRect(forCharacterRange: NSRange(location: at, length: 1), actualRange: nil), in: window
         )
+    }
+
+    /// A cursor left beside a picture (there was no line to step to) writes
+    /// on a line of its own, never into the picture's.
+    private func openLineBesidePicture(_ string: Any, replacementRange: NSRange) {
+        let caret = selectedRange()
+        guard byUser, string is String,
+              replacementRange.location == NSNotFound || replacementRange == caret, caret.length == 0, !hasMarkedText(),
+              (string as? String)?.isEmpty == false, (string as? String)?.hasPrefix("\n") == false,
+              let textStorage
+        else { return }
+        let breaks = NSAttributedString(string: "\n", attributes: Self.textAttributes)
+        if isPicture(at: caret.location - 1) {
+            guard shouldChangeText(in: caret, replacementString: "\n") else { return }
+            textStorage.insert(breaks, at: caret.location)
+            didChangeText()
+            super.setSelectedRanges(
+                [NSValue(range: NSRange(location: caret.location + 1, length: 0))],
+                affinity: .downstream, stillSelecting: false
+            )
+        } else if isPicture(at: caret.location) {
+            guard shouldChangeText(in: caret, replacementString: "\n") else { return }
+            textStorage.insert(breaks, at: caret.location)
+            didChangeText()
+            super.setSelectedRanges(
+                [NSValue(range: caret)], affinity: .downstream, stillSelecting: false
+            )
+        }
+        typingAttributes = Self.textAttributes
     }
 
     /// The menu follows what is typed after the «/», and goes with it.
@@ -1868,6 +1903,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     /// ⇧↩: a plain new line, without the list carrying on.
     override func keyDown(with event: NSEvent) {
+        let was = byUser
+        byUser = true
+        defer { byUser = was }
         if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .shift,
            !hasMarkedText()
         {
@@ -1915,6 +1953,16 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     override func deleteBackward(_ sender: Any?) {
         if deleteAtEdge() { return }
         let caret = selectedRange()
+        // ⌫ at the start of the line under a picture picks the picture (an
+        // empty line goes with it) instead of pulling the words into it.
+        if caret.length == 0, isPicture(at: caret.location - 2) {
+            let text = self.string as NSString
+            if caret.location == text.length || text.character(at: caret.location) == 10 {
+                insertText("", replacementRange: NSRange(location: caret.location - 1, length: 1))
+            }
+            setSelectedRange(NSRange(location: caret.location - 2, length: 1))
+            return
+        }
         let start = caretLine.location
         if caret.length == 0, let textStorage, let marker = PageLists.marker(textStorage, at: start),
            caret.location == start + marker.length
@@ -2136,6 +2184,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             let back = selectedRange() == NSRange(location: range.location + 1, length: 0) && range.location > 0
             ranges = [NSValue(range: NSRange(location: range.location + (back ? -1 : 1), length: 0))]
         }
+        if byUser, ranges.count == 1, let range = ranges.first?.rangeValue, range.length == 0 {
+            ranges = [NSValue(range: NSRange(location: steppedOver(range.location), length: 0))]
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         SoftSelection.hush(self)
         needsDisplay = true
@@ -2151,6 +2202,60 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func cancelOperation(_ sender: Any?) { onEscape?() }
+
+    private func isPicture(at location: Int) -> Bool {
+        guard let textStorage, location >= 0, location < textStorage.length else { return false }
+        return textStorage.attribute(.attachment, at: location, effectiveRange: nil) is PictureAttachment
+    }
+
+    /// True while the person's own click or key is being handled. Only then
+    /// does the cursor step over a picture: inserts, undo, paste and writes
+    /// from outside (MCP) place it where they mean to.
+    private var byUser = false
+
+    func asUser(_ action: () -> Void) {
+        let was = byUser
+        byUser = true
+        defer { byUser = was }
+        action()
+    }
+
+    /// No cursor stands beside a picture or a video in its line (owner
+    /// 2026-12-23): a click or an arrow that lands there goes on to the line
+    /// below or back to the line above, whichever way it was going. Where
+    /// there is no line that way it stays, unseen, and typing there opens a
+    /// line of its own (`insertText`).
+    private func steppedOver(_ location: Int) -> Int {
+        let was = selectedRange()
+        var at = location
+        for _ in 0..<(textStorage?.length ?? 0) {
+            let picture: Int
+            if isPicture(at: at) { picture = at } else if isPicture(at: at - 1) { picture = at - 1 } else { break }
+            let forward: Bool
+            if was.length > 0, was.location == picture {
+                forward = at != picture
+            } else if was.location == location {
+                forward = at != picture
+            } else {
+                forward = was.location < picture
+            }
+            let next = forward ? picture + 2 : picture - 1
+            guard next >= 0, next <= (textStorage?.length ?? 0) else { break }
+            at = next
+        }
+        return at
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        let caret = selectedRange()
+        // Delete at the end of the line above picks the block, not its break.
+        if caret.length == 0, isPicture(at: caret.location + 1),
+           (string as NSString).character(at: caret.location) == 10 {
+            setSelectedRange(NSRange(location: caret.location + 1, length: 1))
+            return
+        }
+        super.deleteForward(sender)
+    }
 
     override func moveDown(_ sender: Any?) {
         let x = caretWindowX
@@ -2347,6 +2452,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func mouseDown(with event: NSEvent) {
+        let was = byUser
+        byUser = true
+        defer { byUser = was }
         if toggleBox(at: convert(event.locationInWindow, from: nil)) || openLink(with: event) { return }
         if let handle = handleHit(at: convert(event.locationInWindow, from: nil)) {
             pull(handle, with: event)
@@ -3497,6 +3605,8 @@ final class NotePlayer: NSView, NSWindowDelegate {
             bottomBlur.trailingAnchor.constraint(equalTo: trailingAnchor),
         ]
         topBlur.maskImage = fadeMask(height: heights.top, solidAtTop: true)
+        // The full-screen window has the blur under the scrub only.
+        topBlur.isHidden = fullscreenMode
         bottomBlur.maskImage = fadeMask(height: heights.bottom, solidAtTop: false)
         if fullscreenMode {
             let playWidth = playButton.widthAnchor.constraint(equalToConstant: playSide)

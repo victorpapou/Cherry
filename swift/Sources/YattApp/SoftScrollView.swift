@@ -66,7 +66,7 @@ private struct FootMeltModifier: ViewModifier {
 
 /// A scroll view whose content melts away at its ends, the soft scroll edge:
 /// what lies on top (a button, the titlebar's buttons) stays readable.
-class SoftScrollView: NSScrollView {
+class SoftScrollView: QuietScrollView {
     var fadeTop: CGFloat = 0 { didSet { needsLayout = true } }
     /// A solid strip before the top melt begins: the smear keeps its size
     /// but starts further from the edge (owner 2026-12-17).

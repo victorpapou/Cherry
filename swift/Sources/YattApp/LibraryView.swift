@@ -304,6 +304,9 @@ final class LibraryView: NSView, NSCollectionViewDataSource, NSCollectionViewDel
     /// In the palette's plate the field over the cards is their head.
     func wearPlate() {
         masonry.head = Card.spacing
+        // No melt under the field: the cards just go under it (owner
+        // 2026-12-23). The foot's stays.
+        scroll.fadeTop = 0
         rewind()
     }
 
@@ -459,6 +462,10 @@ final class CardView: NSView {
     private let words = NSTextField(wrappingLabelWithString: "")
     private let place = NSTextField(labelWithString: "")
     private let fade = CAGradientLayer()
+    /// A name past its two lines melts at the last one, a place past the
+    /// card's edge melts to the right: nothing ends in "…" (owner 2026-12-23).
+    private let nameFade = CAGradientLayer()
+    private let placeFade = CAGradientLayer()
     private var covered = false
 
     override var isFlipped: Bool { true }
@@ -476,12 +483,17 @@ final class CardView: NSView {
         for label in [title, words] {
             label.isSelectable = false
             label.font = label === title ? Card.font : Card.smallFont
-            label.cell?.truncatesLastVisibleLine = true
+            label.cell?.truncatesLastVisibleLine = false
         }
         words.textColor = Palette.textSecondary
         place.textColor = .tertiaryLabelColor
         place.font = Card.smallFont
-        place.lineBreakMode = .byTruncatingTail
+        place.lineBreakMode = .byClipping
+        place.wantsLayer = true
+        title.wantsLayer = true
+        placeFade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+        placeFade.startPoint = CGPoint(x: 0, y: 0.5)
+        placeFade.endPoint = CGPoint(x: 1, y: 0.5)
         // The words melt away at their foot, as in the owner's picture.
         words.wantsLayer = true
         // Smeared over the whole note and eased at both ends: no line shows
@@ -491,6 +503,8 @@ final class CardView: NSView {
             return NSColor.black.withAlphaComponent(1 - at * at * (3 - 2 * at)).cgColor
         }
         fade.endPoint = CGPoint(x: 0.5, y: 1)
+        nameFade.colors = fade.colors
+        nameFade.endPoint = fade.endPoint
         words.layer?.mask = fade
         addSubview(plate)
         for view in [shade, cover, chip, title, words, place] { plate.addSubview(view) }
@@ -572,7 +586,7 @@ final class CardView: NSView {
                 paragraph.headIndent = Card.lead
                 // As the editor wraps; only a single long word is cut, wrapped
                 // whole it left its box alone.
-                if !text.contains(" ") { paragraph.lineBreakMode = .byTruncatingTail }
+                if !text.contains(" ") { paragraph.lineBreakMode = .byCharWrapping }
             }
             row.append(words)
             if result.length > 0 { result.append(NSAttributedString(string: "\n", attributes: [.font: font])) }
@@ -598,7 +612,7 @@ final class CardView: NSView {
             row.addAttribute(.baselineOffset, value: Card.smallShift, range: NSRange(location: 0, length: 1))
         }
         let paragraph = Card.style(Card.smallLine)
-        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.lineBreakMode = .byClipping
         row.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: row.length))
         return row
     }
@@ -666,9 +680,28 @@ final class CardView: NSView {
         }
     }
 
+    /// What decides a card's height. Measuring one lays out three labels, so
+    /// every card is measured once: not at each key of a search, nor at each
+    /// step of a window's resize.
+    private struct Shape: Hashable {
+        let title: String, snippet: String, place: String
+        let done: Bool, covered: Bool
+        let width: CGFloat
+    }
+    private static var heights: [Shape: CGFloat] = [:]
+
     func height(of entry: NoteEntry, width: CGFloat) -> CGFloat {
+        let shape = Shape(
+            title: entry.title, snippet: entry.snippet, place: entry.place,
+            done: entry.done, covered: entry.cover != nil, width: width
+        )
+        if let known = Self.heights[shape] { return known }
         fill(entry)
-        return arrange(width: width)
+        let tall = arrange(width: width)
+        // Narrow windows pass through many widths: start over, never grow.
+        if Self.heights.count > 30_000 { Self.heights.removeAll() }
+        Self.heights[shape] = tall
+        return tall
     }
 
     func calm() { shade.show(false, fading: false) }
@@ -699,6 +732,12 @@ final class CardView: NSView {
         cut()
         title.frame = NSRect(x: left, y: chip.frame.maxY + Card.chipGap, width: wide, height: height(title))
         var end = title.frame.maxY
+        title.maximumNumberOfLines = 0
+        let long = height(title) > title.frame.height + 1
+        title.maximumNumberOfLines = 2
+        nameFade.frame = title.bounds
+        nameFade.startPoint = CGPoint(x: 0.5, y: max(0, 1 - Card.line / max(title.frame.height, 1)))
+        title.layer?.mask = long ? nameFade : nil
         var melted = false
         if !words.isHidden {
             let named = Int((title.frame.height / Card.line).rounded())
@@ -716,6 +755,9 @@ final class CardView: NSView {
         // A melted line is a faint spot: the foot comes up to the ink.
         let foot = words.isHidden || melted ? end : end + Card.gap
         place.frame = NSRect(x: left, y: foot, width: wide, height: height(place))
+        placeFade.frame = place.bounds
+        placeFade.locations = [0, NSNumber(value: Double(max(0, 1 - 24 / max(wide, 1)))), 1]
+        place.layer?.mask = place.attributedStringValue.size().width > inner ? placeFade : nil
         return (place.frame.maxY + Card.footPadding).rounded(.up)
     }
 
