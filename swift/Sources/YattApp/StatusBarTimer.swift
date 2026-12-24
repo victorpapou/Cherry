@@ -3,11 +3,12 @@ import SwiftUI
 import YattFFIBindings
 import YattUI
 
-/// The timer in the system's menu bar: a pomodoro is a tomato whose pie runs
-/// out, the stopwatch its minutes. A click drops a small panel with the clock,
+/// The timer in the system's menu bar: a pomodoro is a circle that fills like
+/// a pie, the stopwatch a dial with two hands. A click drops a small panel with the clock,
 /// its buttons, the choice of timer and the tasks being worked on; a right
 /// click a plain menu (owner 2026-12-14). The button redraws only when the
-/// minute, the phase or the state changes.
+/// minute, the phase or the state changes; every second only while the
+/// stopwatch runs, for its minute hand (owner 2026-12-24).
 @MainActor
 final class StatusBarTimer: NSObject, NSPopoverDelegate {
     struct TaskRow: Identifiable {
@@ -30,23 +31,46 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     var onOpen: (() -> Void)?
     private var keys: Any?
 
+    /// The button's sign: which timer, its phase and how far it has gone.
+    private struct Look: Equatable {
+        var stopwatch: Bool
+        var phase: Phase
+        var done: CGFloat = 0
+
+        var face: TomatoIcon.Face { stopwatch ? .watch(done) : .pie(done) }
+    }
+
+    private struct Turning {
+        let from: TomatoIcon.Face
+        let launch: Bool
+        var time: CGFloat = 0
+
+        /// The new state is already coming out of the circle.
+        var isOpen: Bool { time >= TomatoTurn.opening(of: launch ? TomatoTurn.launch : TomatoTurn.round) }
+    }
+
     private static let modeKey = "cherry.menuTimer"
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let engine: TimerEngine
     private var lastKey: TimerLookKey?
-    private var done: Double?
     private var paused: CGFloat = 0
-    private var alarm = false
-    private var wantsAlarm = false
-    private var leaving = false
-    private var scale: CGFloat = 1
-    private var squash: CGFloat = 0
+    /// What the button shows, and what it should: they differ only while the
+    /// tail of an earlier change is still on its way.
+    private var shown: Look
+    private var wanted: Look
+    private var turning: Turning?
+    private var nod: CGFloat = 0
+    /// The running stopwatch at the last reading, for the hands between readings.
+    private var watch: (hours: CGFloat, at: CFTimeInterval)?
+    private var second: Timer?
     private let popover = NSPopover()
     private var ticker: Timer?
     private let model = MenuModel()
 
     init(engine: TimerEngine) {
         self.engine = engine
+        shown = Look(stopwatch: UserDefaults.standard.bool(forKey: Self.modeKey), phase: .idle)
+        wanted = shown
         super.init()
         popover.behavior = .transient
         popover.delegate = self
@@ -57,9 +81,7 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(clicked)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        alarm = model.stopwatch
-        wantsAlarm = alarm
-        paint()
+        turn(from: shown.face, launch: true)
     }
 
     /// The column whose tasks the timer counts.
@@ -84,13 +106,9 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
 
     // MARK: - Button
 
-    /// A sign alone, nothing to read beside it (owner 2026-12-14): the tomato
-    /// for a pomodoro, the alarm clock for the stopwatch.
+    /// A sign alone, nothing to read beside it (owner 2026-12-14).
     private func redraw(_ state: TimerState) {
         guard let button = statusItem.button else { return }
-        let look = TimerLook(state)
-        // The tomato fills with what has passed.
-        done = state.phase == .idle ? nil : look.disc.map { 1 - $0 }
         button.appearsDisabled = false
         let pause: CGFloat = state.phase != .idle && !state.isRunning ? 1 : 0
         Glide.value(
@@ -100,45 +118,90 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
                 self?.paint()
             }
         )
-        swap(stopwatch: state.phase == .idle ? model.stopwatch : state.mode == .stopwatch)
-        paint()
+        var look = Look(stopwatch: state.phase == .idle ? model.stopwatch : state.mode == .stopwatch, phase: state.phase)
+        if state.phase != .idle {
+            // The pie fills with what has passed.
+            look.done = look.stopwatch
+                ? CGFloat(state.elapsedMs) / 3_600_000
+                : CGFloat(1 - (TimerLook(state).disc ?? 1))
+        }
+        let runs = look.stopwatch && state.phase != .idle && state.isRunning
+        watch = runs ? (look.done, CACurrentMediaTime()) : nil
+        tickHands(runs)
+        follow(look)
     }
 
-    /// As the mascot turns into a chevron in CustVPN: the old sign crouches
-    /// and shrinks to a point, the new one jumps out of it past its size.
-    private func swap(stopwatch: Bool) {
-        wantsAlarm = stopwatch
-        guard wantsAlarm != alarm, !leaving else { return }
-        leaving = true
+    /// The short hand goes round in a minute: a step a second, and only while
+    /// the stopwatch runs.
+    private func tickHands(_ on: Bool) {
+        guard on != (second != nil) else { return }
+        second?.invalidate()
+        second = nil
+        guard on else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let watch = self.watch, self.wanted.stopwatch else { return }
+                var look = self.wanted
+                look.done = watch.hours + CGFloat(CACurrentMediaTime() - watch.at) / 3600
+                self.follow(look)
+            }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        second = timer
+    }
+
+    /// Shows a new look. Another timer, or a phase that starts over, comes in
+    /// with the tail's turn; the hands and the pie just move on. A change in
+    /// the middle of a turn joins it while the circle is whole, and waits for
+    /// its end once the circle has opened.
+    private func follow(_ look: Look) {
+        wanted = look
+        let another = look.stopwatch != shown.stopwatch || (look.phase != shown.phase && shown.done > 0)
+        if let turning, turning.isOpen, another { return }
+        let old = shown.face
+        shown = look
+        if another, turning == nil { turn(from: old, launch: false) } else { paint() }
+    }
+
+    /// The logo's tail goes round the circle and hides behind it.
+    private func turn(from old: TomatoIcon.Face, launch: Bool) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return paint() }
+        turning = Turning(from: old, launch: launch)
         Glide.value(
-            self, "leave", from: 0, to: 1, law: Motion.fast.eased,
-            apply: { [weak self] p in
-                self?.squash = min(p * 2, 1)
-                let shrink = max(p * 2 - 1, 0)
-                self?.scale = 1 - shrink * shrink
+            self, "turn", from: 0, to: 1, law: EvenLaw(seconds: Motion.Time.tailTurn),
+            apply: { [weak self] in
+                self?.turning?.time = $0
                 self?.paint()
             },
             done: { [weak self] in
                 guard let self else { return }
-                leaving = false
-                alarm = wantsAlarm
-                squash = 0
-                Glide.value(
-                    self, "arrive", from: 0, to: 1, law: Motion.normal.bouncy3,
-                    apply: { [weak self] in
-                        guard let self, !leaving else { return }
-                        scale = $0
-                        paint()
-                    }
-                )
+                turning = nil
+                follow(wanted)
+            }
+        )
+    }
+
+    /// The circle nods towards what opens under it.
+    private func bow() {
+        guard turning == nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        Glide.value(
+            self, "nod", from: 0, to: 1, law: EvenLaw(seconds: Motion.Time.nod),
+            apply: { [weak self] in
+                let swing = TomatoTurn.nod
+                self?.nod = swing[min(Int($0 * CGFloat(swing.count)), swing.count - 1)]
+                self?.paint()
+            },
+            done: { [weak self] in
+                self?.nod = 0
+                self?.paint()
             }
         )
     }
 
     private func paint() {
-        statusItem.button?.image = TomatoIcon.image(
-            alarm: alarm, done: done, paused: paused, scale: scale, squash: squash
-        )
+        let stage: TomatoIcon.Stage = turning.map { .turn(from: $0.from, time: $0.time, launch: $0.launch) } ?? .rest(nod: nod)
+        statusItem.button?.image = TomatoIcon.image(shown.face, paused: paused, stage: stage)
     }
 
     // MARK: - Clicks
@@ -148,10 +211,12 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             popover.close()
+            bow()
             showMenu(on: button)
             return
         }
         if popover.isShown { return popover.close() }
+        bow()
         onOpen?()
         model.state = engine.readState()
         if let state = model.state, state.phase != .idle { model.stopwatch = state.mode == .stopwatch }
@@ -228,7 +293,7 @@ final class StatusBarTimer: NSObject, NSPopoverDelegate {
     fileprivate func choose(stopwatch: Bool) {
         model.stopwatch = stopwatch
         UserDefaults.standard.set(stopwatch, forKey: Self.modeKey)
-        if engine.readState().phase == .idle { swap(stopwatch: stopwatch) }
+        if engine.readState().phase == .idle { follow(Look(stopwatch: stopwatch, phase: .idle)) }
     }
 
     fileprivate func play() {

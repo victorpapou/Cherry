@@ -69,6 +69,17 @@ struct InstantLaw: MotionLaw {
     }
 }
 
+/// Runs evenly to its target in `seconds`: for a motion worked out ahead,
+/// which carries its own forces.
+struct EvenLaw: MotionLaw {
+    let seconds: Double
+
+    func step(_ s: inout MotionState, target: Double, dt: Double) {
+        let left = target - s.x, go = dt / seconds
+        s.x = abs(left) <= go ? target : s.x + (left > 0 ? go : -go)
+    }
+}
+
 /// The frame callbacks: get the seconds since the last frame, say whether
 /// they want more frames (v1 `clock.rs Tick`).
 typealias ClockTick = (Double) -> Bool
@@ -337,6 +348,9 @@ enum Motion {
         static let hop = 0.55
         /// The least a working indicator turns before it gives way to the result.
         static let minSpin = 0.6
+        /// The logo's tail going round the menu bar's circle, and its nod.
+        static let tailTurn = 1.0
+        static let nod = 1.0
         /// A symbol replacing another, start to rest.
         static let symbolSwap = 0.5
     }

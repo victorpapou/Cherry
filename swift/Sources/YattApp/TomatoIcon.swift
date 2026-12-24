@@ -1,26 +1,41 @@
 import AppKit
 
 /// The menu bar's sign, one colour (a template image, owner 2026-12-14): a
-/// tomato outline that fills up as the pomodoro goes, the filling gone
-/// translucent on a pause — and the tomato as an alarm clock for the stopwatch.
+/// circle that fills like a pie as the pomodoro goes, or a dial with two hands
+/// for the stopwatch. Between two states the logo's tail goes round it and
+/// hides behind; a click makes it nod (owner 2026-12-24).
 // CUSTOM-VIEW: AppKit has no control for a progress disc inside an
 // NSStatusItem — the sign is drawn into an NSImage.
 enum TomatoIcon {
-    /// `done` is how much of the phase has passed, `nil` at rest; `paused`
-    /// 0…1 lets the filling show through; `scale` and `squash` are the swap
-    /// between the two signs.
-    static func image(alarm: Bool, done: Double?, paused: CGFloat, scale: CGFloat, squash: CGFloat) -> NSImage {
-        // Room round the sign for the overshoot of its arrival.
-        let size = NSSize(width: 22, height: 20)
+    enum Face: Equatable {
+        /// How much of the phase has passed, 0…1.
+        case pie(CGFloat)
+        /// Time on the stopwatch, hours.
+        case watch(CGFloat)
+    }
+
+    enum Stage {
+        /// `nod` is the tilt towards the menu, 0…1 (a little under 0 on its way back).
+        case rest(nod: CGFloat)
+        /// On the way from `old`, `time` 0…1; at launch the tail starts at the logo's place.
+        case turn(from: Face, time: CGFloat, launch: Bool)
+    }
+
+    /// `paused` 0…1 lets the filling show through.
+    static func image(_ face: Face, paused: CGFloat, stage: Stage) -> NSImage {
         let image = NSImage(size: size, flipped: false) { _ in
-            guard scale > 0.01, let context = NSGraphicsContext.current else { return true }
-            let cg = context.cgContext
+            guard let cg = NSGraphicsContext.current?.cgContext else { return true }
             cg.translateBy(x: size.width / 2, y: size.height / 2)
-            cg.scaleBy(x: scale * (1 + 0.08 * squash), y: scale * (1 - 0.14 * squash))
-            cg.translateBy(x: -10, y: -9)
+            cg.scaleBy(x: scale, y: scale)
             // The sign wipes only its own ink.
             cg.beginTransparencyLayer(auxiliaryInfo: nil)
-            if alarm { drawAlarm() } else { draw(done: done, paused: paused) }
+            cg.setFillColor(.black)
+            cg.setStrokeColor(.black)
+            switch stage {
+            case .rest(let nod): rest(cg, face, paused: paused, nod: nod)
+            case .turn(let old, let time, let launch):
+                turn(cg, from: old, to: face, paused: paused, time: time, launch: launch)
+            }
             cg.endTransparencyLayer()
             return true
         }
@@ -28,151 +43,168 @@ enum TomatoIcon {
         return image
     }
 
-    private static let centre = NSPoint(x: 10, y: 6.8)
+    /// Room for the tail above the circle; the lowest menu bar is 22.
+    private static let size = NSSize(width: 24, height: 22)
+    /// The tail at its highest just fits that height.
+    private static let scale: CGFloat = 0.96
+    private static let radius: CGFloat = 8, line: CGFloat = 1.5
+    private static let inner = radius - line
+    /// The circle is the end of a puck this thick, tipped this far (radians).
+    private static let thick: CGFloat = 5, tilt: CGFloat = 0.68
+    /// The long hand goes round in an hour, the short one in a minute.
+    private static let long: CGFloat = 4.8, short: CGFloat = 2.9
 
-    private static func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: y) }
-
-    /// The whole squat body: the leaves sit on its crown and take nothing out.
-    private static var solid: NSBezierPath {
-        let p = NSBezierPath()
-        p.move(to: pt(10, 12.6))
-        p.curve(to: pt(18.9, 7.1), controlPoint1: pt(15, 14.2), controlPoint2: pt(18.9, 11.6))
-        p.curve(to: pt(10, 0.7), controlPoint1: pt(18.9, 2.9), controlPoint2: pt(15.2, 0.7))
-        p.curve(to: pt(1.1, 7.1), controlPoint1: pt(4.8, 0.7), controlPoint2: pt(1.1, 2.9))
-        p.curve(to: pt(10, 12.6), controlPoint1: pt(1.1, 11.6), controlPoint2: pt(5, 14.2))
-        p.close()
-        p.lineWidth = 1.4
-        p.lineJoinStyle = .round
-        return p
+    private static func disc(_ x: CGFloat, _ y: CGFloat, at middle: CGFloat = 0) -> CGRect {
+        CGRect(x: -x, y: middle - y, width: 2 * x, height: 2 * y)
     }
 
-    /// The same outline, open at the crown, its ends round.
-    private static var edge: NSBezierPath {
-        let p = NSBezierPath()
-        p.move(to: pt(16.8, 11.75))
-        p.curve(to: pt(18.9, 7.1), controlPoint1: pt(18.1, 10.6), controlPoint2: pt(18.9, 9.1))
-        p.curve(to: pt(10, 0.7), controlPoint1: pt(18.9, 2.9), controlPoint2: pt(15.2, 0.7))
-        p.curve(to: pt(1.1, 7.1), controlPoint1: pt(4.8, 0.7), controlPoint2: pt(1.1, 2.9))
-        p.curve(to: pt(3.2, 11.75), controlPoint1: pt(1.1, 9.1), controlPoint2: pt(1.9, 10.6))
-        p.lineWidth = 1.4
-        p.lineCapStyle = .round
-        return p
-    }
-
-    /// Flat narrow sepals high on the crown, their tips softened.
-    private static var calyx: NSBezierPath {
-        let p = NSBezierPath()
-        let root = pt(10, 14.6)
-        p.move(to: root)
-        for (tip, over, under) in [
-            (pt(4.8, 13.3), pt(7.2, 16), pt(7.6, 14)),
-            (pt(7.3, 11.8), pt(7.4, 13.6), pt(9, 13.2)),
-            (pt(12.7, 11.8), pt(11, 13.2), pt(12.6, 13.6)),
-            (pt(15.2, 13.3), pt(12.4, 14), pt(12.8, 16)),
-        ] {
-            p.curve(to: tip, controlPoint1: over, controlPoint2: over)
-            p.curve(to: root, controlPoint1: under, controlPoint2: under)
+    private static func rest(_ cg: CGContext, _ face: Face, paused: CGFloat, nod: CGFloat) {
+        let angle = tilt * nod
+        cg.translateBy(x: 0, y: -2 * angle)
+        let high = radius * cos(angle), side = thick * sin(angle), middle = -side / 2
+        cg.fillEllipse(in: disc(radius, high, at: middle))
+        if abs(side) > 0.001 {
+            cg.fillEllipse(in: disc(radius, high, at: middle + side))
+            cg.fill(CGRect(x: -radius, y: min(middle, middle + side), width: 2 * radius, height: abs(side)))
         }
-        p.close()
-        p.lineWidth = 0.8
-        p.lineCapStyle = .round
-        p.lineJoinStyle = .round
-        return p
+        cg.translateBy(x: 0, y: middle)
+        dial(cg, face, hole: inner, squeeze: (high - line) / inner, ink: 1 - 0.65 * paused, clips: false)
     }
 
-    private static var stalk: NSBezierPath {
-        let p = NSBezierPath()
-        p.move(to: pt(10, 14.6))
-        p.curve(to: pt(11, 16.7), controlPoint1: pt(10, 15.6), controlPoint2: pt(10.4, 16.2))
-        p.lineWidth = 2.4
-        p.lineCapStyle = .round
-        return p
+    /// Cuts the dial out of the solid circle and puts its face in. The face
+    /// lies flat on it, but the hands stay as thick as ever.
+    private static func dial(
+        _ cg: CGContext, _ face: Face, hole: CGFloat, squeeze: CGFloat = 1, ink: CGFloat, clips: Bool
+    ) {
+        guard hole > 0.01 else { return }
+        let opening = disc(hole, hole * squeeze)
+        cg.saveGState()
+        defer { cg.restoreGState() }
+        cg.setBlendMode(.destinationOut)
+        switch face {
+        case .pie(let done):
+            // The whole of it as far as the pause lets through, then what is left of the phase.
+            if ink < 1 {
+                cg.setAlpha(1 - ink)
+                cg.fillEllipse(in: opening)
+                cg.setAlpha(1)
+            }
+            if done >= 1 { return }
+            if done > 0 {
+                let rest = CGMutablePath()
+                rest.move(to: .zero)
+                rest.addArc(
+                    center: .zero, radius: 2 * radius, startAngle: .pi / 2 - 2 * .pi * done,
+                    endAngle: .pi / 2 - 2 * .pi, clockwise: true, transform: .identity
+                )
+                rest.closeSubpath()
+                var flat = CGAffineTransform(scaleX: 1, y: squeeze)
+                cg.addPath(rest.copy(using: &flat) ?? rest)
+                cg.clip()
+            }
+            cg.fillEllipse(in: opening)
+        case .watch(let hours):
+            cg.fillEllipse(in: opening)
+            if clips {
+                cg.addEllipse(in: opening)
+                cg.clip()
+            }
+            cg.setBlendMode(.normal)
+            cg.setAlpha(ink)
+            cg.setLineWidth(line)
+            cg.setLineCap(.round)
+            cg.setLineJoin(.round)
+            // One stroke, so that they do not double where they meet.
+            func tip(_ length: CGFloat, _ turns: CGFloat) -> CGPoint {
+                CGPoint(x: length * sin(2 * .pi * turns), y: length * cos(2 * .pi * turns) * squeeze)
+            }
+            cg.move(to: tip(long, hours))
+            cg.addLine(to: .zero)
+            cg.addLine(to: tip(short, hours * 60))
+            cg.strokePath()
+        }
     }
 
-    /// The part of the clock face from `from` to `to`, both as turns from twelve.
-    private static func sector(_ from: Double, _ to: Double) -> NSBezierPath {
-        let p = NSBezierPath()
-        p.move(to: centre)
-        p.appendArc(
-            withCenter: centre, radius: 14, startAngle: 90 - 360 * from, endAngle: 90 - 360 * to, clockwise: true
-        )
-        p.close()
-        return p
+    // MARK: - The turn
+
+    private static func turn(
+        _ cg: CGContext, from old: Face, to new: Face, paused: CGFloat, time: CGFloat, launch: Bool
+    ) {
+        let moments = launch ? TomatoTurn.launch : TomatoTurn.round
+        let now = TomatoTurn.at(time, of: moments), opening = TomatoTurn.opening(of: moments)
+        cg.translateBy(x: now.shift.x, y: now.shift.y)
+        cg.rotate(by: TomatoTurn.axis)
+        cg.scaleBy(x: 1 + now.stretch, y: 1 - now.stretch)
+        cg.rotate(by: -TomatoTurn.axis)
+        let tail = TomatoTail.frame(at: now.angle)
+        if time >= opening {
+            // The new state comes out of the middle, still carried round a little.
+            let left = 1 - min((time - opening) / 0.34, 1)
+            cg.fillEllipse(in: disc(radius, radius))
+            cg.saveGState()
+            cg.rotate(by: now.spin)
+            dial(cg, new, hole: inner * (1 - left * left * left), ink: 1 - 0.65 * paused, clips: true)
+            cg.restoreGState()
+        } else if let tail {
+            cg.addPath(tail.circle)
+            cg.fillPath(using: .evenOdd)
+        } else {
+            // The old state fills up before the tail comes.
+            let full = launch ? 1 : TomatoTurn.soft(time / 0.17)
+            cg.fillEllipse(in: disc(radius, radius))
+            if full < 1 {
+                let ink = 1 - 0.65 * paused * (1 - full)
+                switch old {
+                case .pie(let done): dial(cg, .pie(done + (1 - done) * full), hole: inner, ink: ink, clips: false)
+                case .watch: dial(cg, old, hole: inner * (1 - full), ink: ink, clips: true)
+                }
+            }
+        }
+        if let tail {
+            cg.addPath(tail.tail)
+            cg.fillPath(using: .evenOdd)
+        }
+    }
+}
+
+/// The tail's outlines, unpacked once.
+enum TomatoTail {
+    struct Frame {
+        let circle: CGPath
+        let tail: CGPath
     }
 
-    private static func draw(done: Double?, paused: CGFloat) {
-        guard let context = NSGraphicsContext.current else { return }
-        NSColor.black.set()
-        if let done, done > 0 {
-            context.saveGraphicsState()
-            // One layer, so that fill and stroke do not double when faded.
-            context.cgContext.setAlpha(1 - 0.65 * min(max(paused, 0), 1))
-            context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
-            if done < 1 { sector(0, done).addClip() }
-            solid.fill()
-            solid.stroke()
-            context.cgContext.endTransparencyLayer()
-            context.restoreGraphicsState()
-        }
-        edge.stroke()
-        // The leaves and stalk are the same in every state.
-        let calyx = self.calyx
-        let stalk = self.stalk
-        context.saveGraphicsState()
-        context.compositingOperation = .destinationOut
-        for path in [calyx, stalk] {
-            let rim = path.copy() as! NSBezierPath
-            rim.lineWidth = path.lineWidth + 1.3
-            rim.stroke()
-        }
-        context.restoreGraphicsState()
-        NSColor.black.set()
-        calyx.fill()
-        calyx.stroke()
-        stalk.stroke()
+    static func frame(at angle: CGFloat) -> Frame? {
+        let i = Int(angle.rounded()) - TomatoTailData.first
+        return frames.indices.contains(i) ? frames[i] : nil
     }
 
-    /// The tomato as an alarm clock, just standing there.
-    private static func drawAlarm() {
-        NSColor.black.set()
-        func line(_ points: [NSPoint], _ width: CGFloat) {
-            let p = NSBezierPath()
-            p.move(to: points[0])
-            points.dropFirst().forEach { p.line(to: $0) }
-            p.lineWidth = width
-            p.lineCapStyle = .round
-            p.lineJoinStyle = .round
-            p.stroke()
+    // Written once here and only read after.
+    nonisolated(unsafe) private static let frames: [Frame?] = {
+        let bytes = [UInt8](Data(base64Encoded: TomatoTailData.base64, options: .ignoreUnknownCharacters) ?? Data())
+        var at = 0
+        func pair() -> UInt16 {
+            defer { at += 2 }
+            return UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8
         }
-        // The body, a little higher to leave room for the feet.
-        let body = solid
-        var lift = AffineTransform(translationByX: 10, byY: 1.6)
-        lift.scale(x: 0.93, y: 0.93)
-        lift.translate(x: -10, y: -0.7)
-        body.transform(using: lift)
-        // Feet first; the inside of the body then wipes what runs into it.
-        line([pt(5.4, 2.8), pt(4.2, 0.95)], 1.8)
-        line([pt(14.6, 2.8), pt(15.8, 0.95)], 1.8)
-        NSGraphicsContext.current?.compositingOperation = .destinationOut
-        body.fill()
-        NSGraphicsContext.current?.compositingOperation = .sourceOver
-        body.stroke()
-        line([pt(10, 10.4), pt(10, 7.4), pt(12.4, 6.2)], 1.5)
-        // Two soft bells on the shoulders and the striker between, where
-        // the stalk was.
-        for side: CGFloat in [-1, 1] {
-            let bell = NSBezierPath()
-            bell.move(to: pt(10 + side * 8.9, 13.2))
-            bell.curve(
-                to: pt(10 + side * 4.3, 16.6),
-                controlPoint1: pt(10 + side * 9.5, 16.6), controlPoint2: pt(10 + side * 7, 18.4)
-            )
-            bell.close()
-            bell.lineWidth = 1
-            bell.lineJoinStyle = .round
-            bell.fill()
-            bell.stroke()
+        func group() -> CGPath {
+            let path = CGMutablePath()
+            let loops = bytes[at]
+            at += 1
+            for _ in 0..<loops {
+                let points = (0..<pair()).map { _ in
+                    let x = Int16(bitPattern: pair()), y = Int16(bitPattern: pair())
+                    return CGPoint(x: CGFloat(x) / 2000, y: CGFloat(y) / 2000)
+                }
+                path.addLines(between: points)
+                path.closeSubpath()
+            }
+            return path
         }
-        line([pt(10, 14), pt(10, 16.4)], 2.2)
-    }
+        return (TomatoTailData.first...TomatoTailData.last).map { _ in
+            guard at < bytes.count else { return nil }
+            let frame = Frame(circle: group(), tail: group())
+            return frame.tail.isEmpty ? nil : frame
+        }
+    }()
 }
