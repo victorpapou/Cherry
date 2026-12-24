@@ -11,6 +11,14 @@ public enum Palette {
     public static let divider = NSColor.separatorColor
     public static let dividerStrong = NSColor.separatorColor
     public static let textPrimary = NSColor.labelColor
+    /// The stand-in for a glass button while it comes and goes: the look of
+    /// the resting glass, since the system's own takes neither fade nor blur.
+    public static let presenceFill = dynamic(light: NSColor(white: 1, alpha: 0.9), dark: NSColor(white: 1, alpha: 0.1))
+    public static let presenceRim = dynamic(light: NSColor(white: 0, alpha: 0.06), dark: NSColor(white: 1, alpha: 0.16))
+    public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.12), dark: NSColor(white: 0, alpha: 0.3))
+    private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    }
     /// Sketch «Картинка»: the thin dark line just outside the image (#121212).
     /// On white it is a faint line (owner 2026-12-13).
     public static let imageHair = NSColor(name: nil) { appearance in

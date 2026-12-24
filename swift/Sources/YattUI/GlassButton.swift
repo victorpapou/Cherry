@@ -251,6 +251,7 @@ public final class GlassButton: NSView {
         let radius = bounds.height / 2
         let surface = Self.makeSurface(radius: radius, style: style)
         surface.frame = bounds
+        surface.autoresizingMask = [.width, .height]
         addSubview(surface)
         self.surface = surface
         self.content = Self.contentView(of: surface)
@@ -266,34 +267,94 @@ public final class GlassButton: NSView {
         }
     }
 
-    /// The whole button drawn this much of its size about its middle: the
-    /// glass itself by its real geometry (a layer's transform does not move
-    /// it), what is inside with it. The button's own frame stays.
-    public var presenceScale: CGFloat = 1 {
-        didSet {
-            guard presenceScale != oldValue else { return }
-            placeSurface()
-        }
+    /// While the button comes or goes it is one plain layer — plate, rim,
+    /// shadow and glyph together — and the glass, which takes neither a fade
+    /// nor a blur, lives only at rest.
+    public private(set) var presencePlane: CALayer?
+    /// Room round the button for the shadow and the blur.
+    public static let presenceMargin: CGFloat = 20
+
+    /// Draws the button as it rests into the plane and puts the glass away.
+    public func liftPresencePlane() -> CALayer? {
+        if let presencePlane { return presencePlane }
+        wantsLayer = true
+        layoutSubtreeIfNeeded()
+        guard let host = layer, let image = presenceImage() else { return nil }
+        let plane = CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        plane.frame = bounds.insetBy(dx: -Self.presenceMargin, dy: -Self.presenceMargin)
+        plane.contents = image
+        plane.contentsScale = window?.backingScaleFactor ?? 2
+        host.addSublayer(plane)
+        surface?.isHidden = true
+        CATransaction.commit()
+        presencePlane = plane
+        return plane
     }
 
-    private func placeSurface() {
-        let shrink = (1 - presenceScale) / 2
-        surface?.frame = bounds.insetBy(dx: bounds.width * shrink, dy: bounds.height * shrink)
-        content?.frame = surface?.bounds ?? bounds
-        // Laid out at full size and shown smaller, glyphs and ink alike.
-        content?.bounds = NSRect(origin: .zero, size: bounds.size)
-        // Corner radius follows the drawn height.
-        let radius = bounds.height * presenceScale / 2
-        if let glass = surface as? NSGlassEffectView {
-            glass.cornerRadius = radius
-        } else {
-            surface?.layer?.cornerRadius = radius
+    /// The glass back, the plane gone, in one frame.
+    public func dropPresencePlane() {
+        guard let presencePlane else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        surface?.isHidden = false
+        presencePlane.removeFromSuperlayer()
+        CATransaction.commit()
+        self.presencePlane = nil
+    }
+
+    /// The plane's picture: the resting look, the glyph taken from the very
+    /// views that draw it, so the swap back shows nothing move.
+    public func presenceImage() -> CGImage? {
+        guard let content, bounds.width > 0,
+              let glyphs = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return nil }
+        content.cacheDisplay(in: content.bounds, to: glyphs)
+        let margin = Self.presenceMargin, scale = window?.backingScaleFactor ?? 2
+        let size = NSSize(width: bounds.width + 2 * margin, height: bounds.height + 2 * margin)
+        guard let page = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return nil }
+        page.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: page)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let plate = NSRect(x: margin, y: margin, width: bounds.width, height: bounds.height)
+            let round = NSBezierPath(ovalIn: plate)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = Palette.presenceShadow
+            shadow.shadowBlurRadius = 8
+            shadow.shadowOffset = NSSize(width: 0, height: -2)
+            shadow.set()
+            Palette.presenceFill.setFill()
+            round.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            Palette.presenceRim.setStroke()
+            let rim = NSBezierPath(ovalIn: plate.insetBy(dx: 0.5, dy: 0.5))
+            rim.lineWidth = 1
+            rim.stroke()
+            // Over the plate: a plain `draw(in:)` copies, holes and all.
+            _ = glyphs.draw(
+                in: plate, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil
+            )
         }
+        NSGraphicsContext.restoreGraphicsState()
+        return page.cgImage
     }
 
     override public func layout() {
         super.layout()
-        placeSurface()
+        surface?.frame = bounds
+        content?.frame = surface?.bounds ?? bounds
+        // Corner radius follows the final height.
+        if let glass = surface as? NSGlassEffectView {
+            glass.cornerRadius = bounds.height / 2
+        } else {
+            surface?.layer?.cornerRadius = bounds.height / 2
+        }
         positionGlyphs()
     }
 
