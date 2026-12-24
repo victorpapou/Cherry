@@ -19,6 +19,7 @@ final class PlaceLabel: NSView {
     private let name = FadingLabel(labelWithString: "")
     /// «2/8» right after the name (owner 2026-12-22).
     let count = NSTextField(labelWithString: "")
+    private let badge = CountBadge()
     private var middle: NSLayoutConstraint?
     private var shown = true
     static let side: CGFloat = 20
@@ -37,9 +38,9 @@ final class PlaceLabel: NSView {
         name.maximumNumberOfLines = 1
         name.wantsLayer = true
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        count.font = .monospacedDigitSystemFont(ofSize: Typography.propSize, weight: .regular)
+        count.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         count.textColor = Palette.textSecondary
-        for view in [icon, name, count] as [NSView] {
+        for view in [icon, name, badge, count] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -53,8 +54,12 @@ final class PlaceLabel: NSView {
             name.leadingAnchor.constraint(
                 equalTo: icon.centerXAnchor, constant: Layout.paneTextStep - Layout.checkboxSize / 2
             ),
-            count.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 6),
-            count.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            badge.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 6),
+            badge.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            count.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 7),
+            badge.trailingAnchor.constraint(equalTo: count.trailingAnchor, constant: 7),
+            badge.topAnchor.constraint(equalTo: count.topAnchor, constant: -2),
+            badge.bottomAnchor.constraint(equalTo: count.bottomAnchor, constant: 2),
             count.firstBaselineAnchor.constraint(equalTo: name.firstBaselineAnchor),
             name.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
@@ -82,6 +87,7 @@ final class PlaceLabel: NSView {
         name.stringValue = place?.column ?? ""
         // A task alone on its level has no neighbours to count.
         count.stringValue = place.flatMap { $0.count < 2 ? nil : "\($0.index + 1)/\($0.count)" } ?? ""
+        badge.isHidden = count.stringValue.isEmpty
     }
 
     func show(_ on: Bool) {
@@ -92,6 +98,31 @@ final class PlaceLabel: NSView {
         Glide.value(
             self, "rise", from: middle.constant, to: on ? 0 : -8, law: PointSpring(spring: Motion.fast.eased)
         ) { [weak middle] in middle?.constant = $0 }
+    }
+}
+
+/// The plate under a count, as the developer badge's in the settings.
+private final class CountBadge: NSView {
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        isHidden = true
+        layer?.cornerCurve = .continuous
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.cornerRadius = bounds.height / 2
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.045).cgColor
+    }
+
+    override func layout() {
+        super.layout()
+        needsDisplay = true
     }
 }
 

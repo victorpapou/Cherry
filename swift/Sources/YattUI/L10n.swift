@@ -425,6 +425,7 @@ public enum L10n {
     /// The properties block of a task's page (owner 2026-12-19).
     public enum Props {
         public static var title: String { L10n.text("props-title") }
+        public static var export: String { L10n.text("props-export") }
         public static var hide: String { L10n.text("props-hide") }
         public static var icon: String { L10n.text("props-icon") }
         public static var column: String { L10n.text("props-column") }

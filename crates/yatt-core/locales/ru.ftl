@@ -365,6 +365,7 @@ table-delete-column = Удалить столбец
 table-delete = Удалить таблицу
 
 props-title = Свойства
+props-export = Экспорт в Markdown
 props-hide = Скрыть свойство
 props-icon = Иконка
 props-column = Колонка

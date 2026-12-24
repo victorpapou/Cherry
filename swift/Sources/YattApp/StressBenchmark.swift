@@ -599,7 +599,7 @@ enum StressBenchmark {
     /// allowance the owner set: the tracked row may move by at most one row).
     private static func rowSlot(_ view: ColumnView, index: Int) -> CGFloat {
         guard let manager = view.editor.textLayoutManager else {
-            return Layout.rowSpacing + Typography.taskLineHeight
+            return Layout.rowSpacing + Typography.boardLineHeight
         }
         var height: CGFloat?
         _ = manager.enumerateTextLayoutFragments(
@@ -613,7 +613,7 @@ enum StressBenchmark {
             }
             return true
         }
-        return (height ?? Typography.taskLineHeight) + Layout.rowSpacing
+        return (height ?? Typography.boardLineHeight) + Layout.rowSpacing
     }
 
     /// Save the visible part of the editor at @2x for the report.

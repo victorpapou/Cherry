@@ -257,11 +257,27 @@ final class DetailPaneView: NSView {
             setDue: { date in send { .setDue(id: $0, due: date.map(TaskProps.day.string(from:))) } },
             openParent: { [weak self] id in
                 self?.openTask(id)
+            },
+            export: {
+                guard let id = Self.rowId(store, taskId),
+                      let markdown = store.core.taskMarkdown(id: id, withIds: false) else { return NSSound.beep() }
+                Self.save(markdown)
             }
         )
     }
 
     /// The way to a task from the top of its tree, itself last.
+    /// Writes the note where the person points, named after its title.
+    private static func save(_ markdown: String) {
+        let title = markdown.prefix { $0 != "\n" }.dropFirst(2)
+            .components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespaces)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (title.isEmpty ? L10n.Props.untitled : String(title.prefix(80))) + ".md"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try markdown.write(to: url, atomically: true, encoding: .utf8) } catch { NSSound.beep() }
+    }
+
     private static func path(_ id: String?, _ store: BoardStore?) -> [String] {
         guard let id, let store else { return [] }
         for column in ColumnId.all {

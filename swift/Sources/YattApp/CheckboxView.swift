@@ -176,9 +176,9 @@ final class CheckboxView: NSView {
     /// 2 pt round stroke in the 16 pt box.
     static func drawTick(in rect: NSRect, flipped: Bool, progress: CGFloat = 1, width: CGFloat? = nil) {
         guard progress > 0 else { return }
-        // The sign sits a little inside the glyph's own room, and thinner
-        // (owner 2026-12-23).
-        let inner = rect.insetBy(dx: rect.width * 0.05, dy: rect.height * 0.05)
+        // The sign fills the glyph's own room (owner 2026-12-24: a little
+        // larger), its stroke kept as thin as before.
+        let inner = rect
         let k = inner.width / 16
         func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
             NSPoint(x: inner.minX + x * k, y: flipped ? inner.minY + y * k : inner.maxY - y * k)
@@ -194,7 +194,7 @@ final class CheckboxView: NSView {
             let second = (drawn - short) / long
             tick.line(to: point(7 + 4.8 * second, 11.4 - 6.7 * second))
         }
-        tick.lineWidth = width ?? 1.75 * k
+        tick.lineWidth = width ?? 1.575 * k
         tick.lineCapStyle = .round
         tick.lineJoinStyle = .round
         Palette.checkmark.setStroke()

@@ -355,6 +355,9 @@ public enum Typography {
     /// устаревшему PNG.
     public static let taskSize: CGFloat = 15
     public static let taskLineHeight: CGFloat = 24
+    /// A task's line on the board (owner 2026-12-24: a little tighter); a
+    /// note keeps the editor's `taskLineHeight`.
+    public static let boardLineHeight: CGFloat = 22
 
     /// Sketch: Title Copy (F4499DA3) 15 pt / lh 20, `#ffffff40`.
     public static let columnTitleSize: CGFloat = 15
