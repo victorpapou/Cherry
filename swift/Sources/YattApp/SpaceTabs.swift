@@ -1408,8 +1408,8 @@ final class TabFace: NSView {
 
     private func stepAside() {
         let dots = dotsShown
-        // The dots stand on the sign's place, so it steps aside (owner
-        // 2026-12-24: a short name stays whole, the tab keeps its width).
+        // The dots' fade is every tab's own; the badge steps aside only on
+        // a nameless one.
         // Caught on their way out, they turn back.
         if dots, more.isLeaving { more.pop(true) {} }
         Glide.alpha(more, to: dots ? 1 : 0, law: Motion.faster.eased)
@@ -1418,8 +1418,8 @@ final class TabFace: NSView {
 
     private func stepBadge() {
         let dots = dotsShown
-        guard dotsOnSign else { return }
-        Glide.alpha(badge, to: dots ? 0.2 : signInk, law: Motion.faster.eased)
+        guard label.stringValue.isEmpty else { return }
+        Glide.alpha(badge, to: dots ? 0.2 : 1, law: Motion.faster.eased)
         badge.stepAside(dots)
     }
 
@@ -1434,17 +1434,9 @@ final class TabFace: NSView {
         if label.textColor != Palette.textPrimary { label.textColor = Palette.textPrimary }
         let on = isHovered || rest == Palette.textPrimary
         label.alphaValue = on ? 1 : 0.6
-        // Where the badge steps aside it answers to that fade; a direct set
-        // here would jump it.
-        if !dotsOnSign { badge.alphaValue = signInk }
-    }
-
-    /// In a header tab, and on a nameless row, the «⋯» takes the sign's place;
-    /// a named row keeps them at its end.
-    private var dotsOnSign: Bool { rowSign == nil || label.stringValue.isEmpty }
-
-    private var signInk: CGFloat {
-        label.stringValue.isEmpty || isHovered || rest == Palette.textPrimary ? 1 : 0.9
+        // On a nameless tab the badge answers to the step-aside's own fade;
+        // a direct set here would jump it.
+        if !label.stringValue.isEmpty { badge.alphaValue = on ? 1 : 0.9 }
     }
 
     /// Slides in from the right edge to end just short of the button's
@@ -1466,13 +1458,13 @@ final class TabFace: NSView {
         // Concentric with the tab's round end.
         let side: CGFloat = 22
         let inset = (bounds.height - side) / 2
-        // Over the sign, with no fill of its own — the dimming badge and the
-        // dots carry the hover (owner 2026-12-18). A nameless tab's seat is
-        // the whole pill's inside.
+        // A nameless tab keeps the dots' own seat, just wider: same 4 pt
+        // inset as the usual button, but no fill of its own — the dimming
+        // badge and the dots carry the hover (owner 2026-12-18).
         more.frame = label.stringValue.isEmpty
             ? bounds.insetBy(dx: inset, dy: inset)
-            : NSRect(x: badge.frame.midX - side / 2, y: inset, width: side, height: side)
-        more.showsFill = false
+            : NSRect(x: bounds.width - inset - side, y: inset, width: side, height: side)
+        more.showsFill = !label.stringValue.isEmpty
         if rowSign != nil {
             more.frame = NSRect(
                 x: bounds.width - dotsInset - dotsSide, y: (bounds.height - dotsSide) / 2,
@@ -1498,7 +1490,7 @@ final class TabFace: NSView {
         let room = max(0, more.frame.minX - label.frame.minX)
         // The name makes room for the dots only when they stand: during the
         // dwell the mask keeps its parked seat (owner 2026-12-18).
-        let end = dotsShown && rowSign != nil && textWidth > room + 2 ? room : fullWidth > textWidth + 0.5 ? textWidth : wide
+        let end = dotsShown && textWidth > room + 2 ? room : fullWidth > textWidth + 0.5 ? textWidth : wide
         let frame = CGRect(x: end - wide, y: 0, width: wide, height: label.bounds.height)
         let fresh = label.layer?.mask !== fade
         CATransaction.begin()
