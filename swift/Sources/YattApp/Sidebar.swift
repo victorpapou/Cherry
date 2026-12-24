@@ -545,15 +545,14 @@ private final class SidebarTable: NSTableView {
             let glass = TabPlate()
             // The press is the glass's to feel (owner 2026-12-24), and the
             // list's to act on.
-            glass.onPress = { [weak self] in self?.pressPlate($0) }
-            glass.onDrag = { [weak self] in self?.dragPlate($0) }
-            glass.onRelease = { [weak self] in self?.releasePlate($0) }
+            glass.onPress = { [weak self] in self?.mouseDown(with: $0) }
+            glass.onDrag = { [weak self] in self?.mouseDragged(with: $0) }
+            glass.onRelease = { [weak self] in self?.mouseUp(with: $0) }
             plate = glass
             return glass
         }()
         let from = glass.frame.minY
         let travel = animated && glass.superview === self && !glass.isHidden && from != target.minY
-        if from != target.minY { press.light(false) }
         addSubview(glass, positioned: .below, relativeTo: nil)
         glass.isHidden = false
         // Laid out again on the way there (a space switch reloads the list
@@ -571,34 +570,6 @@ private final class SidebarTable: NSTableView {
         Glide.value(glass, "y", from: from, to: target.minY, law: PointSpring(spring: Motion.normal.eased)) {
             [weak glass] in glass?.frame.origin.y = $0
         }
-    }
-
-    // MARK: The press on the chosen row
-
-    /// The sidebar's own glass does not light the plate on it as the toolbar
-    /// lights the open tab's, so the press is lit here (owner 2026-12-24).
-    private let press = PressLight()
-
-    private func pressPlate(_ event: NSEvent) {
-        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
-        guard let plate else { return }
-        addSubview(press, positioned: .above, relativeTo: nil)
-        press.frame = plate.frame
-        press.light(true)
-        // The chosen row is already chosen: only a space, to be carried, has
-        // anything for the list to do. Its own tracking loop would also keep
-        // the release from coming here.
-        if carriable.contains(plateRow), canCarry(plateRow) { mouseDown(with: event) }
-    }
-
-    private func dragPlate(_ event: NSEvent) {
-        if pull != nil { mouseDragged(with: event) }
-        press.light(pull?.moving != true && plate?.frame.contains(convert(event.locationInWindow, from: nil)) == true)
-    }
-
-    private func releasePlate(_ event: NSEvent) {
-        press.light(false)
-        if pull != nil { mouseUp(with: event) }
     }
 
     /// On the chosen row the hit goes through to the glass under it, as a
@@ -622,45 +593,6 @@ private final class SidebarTable: NSTableView {
     override func rightMouseDown(with event: NSEvent) {
         if pull?.moving == true { return drop() }
         onRightClick?(row(at: convert(event.locationInWindow, from: nil)))
-    }
-}
-
-/// Light added over the plate, its sign and its name, as long as it is held.
-/// On a light page there is nothing to add to white, so it takes a little.
-private final class PressLight: NSView {
-    private var on = false
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-        alphaValue = 0
-        layer?.cornerCurve = .continuous
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        layer?.cornerRadius = bounds.height / 2
-        layer?.compositingFilter = dark ? "plusL" : "plusD"
-        layer?.backgroundColor = (dark ? NSColor(white: 1, alpha: 0.06) : NSColor(white: 0, alpha: 0.05)).cgColor
-    }
-
-    override func layout() {
-        super.layout()
-        needsDisplay = true
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func light(_ lit: Bool) {
-        guard lit != on else { return }
-        on = lit
-        needsDisplay = true
-        Glide.alpha(self, to: lit ? 1 : 0, law: Motion.faster.eased)
     }
 }
 
