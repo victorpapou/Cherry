@@ -305,6 +305,8 @@ struct TaskPropsView: View {
     let move: (ColumnId) -> Void
     let setDue: (Date?) -> Void
     let openParent: (String) -> Void
+    /// The note as a Markdown file.
+    let export: () -> Void
     @ObservedObject private var layout = PropsLayout.shared
     @State private var picking = false
     @State private var carry: RowCarry?
@@ -345,10 +347,24 @@ struct TaskPropsView: View {
     private static let rowSignGap = signGap - (rowSign - sign) / 2
 
     private var heading: some View {
+        HStack(spacing: 0) {
+            title
+            Button(action: export) {
+                PropertyCell { Image(systemName: "square.and.arrow.up") }
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.Props.export)
+            .accessibilityLabel(L10n.Props.export)
+        }
+        .frame(height: TaskProps.row)
+        // Sign and word together start where the title's words do.
+        .padding(.leading, titleStep)
+    }
+
+    private var title: some View {
         Button { layout.folded.toggle() } label: {
             PropertyCell(inset: TaskProps.bleed, gap: Self.signGap) {
-                // The sign goes with its word (owner 2026-12-23).
-                Image(systemName: "slider.horizontal.3").frame(width: Self.sign)
                 Text(L10n.Props.title)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -362,9 +378,6 @@ struct TaskPropsView: View {
         }
         .buttonStyle(.plain)
         .onHover { now in withAnimation(.smooth(duration: Motion.Time.faster)) { onHeading = now } }
-        .frame(height: TaskProps.row)
-        // Sign and word together start where the title's words do.
-        .padding(.leading, titleStep)
         .accessibilityValue(layout.folded ? "0" : "1")
     }
 

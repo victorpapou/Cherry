@@ -623,6 +623,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// note's room under it, then the «Подзадачи» block (owner 2026-12-22). `nil` for a board column.
     let pageTaskId: String?
     var isPage: Bool { pageTaskId != nil }
+    /// The height of a task's line: tighter on the board than in a note.
+    private var rowLine: CGFloat { isPage ? Typography.taskLineHeight : Typography.boardLineHeight }
 
     /// Last snapshot shown in this column, in paragraph order.
     var rows: [TaskRow] = []
@@ -868,7 +870,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// The plate of the Backlog's «new task» line, which is not a row yet.
     var placeholderArea: NSRect {
         NSRect(x: Layout.listPadX, y: textContainerOrigin.y - 8,
-               width: bounds.width - 2 * Layout.listPadX, height: Typography.taskLineHeight + 16)
+               width: bounds.width - 2 * Layout.listPadX, height: rowLine + 16)
     }
 
     private func row(at point: NSPoint) -> Int? {
@@ -1311,7 +1313,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     /// Where the first block starts (under the Backlog's placeholder line).
     var blocksTop: CGFloat {
         textContainerOrigin.y - Layout.rowSpacing / 2
-            + (showsPlaceholder ? Typography.taskLineHeight + Layout.rowSpacing : 0)
+            + (showsPlaceholder ? rowLine + Layout.rowSpacing : 0)
     }
 
     /// TextKit draws only the text in view; pictures of the whole column
@@ -1406,7 +1408,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         guard let top = emptyLastLineTop() else { return nil }
         return NSRect(
             x: 0, y: textContainerOrigin.y + top,
-            width: bounds.width, height: Typography.taskLineHeight + Layout.rowSpacing
+            width: bounds.width, height: rowLine + Layout.rowSpacing
         )
     }
 
@@ -1723,7 +1725,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     var subtasksLine: NSRect {
         NSRect(
             x: Self.pageEdge, y: noteTop() + noteHeight + Self.subtasksLabelTop,
-            width: bounds.width - 2 * Self.pageEdge, height: Typography.taskLineHeight
+            width: bounds.width - 2 * Self.pageEdge, height: rowLine
         )
     }
 
@@ -1776,7 +1778,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func isTitleRow(_ index: Int) -> Bool { isPage && index == 0 }
 
     private func lineHeight(_ index: Int) -> CGFloat {
-        isTitleRow(index) ? Typography.detailTitleLineHeight : Typography.taskLineHeight
+        isTitleRow(index) ? Typography.detailTitleLineHeight : rowLine
     }
 
     private func font(_ index: Int) -> NSFont {
@@ -1846,7 +1848,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     private func placeAddButton() {
         guard isPage, !rows.isEmpty else { return }
-        let side = Typography.taskLineHeight
+        let side = rowLine
         addButton.frame = NSRect(
             // Its plus, not its box, keeps the page's right margin.
             x: bounds.width - Self.pageEdge - side + Self.addInset,
@@ -2211,8 +2213,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     ) -> [NSAttributedString.Key: Any] {
         let indent = CGFloat(depth) * Layout.nestingStep
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = Typography.taskLineHeight
-        paragraph.maximumLineHeight = Typography.taskLineHeight
+        paragraph.minimumLineHeight = rowLine
+        paragraph.maximumLineHeight = rowLine
         paragraph.lineSpacing = 0
         paragraph.paragraphSpacing = spacingAfter
         paragraph.paragraphSpacingBefore = 0
@@ -2355,7 +2357,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             if let last, string.hasSuffix("\n"),
                last.textLineFragments.last?.characterRange.length != 0
             {
-                bottom += Layout.rowSpacing + Typography.taskLineHeight
+                bottom += Layout.rowSpacing + rowLine
             }
             let height = max(
                 Typography.detailTitleLineHeight, ceil(bottom)
@@ -2425,7 +2427,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         }
         let average = measuredCount > 0
             ? measuredTotal / CGFloat(measuredCount)
-            : Layout.rowSpacing + Typography.taskLineHeight
+            : Layout.rowSpacing + rowLine
         total += average * CGFloat(rows.count - measuredCount)
         return total
     }
@@ -2703,7 +2705,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
            selectedRange().length == 0, let window, let onUpOut
         {
             let caret = window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil))
-            if convert(caret, from: nil).midY < textContainerOrigin.y + Typography.taskLineHeight {
+            if convert(caret, from: nil).midY < textContainerOrigin.y + rowLine {
                 return onUpOut(caret.minX)
             }
         }
@@ -3619,7 +3621,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let rect = isPlaceholder
             ? CGRect(
                 x: origin.x + checkboxLead,
-                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                y: origin.y + (rowLine - Layout.rowCheckboxSize) / 2,
                 width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
             )
             : checkboxRect(rowIndex, lineTop: origin.y, originX: origin.x)
@@ -3753,7 +3755,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         origin: CGPoint,
         in context: CGContext
     ) {
-        let centerY = origin.y + Typography.taskLineHeight / 2
+        let centerY = origin.y + rowLine / 2
         // Path AB20B530: y=2.5 в Stack 2 (0,24) — 26.5 от верха текста
         // родителя, т.е. на 2.5 ниже низа первой строки.
         let treeLineTopOffset: CGFloat = 2.5
@@ -3761,8 +3763,8 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         // строками (Layout.rowSpacing).
         let parentSpacing = Layout.rowSpacing
         let startY = parentFirstLineTop(of: index)
-            .map { $0 + Typography.taskLineHeight + treeLineTopOffset }
-            ?? (centerY - parentSpacing - Typography.taskLineHeight / 2
+            .map { $0 + rowLine + treeLineTopOffset }
+            ?? (centerY - parentSpacing - rowLine / 2
                 + treeLineTopOffset)
         // Last of its branch: no sibling below before the branch closes.
         let level = Int(rows[index].depth)
@@ -4278,7 +4280,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 drawTaskDecoration(
                     paragraph: paragraph,
                     origin: CGPoint(x: origin.x, y: origin.y + lineTop),
-                    textHeight: Typography.taskLineHeight,
+                    textHeight: rowLine,
                     in: context
                 )
             } else if window?.firstResponder === self,
@@ -4286,7 +4288,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             {
                 let rect = CGRect(
                     x: origin.x + checkboxLead,
-                    y: origin.y + lineTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                    y: origin.y + lineTop + (rowLine - Layout.rowCheckboxSize) / 2,
                     width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
                 )
                 drawCheckbox(rect, state: .placeholder, in: context)
@@ -4299,7 +4301,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             let origin = textContainerOrigin
             let rect = CGRect(
                 x: origin.x + checkboxLead,
-                y: origin.y + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                y: origin.y + (rowLine - Layout.rowCheckboxSize) / 2,
                 width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
             )
             drawCheckbox(rect, state: .placeholder, in: context)
@@ -4465,7 +4467,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
                 // empty column): show its checkbox right away.
                 let rect = CGRect(
                     x: origin.x + self.checkboxLead,
-                    y: origin.y + frame.minY + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+                    y: origin.y + frame.minY + (rowLine - Layout.rowCheckboxSize) / 2,
                     width: Layout.rowCheckboxSize, height: Layout.rowCheckboxSize
                 )
                 self.drawCheckbox(rect, state: .unchecked, in: context)
@@ -4504,8 +4506,9 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private func drawEmptyHint(
         x: CGFloat, lineTop: CGFloat,
         font: NSFont = .systemFont(ofSize: Typography.taskSize),
-        lineHeight: CGFloat = Typography.taskLineHeight
+        lineHeight: CGFloat? = nil
     ) {
+        let lineHeight = lineHeight ?? rowLine
         // The rows ride 1 pt above the cap-height centre — the tab's bottom
         // compensation; the hint follows them (owner 2026-12-13).
         let baseline = lineTop + lineHeight / 2 + font.capHeight / 2 - 0.5
@@ -4525,7 +4528,7 @@ final class ColumnTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let viewTop = origin.y + placeholderLineTop()
         let rect = CGRect(
             x: origin.x + checkboxLead,
-            y: viewTop + (Typography.taskLineHeight - Layout.rowCheckboxSize) / 2,
+            y: viewTop + (rowLine - Layout.rowCheckboxSize) / 2,
             width: Layout.rowCheckboxSize,
             height: Layout.rowCheckboxSize
         )

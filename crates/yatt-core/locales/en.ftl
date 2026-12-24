@@ -367,6 +367,7 @@ table-delete-column = Delete column
 table-delete = Delete table
 
 props-title = Properties
+props-export = Export to Markdown
 props-hide = Hide property
 props-icon = Icon
 props-column = Column

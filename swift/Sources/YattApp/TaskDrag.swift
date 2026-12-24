@@ -839,8 +839,8 @@ final class TaskDrag {
                     // From under the open task's outline, as at rest.
                     startY: parent.open
                         ? parent.top + parent.height - Self.inset.height + 6
-                        : parent.top + textTop + Typography.taskLineHeight + 2.5,
-                    centerY: row.top + textTop + Typography.taskLineHeight / 2,
+                        : parent.top + textTop + Typography.boardLineHeight + 2.5,
+                    centerY: row.top + textTop + Typography.boardLineHeight / 2,
                     originX: lane.textX - 1,
                     last: next.map { $0.depth < row.depth } ?? true
                 ) {
