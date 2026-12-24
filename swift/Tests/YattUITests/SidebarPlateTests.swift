@@ -18,6 +18,9 @@ final class SidebarPlateTests: XCTestCase {
             try? store.deleteSpace(second)
         }
         let list = SidebarViewController(store: store)
+        let header = SpaceTabs()
+        header.show(store.spaces, current: first)
+        list.tabs = header
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
             styleMask: [.titled], backing: .buffered, defer: true
@@ -33,36 +36,38 @@ final class SidebarPlateTests: XCTestCase {
             list.reload()
         }
 
-        func find(_ view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView, table.subviews.contains(where: { $0 is TabPlate }) { return table }
-            return view.subviews.lazy.compactMap(find).first
+        func find<T: NSView>(_ view: NSView, _: T.Type) -> T? {
+            if let found = view as? T { return found }
+            return view.subviews.lazy.compactMap { find($0, T.self) }.first
         }
-        let table = try XCTUnwrap(find(list.view))
-        let plate = try XCTUnwrap(table.subviews.first { $0 is TabPlate })
-        // Rows: the archive, the gap, «Spaces», the spaces.
-        let firstRow = 3 + (store.spaces.firstIndex { $0.id == first } ?? 0)
-        let secondRow = 3 + (store.spaces.firstIndex { $0.id == second } ?? 0)
+        let strip = try XCTUnwrap(find(list.view, SpaceTabs.self))
+        let plate = try XCTUnwrap(find(strip, TabPlate.self))
+        let buttons = try XCTUnwrap(find(strip, StripView.self)).subviews.compactMap { $0 as? TabButton }
+            .sorted { $0.tag < $1.tag }
+        XCTAssertEqual(buttons.count, store.spaces.count + 2, "the archive, the spaces, «New space»")
+        let firstRow = 1 + (store.spaces.firstIndex { $0.id == first } ?? 0)
+        let secondRow = 1 + (store.spaces.firstIndex { $0.id == second } ?? 0)
         func pick(_ row: Int) {
-            table.selectRowIndexes([row], byExtendingSelection: false)
-            table.layoutSubtreeIfNeeded()
+            buttons[row].sendAction(buttons[row].action, to: buttons[row].target)
+            strip.layoutSubtreeIfNeeded()
         }
         // The open space and the other one by turns, clicks close together.
         for row in [firstRow, secondRow, firstRow, secondRow] {
             pick(0)
             Glide.stop(plate, "y")
-            plate.frame.origin.y = table.rect(ofRow: 0).minY
+            plate.frame.origin.y = buttons[0].frame.minY
             let from = plate.frame.minY
             pick(row)
             XCTAssertTrue(Glide.isMovingY(plate), "row \(row)")
             XCTAssertEqual(plate.frame.minY, from, accuracy: 0.5, "row \(row) starts where it was seen")
-            XCTAssertTrue(table.subviews.first === plate, "the glass lies under every row")
         }
         // A space changed by a key or a menu, not by a click in the list.
         Glide.stop(plate, "y")
-        plate.frame.origin.y = table.rect(ofRow: secondRow).minY
+        plate.frame.origin.y = buttons[secondRow].frame.minY
         store.selectSpace(first)
         list.reload()
         XCTAssertTrue(Glide.isMovingY(plate), "the plate rides, not jumps")
+        XCTAssertEqual(buttons[1].frame.minY, 67, "the first space stands where its row stood")
         XCTAssertFalse(window.isVisible)
     }
 }

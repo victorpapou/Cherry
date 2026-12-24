@@ -111,29 +111,25 @@ enum NotesIndex {
     }
 }
 
-/// A source list: the archive, then the spaces, the settings at the foot.
+/// The archive, the spaces and «New space», the settings at the foot: the
+/// header's own strip of tabs, laid down (owner 2026-12-24: «один в один»).
 @MainActor
-final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    enum Item: Equatable {
-        case archive, gap, spacesTitle, addSpace
-        case space(id: String)
-    }
-
+final class SidebarViewController: NSViewController {
     private let store: BoardStore
-    private let table = SidebarTable()
-    /// The settings at the foot: the same rows, never the chosen one.
-    private let foot = SidebarTable()
-    private(set) var items: [Item] = []
-    private var syncing = false
-
+    private var list: SpaceTabs!
+    private let foot = FootButton()
     private var holding = false
+    /// The plate stands on «New space» while its sheet is up.
+    private var lent = false
+
     var archiveShown = false { didSet { reload() } }
     var onArchive: (() -> Void)?
     var onSpace: ((String) -> Void)?
     var onAddSpace: (() -> Void)?
     func followSpaces() {
-        let shown = items.compactMap { item -> String? in if case let .space(id) = item { id } else { nil } }
-        if shown != store.spaces.map(\.id) { reload() }
+        guard isViewLoaded, list.spaceIds != [SpaceTabs.archiveRow] + store.spaces.map(\.id) + [SpaceTabs.addRow]
+        else { return }
+        reload()
     }
 
     /// The header's tabs, which the rows mirror.
@@ -141,32 +137,19 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     /// The space row under a point of the window, with its frame there.
     func spaceRow(at point: NSPoint) -> (id: String, frame: NSRect)? {
         guard isViewLoaded, !view.isHiddenOrHasHiddenAncestor else { return nil }
-        let local = table.convert(point, from: nil)
-        let row = table.row(at: local)
-        guard table.visibleRect.contains(local), items.indices.contains(row), case let .space(id) = items[row],
-              !isDoomed(id) else { return nil }
-        return (id, table.convert(table.rect(ofRow: row), to: nil))
+        return list.tab(at: point)
     }
 
-    var isCarrying: Bool { table.busy }
+    var isCarrying: Bool { isViewLoaded && list.isCarrying }
 
     /// The ring a carried task paints round the row it would land in.
     func mark(_ id: String?) {
         guard isViewLoaded else { return }
-        for (row, item) in items.enumerated() {
-            guard case let .space(own) = item,
-                  let view = table.rowView(atRow: row, makeIfNecessary: false) as? SidebarRow else { continue }
-            view.ring.color = tabs?.ringColor(for: own) ?? Palette.accent
-            view.ring.show(own == id)
-        }
+        list.highlight(id)
     }
 
     /// A space carried to another place in the list.
     var onMoveSpace: ((String, Int) -> Void)?
-    /// A right click on a space: its own menu, hung on the row.
-    var onSpaceMenu: ((String, NSView) -> Void)?
-    var isDoomed: (String) -> Bool = { _ in false }
-    var onRevive: ((String) -> Void)?
     var onSettings: (() -> Void)?
 
     init(store: BoardStore) {
@@ -179,51 +162,28 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     override func loadView() {
         let root = NSView()
-        for (list, name) in [(table, L10n.Sidebar.title), (foot, L10n.Sidebar.settings)] {
-            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("sidebar"))
-            column.resizingMask = .autoresizingMask
-            list.addTableColumn(column)
-            list.headerView = nil
-            list.style = .plain
-            list.backgroundColor = .clear
-            // The gap between the plates is inside each row's own height.
-            list.intercellSpacing = .zero
-            // The plates are ours: glass for the chosen row, ink on hover.
-            list.selectionHighlightStyle = .none
-            list.dataSource = self
-            list.delegate = self
-            list.allowsEmptySelection = true
-            list.setAccessibilityLabel(name)
-        }
-        table.onRightClick = { [weak self] row in self?.openMenu(row) }
-        table.canCarry = { [weak self] row in
-            guard let self, items.indices.contains(row), case let .space(id) = items[row] else { return false }
-            return !isDoomed(id)
-        }
-        table.onCarried = { [weak self] from, to in
-            guard let self, store.spaces.indices.contains(from) else { return }
-            onMoveSpace?(store.spaces[from].id, to)
-        }
-        table.onLanded = { [weak self] in self?.reload() }
-        let scroll = SoftScrollView()
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = table
-
+        list = SpaceTabs(vertical: true, mirroring: tabs)
+        list.setAccessibilityLabel(L10n.Sidebar.title)
+        list.onSelect = { [weak self] in self?.pick($0) }
+        list.onMove = { [weak self] id, index in self?.onMoveSpace?(id, index) }
+        let scroll = TabScroller(list, pinned: false)
+        foot.onClick = { [weak self] in self?.onSettings?() }
         for view in [scroll, foot] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            // The scroller keeps its spill of clear room round the rows.
+            scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: -TabScroller.spill),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -Layout.toolbarSpacing),
-            foot.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            foot.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            foot.heightAnchor.constraint(equalToConstant: SidebarPreference.row + SidebarPreference.gap),
-            foot.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Layout.toolbarSpacing),
+            scroll.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -Layout.toolbarSpacing + TabScroller.spill),
+            foot.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: SidebarPreference.plateInset),
+            foot.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -SidebarPreference.plateInset),
+            foot.heightAnchor.constraint(equalToConstant: SidebarPreference.row),
+            foot.bottomAnchor.constraint(
+                equalTo: root.bottomAnchor, constant: -Layout.toolbarSpacing - SidebarPreference.gap / 2
+            ),
         ])
         view = root
         reload()
@@ -243,442 +203,77 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     func reload() {
         guard isViewLoaded, !holding else { return }
         // A row in hand keeps the list as it is until it lands.
-        guard !table.busy else { return }
-        items = [.archive, .gap, .spacesTitle] + store.spaces.map { .space(id: $0.id) } + [.addSpace]
-        syncing = true
-        defer { syncing = false }
-        let spaceRows = items.indices.filter { if case .space = items[$0] { true } else { false } }
-        table.carriable = spaceRows.first.map { $0..<$0 + spaceRows.count } ?? 0..<0
-        table.reloadData()
-        foot.reloadData()
-        let selected: Item = archiveShown ? .archive : .space(id: store.currentSpace)
-        if let row = items.firstIndex(of: selected) {
-            table.selectRowIndexes([row], byExtendingSelection: false)
-        }
-        // Lent to «New space», it stays put: a space just made stands there.
-        // By a key or a menu too, the plate rides to its row.
-        if !table.lent { table.placePlate(animated: true) }
+        guard !list.isCarrying else { return }
+        list.show(store.spaces, current: lent ? SpaceTabs.addRow : archiveShown ? SpaceTabs.archiveRow : store.currentSpace)
     }
 
-    private func openMenu(_ row: Int) {
-        guard items.indices.contains(row), case let .space(id) = items[row], !isDoomed(id),
-              let anchor = table.rowView(atRow: row, makeIfNecessary: false)
-        else { return }
-        onSpaceMenu?(id, anchor)
-    }
-
-    /// What the open menu tries on; with neither, a pick has landed.
-    func preview(_ id: String, color: UInt8?, icon: String?) {
-        guard color != nil || icon != nil else { return reload() }
-        guard let row = items.firstIndex(of: .space(id: id)),
-              let face = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCell)?.face
-        else { return }
-        if let color { face.tintPlate(color) }
-        if let icon { face.plateIcon(icon) }
-    }
-
-    // MARK: - Table
-
-    func numberOfRows(in tableView: NSTableView) -> Int { tableView === foot ? 1 : items.count }
-
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-        SidebarRow(hovers: tableView === foot || ![.gap, .spacesTitle].contains(items[row]))
-    }
-
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        guard tableView === table else { return SidebarPreference.row + SidebarPreference.gap }
-        switch items[row] {
-        case .gap: return 12
-        case .spacesTitle: return SidebarTitle.height
-        default: return SidebarPreference.row + SidebarPreference.gap
-        }
-    }
-
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        if tableView === foot {
-            // A command, not a place.
-            onSettings?()
-            return false
-        }
-        switch items[row] {
-        case .gap, .spacesTitle: return false
-        case .archive, .space: return true
-        case .addSpace:
+    private func pick(_ id: String) {
+        switch id {
+        case SpaceTabs.archiveRow: onArchive?()
+        case SpaceTabs.addRow:
             // A command, not a place: the plate rides to it and comes back
-            // when its sheet goes (owner 2026-12-22). The sheet comes up once
-            // the click is over, not inside the table's tracking of it.
-            guard !self.table.lent else { return false }
-            self.table.lent = true
-            self.table.placePlate(animated: true)
+            // when its sheet goes (owner 2026-12-22).
+            guard !lent else { return }
+            lent = true
+            reload()
             RunLoop.main.perform(inModes: [.default]) { [weak self] in
                 MainActor.assumeIsolated {
                     self?.onAddSpace?()
                     PanelSheet.whenClosed { [weak self] in
-                        self?.table.lent = false
-                        self?.table.placePlate(animated: true)
+                        self?.lent = false
+                        self?.reload()
                     }
                 }
             }
-            return false
-        }
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        if tableView === foot {
-            return SidebarCell(L10n.Sidebar.settings, symbol: "gearshape")
-        }
-        switch items[row] {
-        case .gap:
-            return nil
-        case .spacesTitle:
-            return SidebarTitle(L10n.Sidebar.spaces)
-        case .archive:
-            return SidebarCell(L10n.Sidebar.archive, symbol: "archivebox")
-        case .addSpace:
-            return SidebarCell(L10n.Space.new, symbol: "plus")
-        case let .space(id):
-            guard let space = store.spaces.first(where: { $0.id == id }) else { return nil }
-            let face = TabFace()
-            let cell = SidebarCell(face: face)
-            face.show(tabs?.title(of: space) ?? space.name, Palette.textSecondary)
-            face.tintPlate(space.color)
-            face.plateIcon(SpaceIcons.of(id))
-            face.onMore = { [weak self, weak cell] in
-                guard let self, let cell else { return }
-                self.openMenu(self.table.row(for: cell))
-            }
-            cell.setAccessibilityLabel(space.name)
-            // A click on a row on its way out takes it back, as on its tab.
-            tabs?.mirror(face, of: id)
-            return cell
-        }
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        if notification.object as? NSTableView === table, !syncing { table.placePlate(animated: true) }
-        guard notification.object as? NSTableView === table, !syncing, items.indices.contains(table.selectedRow) else { return }
-        switch items[table.selectedRow] {
-        case .gap, .spacesTitle: break
-        case .archive: onArchive?()
-        case let .space(id):
-            if isDoomed(id) {
-                onRevive?(id)
-            } else {
-                picking { onSpace?(id) }
-            }
-        case .addSpace: break
+        default: picking { onSpace?(id) }
         }
     }
 }
 
-/// One glass plate lies under the chosen row and travels to the next one.
-private final class SidebarTable: NSTableView {
-    var onRightClick: ((Int) -> Void)?
-    private var plate: TabPlate?
+/// «Settings»: the same button and face as a row above, never the chosen one.
+private final class FootButton: NSView {
+    var onClick: (() -> Void)?
+    private let button = TabButton(title: "", target: nil, action: nil)
+    private let face = TabFace(symbol: "gearshape", name: L10n.Sidebar.settings)
 
-    /// The plate stands on the last row, «New space», while its sheet is up.
-    var lent = false
-
-    /// Where the ride under way is bound.
-    private var bound: CGFloat?
-
-    // MARK: Carrying a space, as a tab is carried along the header
-
-    /// The rows that may be carried, one after another.
-    var carriable = 0..<0
-    var canCarry: (Int) -> Bool = { _ in true }
-    /// Told the place among the carriable rows left and the one taken.
-    var onCarried: ((Int, Int) -> Void)?
-    /// The rows stand where they belong again.
-    var onLanded: (() -> Void)?
-
-    private struct Pull {
-        let row: Int
-        let start: CGFloat
-        var to: Int
-        var moving = false
-        var views: [NSTableRowView] = []
-    }
-
-    private var pull: Pull?
-    private var landing: [NSTableRowView]?
-    private var landingCount = 0
-    /// A row is in hand or still coming to rest: the list is not to be rebuilt.
-    var busy: Bool { pull?.moving == true || landing != nil }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
-        let point = convert(event.locationInWindow, from: nil)
-        let row = row(at: point)
-        finishLanding()
-        guard carriable.contains(row), canCarry(row) else { return super.mouseDown(with: event) }
-        // The row is picked when let go, not when pressed: carrying a space
-        // does not open it.
-        pull = Pull(row: row, start: point.y, to: row - carriable.lowerBound)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard var now = pull else { return super.mouseDragged(with: event) }
-        let travel = convert(event.locationInWindow, from: nil).y - now.start
-        let from = now.row - carriable.lowerBound
-        if !now.moving {
-            guard carriable.count > 1, abs(travel) > TabCarry.slop else { return }
-            now.views = carriable.compactMap { rowView(atRow: $0, makeIfNecessary: true) }
-            guard now.views.count == carriable.count else { return }
-            now.moving = true
-            // What is carried goes over the rest, its glass just under it.
-            if now.row == plateRow, let plate {
-                Glide.stop(plate, "y")
-                bound = nil
-                addSubview(plate, positioned: .above, relativeTo: nil)
-            }
-            addSubview(now.views[from], positioned: .above, relativeTo: nil)
-            for case let view as SidebarRow in now.views { view.calm() }
-        }
-        let first = rect(ofRow: carriable.lowerBound).minY
-        let height = rect(ofRow: now.row).height
-        let y = TabCarry.position(
-            home: CGFloat(from) * height, travel: travel,
-            total: height * CGFloat(carriable.count), length: height
-        )
-        // Under the hand there is no spring.
-        let view = now.views[from]
-        Glide.stop(view, "y")
-        view.frame.origin.y = first + y
-        if now.row == plateRow { plate?.frame.origin.y = view.frame.minY + SidebarPreference.gap / 2 }
-        let others = [CGFloat](repeating: height, count: carriable.count - 1)
-        let place = TabCarry.place(at: y, length: height, others: others, gap: 0)
-        if place != now.to {
-            now.to = place
-            // A light tap as the carried one passes a place (owner 2026-12-24).
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-            pull = now
-            settle(now, from: from, held: true)
-        }
-        // The names under it melt away; under the open one they are read
-        // through its glass.
-        for (index, other) in now.views.enumerated() where index != from {
-            let covered = max(0, height - abs(other.frame.minY - view.frame.minY)) / height
-            other.alphaValue = now.row == plateRow ? 1 : 1 - covered
-        }
-        pull = now
-        view.autoscroll(with: event)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard let now = pull else { return super.mouseUp(with: event) }
-        guard now.moving else {
-            pull = nil
-            // As a button: let go off the row, nothing is picked.
-            if rect(ofRow: now.row).contains(convert(event.locationInWindow, from: nil)) {
-                selectRowIndexes([now.row], byExtendingSelection: false)
-            }
-            return
-        }
-        drop()
-    }
-
-    /// A second button while carrying sets the row down where it is.
-    override func otherMouseDown(with event: NSEvent) {
-        guard pull?.moving == true else { return super.otherMouseDown(with: event) }
-        drop()
-    }
-
-    private func drop() {
-        guard let now = pull else { return }
-        pull = nil
-        let from = now.row - carriable.lowerBound
-        now.views.forEach { $0.alphaValue = 1 }
-        landing = now.views
-        settle(now, from: from, held: false)
-        // Kept at once: the order is the header's too.
-        if now.to != from { onCarried?(from, now.to) }
-        landingCount += 1
-        let this = landingCount
-        DispatchQueue.main.asyncAfter(deadline: .now() + TabCarry.landing) { [weak self] in
-            guard let self, this == landingCount else { return }
-            finishLanding()
-        }
-    }
-
-    private func finishLanding() {
-        guard let views = landing else { return }
-        landing = nil
-        views.forEach { Glide.stop($0, "y") }
-        if let plate {
-            Glide.stop(plate, "y")
-            bound = nil
-            addSubview(plate, positioned: .below, relativeTo: nil)
-        }
-        onLanded?()
-    }
-
-    /// The rows take their places for the order as it would be.
-    private func settle(_ now: Pull, from: Int, held: Bool) {
-        let first = rect(ofRow: carriable.lowerBound).minY
-        let height = rect(ofRow: now.row).height
-        let spring = held ? TabCarry.making : TabCarry.resting
-        for (slot, index) in TabCarry.order(now.views.count, from: from, to: now.to).enumerated() {
-            if held, index == from { continue }
-            let y = first + CGFloat(slot) * height
-            slide(now.views[index], to: y, spring: spring)
-            if carriable.lowerBound + index == plateRow, let plate {
-                slide(plate, to: y + SidebarPreference.gap / 2, spring: spring)
-            }
-        }
-    }
-
-    private func slide(_ view: NSView, to y: CGFloat, spring: Spring) {
-        Glide.value(view, "y", from: view.frame.minY, to: y, law: PointSpring(spring: spring)) {
-            [weak view] in view?.frame.origin.y = $0
-        }
-    }
-
-    private var plateRow: Int { lent ? numberOfRows - 1 : selectedRow }
-
-    func placePlate(animated: Bool) {
-        guard plateRow >= 0 else {
-            plate?.isHidden = true
-            return
-        }
-        let target = rect(ofRow: plateRow)
-            .insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
-        let glass = plate ?? {
-            let glass = TabPlate()
-            // The press is the glass's to feel (owner 2026-12-24), and the
-            // list's to act on.
-            glass.onPress = { [weak self] in self?.mouseDown(with: $0) }
-            glass.onDrag = { [weak self] in self?.mouseDragged(with: $0) }
-            glass.onRelease = { [weak self] in self?.mouseUp(with: $0) }
-            plate = glass
-            return glass
-        }()
-        let from = glass.frame.minY
-        let travel = animated && glass.superview === self && !glass.isHidden && from != target.minY
-        addSubview(glass, positioned: .below, relativeTo: nil)
-        glass.isHidden = false
-        // Laid out again on the way there (a space switch reloads the list
-        // right after the click): the ride goes on.
-        if bound == target.minY, Glide.isMovingY(glass) {
-            glass.frame = NSRect(x: target.minX, y: from, width: target.width, height: target.height)
-            return
-        }
-        // A ride bound elsewhere would carry it off again.
-        Glide.stop(glass, "y")
-        glass.frame = target
-        guard travel else { return }
-        bound = target.minY
-        glass.frame.origin.y = from
-        Glide.value(glass, "y", from: from, to: target.minY, law: PointSpring(spring: Motion.normal.eased)) {
-            [weak glass] in glass?.frame.origin.y = $0
-        }
-    }
-
-    /// On the chosen row the hit goes through to the glass under it, as a
-    /// header tab's strip lets it; the «⋯» keeps its own.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        let here = convert(point, from: superview)
-        guard hit != nil, !(hit is DotsButton), pull?.moving != true,
-              let plate, !plate.isHidden, plate.frame.contains(here), row(at: here) == plateRow
-        else { return hit }
-        return plate.hitTest(here) ?? hit
-    }
-
-    override func layout() {
-        super.layout()
-        if let plate, plateRow >= 0 {
-            plate.frame.size.width = bounds.width - 2 * SidebarPreference.plateInset
-        }
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        if pull?.moving == true { return drop() }
-        onRightClick?(row(at: convert(event.locationInWindow, from: nil)))
-    }
-}
-
-/// A header tab laid flat: the sign in the плашка's seat, the name at 13 pt,
-/// quiet until it is chosen or under the mouse.
-private final class SidebarCell: NSTableCellView {
-    /// «Архив», «Новый спейс», «Настройки»: a sign and a name.
-    private let sign: NSView?
-    private let title: NSTextField?
-    /// A space's row is its header tab's face: the plate with its timer and
-    /// number, the «⋯», the countdown to deletion (owner 2026-12-22).
-    let face: TabFace?
-
-    var lit = false { didSet { paint() } }
-    var hovered = false { didSet { face?.isHovered = hovered } }
-    /// The sign's middle from the row's left edge.
-    private var middle: NSLayoutConstraint?
-    private var signAt = SidebarPreference.signRest
-
-    init(_ name: String, symbol: String) {
-        let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
-        image.contentTintColor = Palette.textPrimary
-        image.imageScaling = .scaleNone
-        let label = NSTextField(labelWithString: name)
-        sign = image
-        title = label
-        face = nil
+    init() {
         super.init(frame: .zero)
-        label.font = .systemFont(ofSize: 13)
-        label.textColor = Palette.textPrimary
-        label.lineBreakMode = .byTruncatingTail
-        for view in [image, label] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
-        textField = label
-        let middle = image.centerXAnchor.constraint(equalTo: leadingAnchor, constant: signAt)
-        self.middle = middle
-        NSLayoutConstraint.activate([
-            middle,
-            image.centerYAnchor.constraint(equalTo: centerYAnchor),
-            image.widthAnchor.constraint(equalToConstant: SidebarPreference.signWidth),
-            image.heightAnchor.constraint(equalToConstant: 17),
-            // The label's own 2 pt make it the tab's 6 from the sign.
-            label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -(SidebarPreference.plateInset + 8)),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -1),
-        ])
-        paint()
-    }
-
-    init(face: TabFace) {
-        sign = nil
-        title = nil
-        self.face = face
-        super.init(frame: .zero)
-        face.rowSign = signAt
-        face.rowInset = SidebarPreference.plateInset
-        addSubview(face)
-        setAccessibilityElement(true)
+        button.isBordered = false
+        button.target = self
+        button.action = #selector(click)
+        button.setAccessibilityLabel(L10n.Sidebar.settings)
+        button.addSubview(face)
+        addSubview(button)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+        ))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The signs stand under the red light's middle (owner 2026-12-22).
     override func layout() {
-        signAt = SidebarPreference.signAt(in: self) ?? signAt
-        if middle?.constant != signAt { middle?.constant = signAt }
-        face?.rowSign = signAt
-        face?.frame = bounds
         super.layout()
+        button.frame = bounds
+        face.rowSign = SidebarPreference.signAt(in: self).map { $0 - SidebarPreference.plateInset }
+            ?? SidebarPreference.signRest - SidebarPreference.plateInset
+        face.frame = button.bounds
     }
 
-    private func paint() {
-        title?.alphaValue = lit ? 1 : 0.6
-        sign?.alphaValue = lit ? 1 : 0.6
-        face?.inked(lit)
+    override func mouseEntered(with event: NSEvent) { paint(true) }
+    override func mouseExited(with event: NSEvent) { paint(false) }
+
+    private func paint(_ on: Bool) {
+        button.showsFill = on
+        face.isHovered = on
     }
+
+    @objc private func click() { onClick?() }
 }
 
 /// A section's name, as a system source list writes it; it starts where the
 /// signs under it do.
-private final class SidebarTitle: NSTableCellView {
+final class SidebarTitle: NSTableCellView {
     /// The words' line and 8 under it, to the first plate.
     static let height: CGFloat = 22
     private static let line: CGFloat = 14
@@ -708,55 +303,6 @@ private final class SidebarTitle: NSTableCellView {
             x: left, y: isFlipped ? 0 : bounds.height - Self.line,
             width: max(0, bounds.width - left - SidebarPreference.plateInset), height: Self.line
         )
-    }
-}
-
-/// The hover: the header tab's soft capsule.
-private final class SidebarRow: NSTableRowView {
-    private let hovers: Bool
-    private let fill = HoverFill(alpha: 0.07)
-    let ring = DropRing()
-    private var hovered = false { didSet { paint() } }
-
-    init(hovers: Bool) {
-        self.hovers = hovers
-        super.init(frame: .zero)
-        addSubview(fill, positioned: .below, relativeTo: nil)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
-        ))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layout() {
-        super.layout()
-        fill.frame = bounds.insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
-        if ring.superview == nil { addSubview(ring, positioned: .above, relativeTo: nil) }
-        ring.frame = fill.frame
-    }
-
-    override func mouseEntered(with event: NSEvent) { hovered = hovers }
-
-    override func mouseExited(with event: NSEvent) { hovered = false }
-
-    /// No hover, no dots: the row is in hand, or making way.
-    func calm() { hovered = false }
-
-    override var isSelected: Bool { didSet { paint() } }
-
-    override func didAddSubview(_ subview: NSView) {
-        super.didAddSubview(subview)
-        paint()
-    }
-
-    private func paint() {
-        fill.show(hovered && !isSelected)
-        subviews.compactMap { $0 as? SidebarCell }.forEach {
-            $0.lit = hovered || isSelected
-            $0.hovered = hovered
-        }
     }
 }
 
@@ -916,13 +462,6 @@ extension MainWindowFactory.Scene {
             board.spaceTabs.onMove?(id, index)
             board.spaceTabs.show(board.store.spaces, current: board.store.currentSpace)
         }
-        list.onSpaceMenu = { [weak self, weak list] id, anchor in
-            self?.board.spaceTabs.openMenu(id, at: anchor) { color, icon in
-                list?.preview(id, color: color, icon: icon)
-            }
-        }
-        list.isDoomed = { [weak self] id in self?.board.spaceTabs.isDoomed(id) ?? false }
-        list.onRevive = { [weak self] id in self?.board.spaceTabs.revive(id) }
         // The row plays the countdown itself; only a space gone is a new list.
         board.spaceTabs.onDoom = { [weak list] in list?.followSpaces() }
         list.onSettings = {
