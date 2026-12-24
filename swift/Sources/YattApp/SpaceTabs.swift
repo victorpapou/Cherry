@@ -628,9 +628,9 @@ final class SpaceTabs: NSView {
             id: id, start: convert(event.locationInWindow, from: nil).x,
             home: home, to: from
         )
-        // The glass swells under the hand, and what the open tab says swells
-        // with it: its face goes inside for as long as the press lasts.
-        if id == current { setOpenFaceInGlass(true) }
+        // A press leaves the face in its button: moved into the glass it took
+        // the glass's vibrancy and flashed bright for one frame and back
+        // (owner 2026-12-24). Only a carry takes it along.
     }
 
     private func drag(_ event: NSEvent) {
@@ -678,14 +678,7 @@ final class SpaceTabs: NSView {
     private func release() -> Bool {
         guard let now = pull else { return false }
         pull = nil
-        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else {
-            // Back into the button once the glass has settled.
-            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.normal) { [weak self] in
-                guard let self, pull == nil, lifted == nil else { return }
-                setOpenFaceInGlass(false)
-            }
-            return false
-        }
+        guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else { return false }
         settle(from: from, to: now.to, held: false)
         // The views keep their places in the new order, nothing is rebuilt.
         tabs.insert(tabs.remove(at: from), at: now.to)
