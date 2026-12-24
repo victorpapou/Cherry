@@ -406,6 +406,7 @@ final class SpaceTabs: NSView {
 
     private func rebuild(_ ids: [String]) {
         dropdown?.close()
+        pressed = false
         colors = [:]
         tabs.forEach { $0.button.removeFromSuperview() }
         hovered = nil
@@ -625,8 +626,10 @@ final class SpaceTabs: NSView {
     }
 
     private var pull: Pull?
-    /// Which landing the pending tidy-up belongs to.
-    private var landing = 0
+    /// A hand is down on the strip, carrying or not.
+    private var pressed = false
+    /// When the carried one has come to rest.
+    private var landed = Date.distantPast
     private var clicks: Any?
 
     /// While ⌘ is down the badges read their places instead of icons
@@ -717,11 +720,13 @@ final class SpaceTabs: NSView {
             id: id, start: along(convert(event.locationInWindow, from: nil)),
             home: start(spots()[from]) - start(spots()[carriable.lowerBound]), to: from - carriable.lowerBound
         ) : nil
+        // Whatever was waiting to tidy up waits for this hand to let go.
+        pressed = true
+        homeward?.cancel()
         // The glass swells under the hand, and what the open tab says swells
         // with it: its face goes inside. Another press keeps it there, so a
         // run of them does not flash the name to and fro (owner 2026-12-24).
         if id == current {
-            homeward?.cancel()
             touched = id
             setOpenFaceInGlass(true)
         }
@@ -736,8 +741,6 @@ final class SpaceTabs: NSView {
             now.moving = true
             pull = now
             lifted = now.id
-            // A landing still under way is over: this carry takes it from here.
-            landing += 1
             addSubview(plate, positioned: .below, relativeTo: glassMelt)
             dropdown?.close()
             setHovered(nil)
@@ -787,14 +790,15 @@ final class SpaceTabs: NSView {
 
     /// True when the press had turned into a drag.
     private func release() -> Bool {
+        pressed = false
         guard let now = pull else {
             // A row that is not carried: its face only went in for the press.
-            if touched != nil { sendFaceHome() }
+            goHome()
             return false
         }
         pull = nil
         guard now.moving, let from = tabs.firstIndex(where: { $0.id == now.id }) else {
-            if now.id == touched { sendFaceHome() }
+            goHome()
             return false
         }
         let to = carriable.lowerBound + now.to
@@ -813,17 +817,8 @@ final class SpaceTabs: NSView {
         plate.held = tabs.firstIndex { $0.id == current }
         // Kept at once: a carry begun before the landing must find this order.
         if moved { onMove?(now.id, now.to) }
-        landing += 1
-        let this = landing
-        DispatchQueue.main.asyncAfter(deadline: .now() + TabCarry.landing) { [weak self] in
-            guard let self, this == landing else { return }
-            addSubview(plate, positioned: .below, relativeTo: glassMelt)
-            plateOver = false
-            touched = nil
-            setOpenFaceInGlass(false)
-            lifted = nil
-            needsLayout = true
-        }
+        landed = Date().addingTimeInterval(TabCarry.landing)
+        goHome()
         return true
     }
 
@@ -975,17 +970,29 @@ final class SpaceTabs: NSView {
     private var touched: String?
     private var homeward: DispatchWorkItem?
 
-    /// Back into the button, once, when the presses have stopped and the
-    /// glass has settled.
-    private func sendFaceHome() {
+    /// The one way out of the glass and out of a carry: once, when no hand
+    /// is down, the carried one has landed and the glass has settled. The
+    /// next press calls it off, its release asks again (owner 2026-12-24:
+    /// a landing's own timer threw the face out from under a held tab).
+    private func goHome() {
         homeward?.cancel()
+        var wait = max(0, landed.timeIntervalSinceNow)
+        if touched != nil { wait = max(wait, Motion.Time.slower) }
         let work = DispatchWorkItem { [weak self] in
-            guard let self, pull == nil, lifted == nil else { return }
+            guard let self, !pressed else { return }
+            if lifted != nil {
+                addSubview(plate, positioned: .below, relativeTo: glassMelt)
+                plateOver = false
+                lifted = nil
+                needsLayout = true
+            }
             touched = nil
             setOpenFaceInGlass(false)
         }
         homeward = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.Time.slower, execute: work)
+        // Nothing to wait for: at once, before the click picks its tab.
+        guard wait > 0 else { return work.perform() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
     /// Only over the strip does the open tab's face live inside the glass —

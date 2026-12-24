@@ -140,3 +140,76 @@ final class SidebarPressTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
     }
 }
+
+/// A landing's own timer threw the face out of the glass from under a held
+/// tab (owner 2026-12-24, his recording).
+@MainActor
+final class TabHoldTests: XCTestCase {
+    func test_the_face_stays_in_the_glass_while_held_after_a_carry() throws {
+        let store = SharedBoardFixture.store
+        let first = store.currentSpace
+        try store.createSpace(name: "Держать")
+        let second = store.currentSpace
+        store.selectSpace(first)
+        defer {
+            store.selectSpace(first)
+            try? store.deleteSpace(second)
+        }
+        let header = SpaceTabs()
+        header.show(store.spaces, current: first)
+        let down = SpaceTabs(vertical: true, mirroring: header)
+        for strip in [header, down] {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                styleMask: [.titled], backing: .buffered, defer: true
+            )
+            strip.frame = NSRect(x: 0, y: 0, width: 300, height: strip === down ? 250 : 30)
+            window.contentView?.addSubview(strip)
+            strip.show(store.spaces, current: first)
+            strip.layoutSubtreeIfNeeded()
+            func find<T: NSView>(_ view: NSView, _: T.Type) -> T? {
+                if let found = view as? T { return found }
+                return view.subviews.lazy.compactMap { find($0, T.self) }.first
+            }
+            let plate = try XCTUnwrap(find(strip, TabPlate.self))
+            let open = strip.openFrame
+            let button = try XCTUnwrap(
+                find(strip, StripView.self)?.subviews.compactMap { $0 as? TabButton }.first { $0.isCurrent }
+            )
+            let face = try XCTUnwrap(find(button, TabFace.self))
+            func event(_ type: NSEvent.EventType, _ by: CGFloat) throws -> NSEvent {
+                var at = NSPoint(x: open.midX, y: open.midY)
+                if strip === down { at.y += by } else { at.x += by }
+                return try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: strip.convert(at, to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+            }
+            func wait(_ time: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(time)) }
+            func held(_ note: String) {
+                XCTAssertTrue(plate.hosted === face, note)
+                XCTAssertTrue(face.isDescendant(of: plate), note)
+            }
+            // Carried a little, let go, pressed again before it has landed.
+            plate.onPress?(try event(.leftMouseDown, 0))
+            plate.onDrag?(try event(.leftMouseDragged, 8))
+            plate.onRelease?(try event(.leftMouseUp, 8))
+            wait(TabCarry.landing - 0.1)
+            plate.onPress?(try event(.leftMouseDown, 0))
+            for tick in 0..<12 {
+                wait(0.1)
+                strip.needsLayout = true
+                strip.layoutSubtreeIfNeeded()
+                held("held \(tick)")
+            }
+            plate.onRelease?(try event(.leftMouseUp, 0))
+            held("just let go")
+            wait(TabCarry.landing)
+            XCTAssertNil(plate.hosted)
+            XCTAssertTrue(face.superview === button, "home again")
+            XCTAssertFalse(strip.isCarrying, "the carry is tidied up too")
+            XCTAssertFalse(window.isVisible)
+            strip.removeFromSuperview()
+        }
+    }
+}
