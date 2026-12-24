@@ -84,8 +84,6 @@ final class InspectorViewController: NSViewController {
         let root = PaneRoot()
         root.page = content
         view = root
-        // From the window's own edge down to the end of the bar, and still.
-        content.fadeTop = 52
         content.bottomRoom = Layout.columnFooterHeight
         content.bleeds = true
 
@@ -95,8 +93,7 @@ final class InspectorViewController: NSViewController {
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            // The page itself stops at the toolbar; what scrolls past shows
-            // through above it (`bleeds`).
+            // The page stops at the toolbar's line.
             content.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])

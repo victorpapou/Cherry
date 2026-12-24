@@ -50,9 +50,10 @@ final class DetailPaneView: NSView {
     var boxLead = Layout.paneBoxLead
     var titleStep: CGFloat? = Layout.paneTitleStep
     var textStep = Layout.paneTextStep
-    /// The top of a note window: the page melts away under the lights.
-    var fadeTop: CGFloat = 0
-    /// The fade stands above the page's own top, `fadeTop` high and still.
+    /// How far under the pane's top the header's line runs: a note window's
+    /// page fills it to the edge, the side pane's starts at that line.
+    var headLine: CGFloat = 0
+    /// The side pane's page stands at its left, not in its middle.
     var bleeds = false {
         didSet {
             centred?.isActive = !bleeds
@@ -64,6 +65,7 @@ final class DetailPaneView: NSView {
     private let topFade = CAGradientLayer()
 
     private let pinned = PinnedCheck()
+    private let tear = TearLine()
     private static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
     /// Where the box's row starts; a note window's starts after its lights.
     var barLead: CGFloat?
@@ -91,6 +93,7 @@ final class DetailPaneView: NSView {
         placeCheck()
         placePill()
         fadeHead()
+        placeTear()
         onScrolled?()
     }
 
@@ -123,7 +126,7 @@ final class DetailPaneView: NSView {
             return
         }
         // The main window's page starts below the bar and melts inside it.
-        let stuck = titleGone(under: bleeds ? -12 : Layout.titlebarHeight)
+        let stuck = titleGone(under: headLine)
         if let barCheck {
             pinned.isHidden = true
             barCheck(stuck ? editor.titleDone : nil, stuck ? editor.pageTitle : nil)
@@ -136,57 +139,36 @@ final class DetailPaneView: NSView {
         pinned.dress()
     }
 
-    private static let fadeRamp: CGFloat = 32
-    /// How much further down the page the fade smears once it has gone up:
-    /// lines showed through right under the folded title (owner 2026-12-23).
-    private static let fadeSmear: CGFloat = 32
-
+    /// The page is cut at the header's line, with no fade above it (owner
+    /// 2026-12-23), and melts at its foot as the board's columns do.
     private func fadeHead() {
-        guard fadeTop > 0, scrollView.bounds.height > fadeTop + FootMelt.height else {
+        guard scrollView.bounds.height > headLine + FootMelt.height else {
             scrollView.layer?.mask = nil
             return
         }
         scrollView.wantsLayer = true
-        if bleeds {
-            // The page shows above the scroll view, up to the window's edge,
-            // while the scroll view itself stays clear of the bar: run under
-            // it, the system lays a plate and a line there.
-            scrollView.clipsToBounds = false
-            scrollView.contentView.clipsToBounds = false
-            scrollView.layer?.masksToBounds = false
-            scrollView.contentView.layer?.masksToBounds = false
-        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let above = bleeds ? fadeTop : 0
-        var frame = scrollView.bounds
-        frame.size.height += above
-        if scrollView.isFlipped { frame.origin.y -= above }
-        topFade.frame = frame
-        // At rest nothing that stands on the page is touched; the fade
-        // grows to its full depth as the page goes up under the lights.
-        let inset = scrollView.contentInsets.top
-        let up = max(0, scrolled)
-        // Gone under the bar, so it never reads together with what is there.
-        let solid = bleeds ? fadeTop : min(fadeTop, inset + up)
-        // In the main window it is gone before it reaches the bar's words.
-        let clear = max(0, solid - (bleeds ? Self.fadeRamp / 2 : Self.fadeRamp))
-        // At rest none of it, so the page's own head stays whole.
-        let whole = solid + min(Self.fadeSmear, up)
+        topFade.frame = scrollView.bounds
         // The scroll view is flipped: 0 is its head.
         topFade.startPoint = CGPoint(x: 0.5, y: 0)
         topFade.endPoint = CGPoint(x: 0.5, y: 1)
-        // Eased all the way: no edge where it starts or ends (owner
-        // 2026-12-14: «плавно размажь»).
-        let height = frame.height
+        let height = scrollView.bounds.height
+        let line = headLine / height
         let foot = FootMelt.stops(room: height, left: scrollView.scrollLeft)
-        let steps = (0...8).map { CGFloat($0) / 8 }
-        topFade.colors = steps.map { NSColor.black.withAlphaComponent($0 * $0 * (3 - 2 * $0)).cgColor }
-            + foot.map(\.color)
-        topFade.locations = (steps.map { (clear + (whole - clear) * $0) / height } + foot.map { max($0.place, whole / height) })
-            .map { NSNumber(value: Double($0)) }
+        topFade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor] + foot.map(\.color)
+        topFade.locations = ([0, line, line] + foot.map { max($0.place, line) }).map { NSNumber(value: Double($0)) }
         scrollView.layer?.mask = topFade
         CATransaction.commit()
+    }
+
+    /// The dotted line stands at the header's line once the title has gone
+    /// under it, and stays.
+    private func placeTear() {
+        let gone = titleGone(under: headLine)
+        tear.frame = NSRect(x: 0, y: bounds.maxY - headLine - TearLine.height, width: bounds.width, height: TearLine.height)
+        tear.needsDisplay = true
+        tear.isHidden = !gone
     }
 
     /// The way to the task shown now.
@@ -353,6 +335,7 @@ final class DetailPaneView: NSView {
     }
     private var foldPart: CGFloat = SubtasksFold.isOn ? 1 : 0
     private var foldTarget: CGFloat = SubtasksFold.isOn ? 1 : 0
+    private var knobFlight: (from: CGFloat, to: CGFloat) = (0, 0)
     private var folding = false
     /// The flight under way: where it began, and the page's scroll at both ends.
     private var flight = (part: CGFloat(0), from: CGFloat(0), to: CGFloat(0))
@@ -407,6 +390,7 @@ final class DetailPaneView: NSView {
             return
         }
         if on, window?.firstResponder === editor, editor.caretRow ?? 0 > 0 { window?.makeFirstResponder(nil) }
+        let before = scrollLength()
         editor.fold(false)
         page?.needsLayout = true
         needsLayout = true
@@ -426,6 +410,8 @@ final class DetailPaneView: NSView {
         folding = true
         let scroll = scrollView.contentView.bounds.minY
         flight = (foldPart, scroll, foldScroll(editor, on: on, from: scroll))
+        let after = scrollLength()
+        knobFlight = (before, on ? after - editor.frame.height + editor.foldedHeight : after)
         Glide.value(
             self, "fold", from: foldPart, to: target, law: Motion.slow.bouncy1,
             apply: { [weak self] in self?.passFold($0) }, done: { [weak self] in self?.landFold() }
@@ -444,6 +430,7 @@ final class DetailPaneView: NSView {
             scrollView.reflectScrolledClipView(clip)
         }
         let down = convert(pillAtRest(editor), from: editor), up = pillAfloat()
+        placeKnob(gone)
         pill.lift = part
         pill.frame = NSRect(
             x: down.minX + (up.minX - down.minX) * part, y: down.minY + (up.minY - down.minY) * part,
@@ -462,6 +449,21 @@ final class DetailPaneView: NSView {
         needsLayout = true
         layoutSubtreeIfNeeded()
         placePill()
+    }
+
+    /// All there is to scroll over, as the scroller counts it.
+    private func scrollLength() -> CGFloat {
+        (scrollView.documentView?.frame.height ?? 0) + scrollView.contentInsets.top + scrollView.contentInsets.bottom
+    }
+
+    /// The page takes its new length at one stroke; the scroller's knob goes
+    /// there along with the fold (owner 2026-12-23: it twitched).
+    private func placeKnob(_ gone: CGFloat) {
+        let clip = scrollView.contentView
+        let length = knobFlight.from + (knobFlight.to - knobFlight.from) * gone
+        guard let scroller = scrollView.verticalScroller, length > clip.bounds.height else { return }
+        scroller.knobProportion = clip.bounds.height / length
+        scroller.doubleValue = (clip.bounds.minY + scrollView.contentInsets.top) / (length - clip.bounds.height)
     }
 
     /// Where the page must stand at the end: unfolded, with the heading and a
@@ -556,6 +558,7 @@ final class DetailPaneView: NSView {
         placeCheck()
         placePill()
         fadeHead()
+        placeTear()
     }
 
     private func scrollToTop() {
@@ -593,6 +596,8 @@ final class DetailPaneView: NSView {
         addSubview(emptyHint)
         pinned.isHidden = true
         addSubview(pinned)
+        tear.isHidden = true
+        addSubview(tear)
         pill.press = { [weak self] in
             guard let self else { return }
             press(fold: foldTarget == 0)
