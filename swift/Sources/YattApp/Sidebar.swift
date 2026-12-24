@@ -450,6 +450,8 @@ private final class SidebarTable: NSTableView {
         let place = TabCarry.place(at: y, length: height, others: others, gap: 0)
         if place != now.to {
             now.to = place
+            // A light tap as the carried one passes a place (owner 2026-12-24).
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             pull = now
             settle(now, from: from, held: true)
         }

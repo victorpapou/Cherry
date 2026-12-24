@@ -668,6 +668,8 @@ final class SpaceTabs: NSView {
         let place = TabCarry.place(at: x, length: width, others: others, gap: Self.gap)
         if place != now.to {
             now.to = place
+            // A light tap as the carried one passes a place (owner 2026-12-24).
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             settle(from: from, to: place, held: true)
         }
         pull = now
