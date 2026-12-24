@@ -247,8 +247,9 @@ public enum Layout {
     /// The blur under the player's bars fades out over this height past the
     /// bar (owner 2026-12-22: progressive blur under both).
     public static let notePlayerBlurFade: CGFloat = 36
-    /// The speed's button is as wide as its longest label ("0.5×") plus margins.
-    public static let notePlayerSpeedWidth: CGFloat = 48
+    /// The speed's button hugs its longest label ("0.5×"), so it does not
+    /// jump when the speed changes (owner 2026-12-23).
+    public static let notePlayerSpeedWidth: CGFloat = 36
     /// The full-screen window's controls are a size up, its scrub stands well
     /// off the bottom edge, and play is big enough to find (owner 2026-12-23).
     public static let notePlayerFullscreenScale: CGFloat = 1.5
