@@ -322,20 +322,46 @@ public final class GlassButton: NSView {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: page)
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let plate = NSRect(x: margin, y: margin, width: bounds.width, height: bounds.height)
-            let round = NSBezierPath(ovalIn: plate)
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = NSShadow()
-            shadow.shadowColor = Palette.presenceShadow
-            shadow.shadowBlurRadius = 8
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            shadow.set()
-            Palette.presenceFill.setFill()
-            round.fill()
-            NSGraphicsContext.restoreGraphicsState()
-            Palette.presenceRim.setStroke()
-            let rim = NSBezierPath(ovalIn: plate.insetBy(dx: 0.5, dy: 0.5))
-            rim.lineWidth = 1
-            rim.stroke()
+            guard let ctx = NSGraphicsContext.current?.cgContext,
+                  let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let fill = CGGradient(
+                      colorsSpace: space, colors: Palette.presenceFill.map(\.cgColor) as CFArray,
+                      locations: [0, 0.22, 1]
+                  ) else { return }
+            // The shadow, cast by the plate's darkest tone and then covered.
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -2 * scale), blur: 8 * scale, color: Palette.presenceShadow.cgColor)
+            ctx.setFillColor(Palette.presenceFill[1].cgColor)
+            ctx.fillEllipse(in: plate)
+            ctx.restoreGState()
+            ctx.saveGState()
+            ctx.addEllipse(in: plate)
+            ctx.clip()
+            ctx.drawLinearGradient(
+                fill, start: CGPoint(x: plate.minX, y: plate.maxY), end: CGPoint(x: plate.minX, y: plate.minY),
+                options: []
+            )
+            ctx.restoreGState()
+            // The rim, stronger at the sides than at the ends: thin wedges of
+            // the ring, each in its own mix of the two.
+            ctx.saveGState()
+            ctx.addEllipse(in: plate)
+            ctx.addEllipse(in: plate.insetBy(dx: 1, dy: 1))
+            ctx.clip(using: .evenOdd)
+            ctx.setShouldAntialias(false)
+            let middle = CGPoint(x: plate.midX, y: plate.midY), reach = plate.width
+            let wedges = 120, step = 2 * CGFloat.pi / CGFloat(wedges)
+            for index in 0..<wedges {
+                let from = CGFloat(index) * step, to = from + step
+                let sideness = abs(cos(from + step / 2))
+                let ink = Palette.presenceRimEnd.blended(withFraction: sideness, of: Palette.presenceRimSide)
+                ctx.setFillColor((ink ?? Palette.presenceRimSide).cgColor)
+                ctx.move(to: middle)
+                ctx.addLine(to: CGPoint(x: middle.x + reach * cos(from), y: middle.y + reach * sin(from)))
+                ctx.addLine(to: CGPoint(x: middle.x + reach * cos(to), y: middle.y + reach * sin(to)))
+                ctx.fillPath()
+            }
+            ctx.restoreGState()
             // Over the plate: a plain `draw(in:)` copies, holes and all.
             _ = glyphs.draw(
                 in: plate, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil

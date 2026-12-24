@@ -13,9 +13,20 @@ public enum Palette {
     public static let textPrimary = NSColor.labelColor
     /// The stand-in for a glass button while it comes and goes: the look of
     /// the resting glass, since the system's own takes neither fade nor blur.
-    public static let presenceFill = dynamic(light: NSColor(white: 1, alpha: 0.9), dark: NSColor(white: 1, alpha: 0.1))
-    public static let presenceRim = dynamic(light: NSColor(white: 0, alpha: 0.06), dark: NSColor(white: 1, alpha: 0.16))
-    public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.12), dark: NSColor(white: 0, alpha: 0.3))
+    /// Light is measured off the owner's recording (grey of 255 on white);
+    /// DESIGN-TODO: dark is an estimate.
+    /// The plate from the top edge down: at 0, 0.22 and 1 of its height.
+    public static let presenceFill = [grey(251, 44), grey(246, 40), grey(253, 42)]
+    /// The rim at the sides, and at the top and bottom.
+    public static let presenceRimSide = grey(182, 88)
+    public static let presenceRimEnd = grey(234, 62)
+    public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.025), dark: NSColor(white: 0, alpha: 0.25))
+    private static func grey(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
+        dynamic(
+            light: NSColor(srgbRed: light / 255, green: light / 255, blue: light / 255, alpha: 1),
+            dark: NSColor(srgbRed: dark / 255, green: dark / 255, blue: dark / 255, alpha: 1)
+        )
+    }
     private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
     }
