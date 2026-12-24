@@ -582,13 +582,7 @@ private final class SidebarTable: NSTableView {
     private func pressPlate(_ event: NSEvent) {
         if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
         guard let plate else { return }
-        // On a dark page over everything, adding light; on a light one right
-        // over the glass and under the words, which white would wash out.
-        if effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
-            addSubview(press, positioned: .above, relativeTo: nil)
-        } else {
-            addSubview(press, positioned: .above, relativeTo: plate)
-        }
+        addSubview(press, positioned: .above, relativeTo: nil)
         press.frame = plate.frame
         press.light(true)
         // The chosen row is already chosen: only a space, to be carried, has
@@ -631,8 +625,8 @@ private final class SidebarTable: NSTableView {
     }
 }
 
-/// Light on the plate as long as it is held. Never darker than at rest
-/// (owner 2026-12-24): on a light page the plate goes toward pure white.
+/// Light added over the plate, its sign and its name, as long as it is held.
+/// On a light page there is nothing to add to white, so it takes a little.
 private final class PressLight: NSView {
     private var on = false
 
@@ -651,8 +645,8 @@ private final class PressLight: NSView {
     override func updateLayer() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         layer?.cornerRadius = bounds.height / 2
-        layer?.compositingFilter = dark ? "plusL" : nil
-        layer?.backgroundColor = NSColor(white: 1, alpha: dark ? 0.06 : 0.8).cgColor
+        layer?.compositingFilter = dark ? "plusL" : "plusD"
+        layer?.backgroundColor = (dark ? NSColor(white: 1, alpha: 0.06) : NSColor(white: 0, alpha: 0.05)).cgColor
     }
 
     override func layout() {
