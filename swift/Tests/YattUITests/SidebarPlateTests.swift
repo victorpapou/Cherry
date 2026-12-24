@@ -71,3 +71,72 @@ final class SidebarPlateTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
     }
 }
+
+/// The system's glass grows only what lies inside it (owner 2026-12-24: the
+/// sidebar's row stayed still under the hand).
+@MainActor
+final class SidebarPressTests: XCTestCase {
+    func test_a_held_row_of_the_list_stands_inside_the_glass() throws {
+        let store = SharedBoardFixture.store
+        let first = store.currentSpace
+        var made: [String] = []
+        for name in ["Два", "Три"] {
+            try store.createSpace(name: name)
+            made.append(store.currentSpace)
+        }
+        defer {
+            store.selectSpace(first)
+            made.forEach { try? store.deleteSpace($0) }
+        }
+        let list = SidebarViewController(store: store)
+        let header = SpaceTabs()
+        header.show(store.spaces, current: store.currentSpace)
+        list.tabs = header
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
+            styleMask: [.titled], backing: .buffered, defer: true
+        )
+        window.contentView = list.view
+
+        func find<T: NSView>(_ view: NSView, _: T.Type) -> T? {
+            if let found = view as? T { return found }
+            return view.subviews.lazy.compactMap { find($0, T.self) }.first
+        }
+        // The first space, the third, the archive.
+        for row in [1, 3, 0] {
+            list.archiveShown = row == 0
+            if row > 0 { store.selectSpace(store.spaces[row - 1].id) }
+            list.reload()
+            list.view.layoutSubtreeIfNeeded()
+            let strip = try XCTUnwrap(find(list.view, SpaceTabs.self))
+            let plate = try XCTUnwrap(find(strip, TabPlate.self))
+            Glide.stop(plate, "y")
+            let button = try XCTUnwrap(
+                find(strip, StripView.self)?.subviews.compactMap { $0 as? TabButton }.first { $0.tag == row }
+            )
+            plate.frame = button.frame
+            plate.layoutSubtreeIfNeeded()
+            let face = try XCTUnwrap(find(button, TabFace.self))
+            // The sign, the name and the bare end of the row all reach the glass.
+            for x in [14, 50, button.frame.width - 40] {
+                let point = strip.convert(NSPoint(x: x, y: button.frame.midY), to: list.view.superview)
+                let hit = try XCTUnwrap(list.view.hitTest(point), "row \(row) x \(x)")
+                XCTAssertTrue(hit.isDescendant(of: plate), "row \(row) x \(x): \(type(of: hit))")
+            }
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: strip.convert(NSPoint(x: 50, y: button.frame.midY), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            plate.onPress?(event)
+            list.reload()
+            list.view.layoutSubtreeIfNeeded()
+            XCTAssertTrue(plate.hosted === face, "row \(row)")
+            XCTAssertTrue(face.isDescendant(of: plate), "row \(row)")
+            XCTAssertNil(find(button, TabFace.self), "no copy left in row \(row)")
+            XCTAssertEqual(face.frame, plate.bounds, "row \(row)")
+            plate.onRelease?(event)
+        }
+        XCTAssertFalse(window.isVisible)
+    }
+}
