@@ -543,8 +543,11 @@ private final class SidebarTable: NSTableView {
             .insetBy(dx: SidebarPreference.plateInset, dy: SidebarPreference.gap / 2)
         let glass = plate ?? {
             let glass = TabPlate()
-            // Only a picture here: the row over it takes every click.
-            glass.passes = true
+            // The press is the glass's to feel (owner 2026-12-24), and the
+            // list's to act on.
+            glass.onPress = { [weak self] in self?.mouseDown(with: $0) }
+            glass.onDrag = { [weak self] in self?.mouseDragged(with: $0) }
+            glass.onRelease = { [weak self] in self?.mouseUp(with: $0) }
             plate = glass
             return glass
         }()
@@ -567,6 +570,17 @@ private final class SidebarTable: NSTableView {
         Glide.value(glass, "y", from: from, to: target.minY, law: PointSpring(spring: Motion.normal.eased)) {
             [weak glass] in glass?.frame.origin.y = $0
         }
+    }
+
+    /// On the chosen row the hit goes through to the glass under it, as a
+    /// header tab's strip lets it; the «⋯» keeps its own.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        let here = convert(point, from: superview)
+        guard hit != nil, !(hit is DotsButton), pull?.moving != true,
+              let plate, !plate.isHidden, plate.frame.contains(here), row(at: here) == plateRow
+        else { return hit }
+        return plate.hitTest(here) ?? hit
     }
 
     override func layout() {
