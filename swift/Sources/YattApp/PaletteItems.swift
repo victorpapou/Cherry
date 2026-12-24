@@ -119,7 +119,7 @@ extension AppDelegate {
                         symbol: row.done ? "checkmark.square" : "square", run: open
                     ))
                     guard row.hasNote else { continue }
-                    let body = store.core.page(id: row.id)
+                    let body = store.core.page(id: row.taskId)
                         .filter { $0.kind != "image" }.map(\.text).joined(separator: "\n")
                     var note = PaletteItem(
                         kind: .note, title: title, detail: place, body: body, symbol: "note.text", run: open

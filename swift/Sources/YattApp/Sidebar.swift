@@ -59,7 +59,7 @@ enum NotesIndex {
             for column in space.columns {
                 let rows = store.core.snapshot(column: column.id)
                 for row in rows where !row.title.isEmpty || row.hasNote || !row.images.isEmpty {
-                    let words = (row.hasNote ? store.core.page(id: row.id) : [])
+                    let words = (row.hasNote ? store.core.page(id: row.taskId) : [])
                         .filter { $0.kind != "image" }
                         .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
                         .filter { !$0.isEmpty }

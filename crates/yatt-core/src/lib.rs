@@ -707,12 +707,15 @@ impl Board {
         Vec::new()
     }
 
-    /// The blocks of the page of task `id`, in order.
+    /// The blocks of the page of task `id`, in order. `id` is the task's
+    /// section or its `TaskId`: the latter is found at once, the former by
+    /// reading every column, which a list of many tasks cannot afford.
     pub fn page(&self, id: &str) -> Vec<PageBlock> {
-        let Ok((_, section)) = Self::locate(&self.docs, id) else {
-            return Vec::new();
-        };
-        let Some(page) = task_id_of(&section.content).and_then(|t| self.pages.get(&t)) else {
+        let page = self.pages.get(id).or_else(|| {
+            let (_, section) = Self::locate(&self.docs, id).ok()?;
+            task_id_of(&section.content).and_then(|t| self.pages.get(&t))
+        });
+        let Some(page) = page else {
             return Vec::new();
         };
         page.children(None)

@@ -680,9 +680,28 @@ final class CardView: NSView {
         }
     }
 
+    /// What decides a card's height. Measuring one lays out three labels, so
+    /// every card is measured once: not at each key of a search, nor at each
+    /// step of a window's resize.
+    private struct Shape: Hashable {
+        let title: String, snippet: String, place: String
+        let done: Bool, covered: Bool
+        let width: CGFloat
+    }
+    private static var heights: [Shape: CGFloat] = [:]
+
     func height(of entry: NoteEntry, width: CGFloat) -> CGFloat {
+        let shape = Shape(
+            title: entry.title, snippet: entry.snippet, place: entry.place,
+            done: entry.done, covered: entry.cover != nil, width: width
+        )
+        if let known = Self.heights[shape] { return known }
         fill(entry)
-        return arrange(width: width)
+        let tall = arrange(width: width)
+        // Narrow windows pass through many widths: start over, never grow.
+        if Self.heights.count > 30_000 { Self.heights.removeAll() }
+        Self.heights[shape] = tall
+        return tall
     }
 
     func calm() { shade.show(false, fading: false) }
