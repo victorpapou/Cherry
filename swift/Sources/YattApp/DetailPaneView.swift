@@ -1800,7 +1800,8 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     /// on a line of its own, never into the picture's.
     private func openLineBesidePicture(_ string: Any, replacementRange: NSRange) {
         let caret = selectedRange()
-        guard replacementRange.location == NSNotFound || replacementRange == caret, caret.length == 0, !hasMarkedText(),
+        guard byUser, string is String,
+              replacementRange.location == NSNotFound || replacementRange == caret, caret.length == 0, !hasMarkedText(),
               (string as? String)?.isEmpty == false, (string as? String)?.hasPrefix("\n") == false,
               let textStorage
         else { return }
@@ -1902,6 +1903,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
 
     /// ⇧↩: a plain new line, without the list carrying on.
     override func keyDown(with event: NSEvent) {
+        let was = byUser
+        byUser = true
+        defer { byUser = was }
         if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .shift,
            !hasMarkedText()
         {
@@ -2180,7 +2184,7 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
             let back = selectedRange() == NSRange(location: range.location + 1, length: 0) && range.location > 0
             ranges = [NSValue(range: NSRange(location: range.location + (back ? -1 : 1), length: 0))]
         }
-        if ranges.count == 1, let range = ranges.first?.rangeValue, range.length == 0 {
+        if byUser, ranges.count == 1, let range = ranges.first?.rangeValue, range.length == 0 {
             ranges = [NSValue(range: NSRange(location: steppedOver(range.location), length: 0))]
         }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
@@ -2202,6 +2206,18 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     private func isPicture(at location: Int) -> Bool {
         guard let textStorage, location >= 0, location < textStorage.length else { return false }
         return textStorage.attribute(.attachment, at: location, effectiveRange: nil) is PictureAttachment
+    }
+
+    /// True while the person's own click or key is being handled. Only then
+    /// does the cursor step over a picture: inserts, undo, paste and writes
+    /// from outside (MCP) place it where they mean to.
+    private var byUser = false
+
+    func asUser(_ action: () -> Void) {
+        let was = byUser
+        byUser = true
+        defer { byUser = was }
+        action()
     }
 
     /// No cursor stands beside a picture or a video in its line (owner
@@ -2436,6 +2452,9 @@ final class PageBodyTextView: NSTextView, NSTextLayoutManagerDelegate, PointerZo
     }
 
     override func mouseDown(with event: NSEvent) {
+        let was = byUser
+        byUser = true
+        defer { byUser = was }
         if toggleBox(at: convert(event.locationInWindow, from: nil)) || openLink(with: event) { return }
         if let handle = handleHit(at: convert(event.locationInWindow, from: nil)) {
             pull(handle, with: event)
