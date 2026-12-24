@@ -86,7 +86,6 @@ final class SpaceTabs: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        plate.holdStill()
         // The glass stands beside the strip, never inside a layer the melt
         // masks: an ancestor mask breaks its Liquid Glass backdrop.
         addSubview(plate)
@@ -818,9 +817,7 @@ final class SpaceTabs: NSView {
     private func paint() {
         for (place, tab) in tabs.enumerated() {
             tab.face.isHovered = place == hovered
-            // The open tab too, over its glass: the plate and the «⋯» answer
-            // to this one hover (owner 2026-12-24).
-            tab.button.showsFill = place == hovered
+            tab.button.showsFill = place == hovered && tab.id != current
         }
     }
 
@@ -2994,12 +2991,6 @@ final class TabPlate: NSView {
     override func mouseDown(with event: NSEvent) { onPress?(event) }
     override func mouseDragged(with event: NSEvent) { onDrag?(event) }
     override func mouseUp(with event: NSEvent) { onRelease?(event) }
-
-    /// No light or swell of the glass's own: the system lets them go while
-    /// the pointer still rests there, and the tabs light the plate themselves.
-    func holdStill() {
-        if #available(macOS 27.0, *) { (surface as? NSGlassEffectView)?.effectIsInteractive = false }
-    }
 
     /// The glass's own views would let a press fall through to the window,
     /// which then moved instead of the tab.
