@@ -814,6 +814,14 @@ final class BareButton: PressHoldButton {
 
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 
+    /// Gone from under the pointer no exit comes: back at rest for next time.
+    override func viewDidHide() {
+        super.viewDidHide()
+        over = false
+        Glide.stop(self, "alpha")
+        alphaValue = isEnabled ? Self.rest : Self.off
+    }
+
     private static func leaning(_ sign: NSImage, by lean: CGFloat) -> NSImage {
         let size = sign.size
         let canvas = NSImage(size: NSSize(width: size.width + 2 * abs(lean), height: size.height), flipped: false) { _ in

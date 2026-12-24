@@ -22,11 +22,15 @@ enum Presence {
     private static let soft: CGFloat = 7
     private static let keys = ["transform", "opacity", "filters.presence.inputRadius"]
 
+    /// The system's two asks, swappable so tests can stand in for them.
+    static var reducesMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var reducesTransparency = { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
+
     /// `done` comes once it has settled so, and not at all if turned round first.
     static func set(_ view: NSView, shown: Bool, animated: Bool = true, done: (() -> Void)? = nil) {
         let state = table.object(forKey: view) ?? State(shown: !view.isHidden)
         table.setObject(state, forKey: view)
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = reducesMotion()
         // A bar item just unhidden has its view in no window until the next
         // turn of the loop: coming then, not at once.
         if animated, shown, !still, view.window == nil, view.superview != nil, view.isHidden || !state.shown {
@@ -52,7 +56,10 @@ enum Presence {
         }
         // Asked to stand as it is already going to: the motion runs on.
         if !animated, state.moving, state.shown == shown, view.window != nil, done == nil { return }
-        let calm = !animated || view.window == nil || still
+        // Glass made solid by «Reduce transparency» looks unlike the stand-in:
+        // the swap would show, so it comes and goes at once.
+        let solid = view is GlassButton && reducesTransparency()
+        let calm = !animated || view.window == nil || still || solid
         // Already so, or already on the way there.
         if !calm, state.shown == shown, state.moving || view.isHidden != shown {
             if !state.moving { done?() }
@@ -122,7 +129,7 @@ enum Presence {
             animation.toValue = to
             // Ended as soon as it looks landed (a hundredth and a half short),
             // not when the spring is mathematically still: the glass waits on it.
-            animation.duration = law.landing
+            animation.duration = shown ? min(law.landing, Motion.Time.presenceIn) : law.landing
             // Held at the end until `rest` takes over: no frame of the old look.
             animation.fillMode = .both
             animation.isRemovedOnCompletion = false

@@ -353,11 +353,11 @@ public final class GlassButton: NSView {
 
     /// The plane's picture: the resting look, the glyph taken from the very
     /// views that draw it, so the swap back shows nothing move.
-    public func presenceImage() -> CGImage? {
+    public func presenceImage(scale forced: CGFloat? = nil) -> CGImage? {
         guard let content, bounds.width > 0,
               let glyphs = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return nil }
         content.cacheDisplay(in: content.bounds, to: glyphs)
-        let margin = Self.presenceMargin, scale = window?.backingScaleFactor ?? 2
+        let margin = Self.presenceMargin, scale = forced ?? window?.backingScaleFactor ?? 2
         let size = NSSize(width: bounds.width + 2 * margin, height: bounds.height + 2 * margin)
         guard let page = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
@@ -369,10 +369,10 @@ public final class GlassButton: NSView {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: page)
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let button = NSRect(x: margin, y: margin, width: bounds.width, height: bounds.height)
-            // The resting glass draws its hair of a rim one pixel outside the
-            // button's own bounds.
+            // The resting glass stands half a point outside the button's own
+            // bounds, its rim a hair of one pixel.
             let hair = 1 / scale
-            let plate = button.insetBy(dx: -hair, dy: -hair)
+            let plate = button.insetBy(dx: -0.5, dy: -0.5)
             if let ctx = NSGraphicsContext.current?.cgContext { Self.drawPlate(ctx, plate, hair: hair, scale: scale) }
             // Over the plate: a plain `draw(in:)` copies, holes and all.
             _ = glyphs.draw(
@@ -850,6 +850,23 @@ public final class HoverShade: NSView {
     override public func viewDidChangeEffectiveAppearance() {
         HoverBurn.blend(self)
         needsDisplay = true
+    }
+
+    /// Hidden (with its button, or with the glass while the button flies) it
+    /// lets go of the hover at once: no ink left to jump out on the way back.
+    override public func viewDidHide() {
+        super.viewDidHide()
+        hovered = false
+        alphaValue = 0
+        Self.fade(self, 0)
+    }
+
+    /// Back under a resting pointer the ink fades in as on any hover.
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.syncHover() }
+        }
     }
 
     /// Back to rest, for a button that turns into something else.
