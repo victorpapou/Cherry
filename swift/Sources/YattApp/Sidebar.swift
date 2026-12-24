@@ -795,7 +795,9 @@ private final class SidebarRow: NSTableRowView {
         super.init(frame: .zero)
         addSubview(fill, positioned: .below, relativeTo: nil)
         addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .enabledDuringMouseDrag, .activeInActiveApp, .inVisibleRect],
+            owner: self
         ))
     }
 

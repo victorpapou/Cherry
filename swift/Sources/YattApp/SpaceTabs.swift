@@ -1086,7 +1086,11 @@ final class TabFace: NSView {
 
     private func armDots() {
         dwell = nil
-        guard isHovered, !isDoomed else { return }
+        // The exit may never have come (the pointer left with the button
+        // held): ask where it is now (owner 2026-12-24).
+        guard isHovered, !isDoomed, let window,
+              bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        else { return }
         dotsArmed = true
         stepAside()
         needsLayout = true
