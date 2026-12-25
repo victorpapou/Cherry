@@ -150,7 +150,8 @@ final class BoardView: NSView {
     /// In the bar's row the headers are as tall as the bar: their middle on
     /// the lights' line.
     private var headHeight: CGFloat {
-        Layout.columnHeaderHeight + (Layout.titlebarHeight - Layout.columnHeaderHeight) * lift
+        let bar = barAway ? Layout.titlebarCompactHeight : Layout.titlebarHeight
+        return Layout.columnHeaderHeight + (bar - Layout.columnHeaderHeight) * lift
     }
 
     /// The headers glide up into the bar's row and back, never jump.
@@ -324,46 +325,38 @@ final class BoardView: NSView {
         }
     }
     private var libraryTop: NSLayoutConstraint?
-    /// The bar's place for the archive's filter.
-    weak var filterItem: NSToolbarItem?
+    /// The window's own row of controls at the head: the archive's filter
+    /// joins it in the archive's slot while its page is up.
+    weak var chrome: FullScreenChrome?
 
-    /// An ordinary bar takes every click on it, so the button stands in the
-    /// bar itself; in full screen there is none, and it stands on the page,
-    /// clear of the pane that lies over the board.
+    /// The filter joins the window's own row of controls in the archive's
+    /// slot: the archive's button and its filter are never up together, so
+    /// one flies out as the other flies in over the same place. The row is
+    /// the same in and out of full screen, so the button never moves
+    /// (owner 2026-12-25).
     private func placeFilter() {
-        let holder = filterItem?.view
         guard let library else {
-            // It leaves before its place in the bar closes.
-            guard let button = holder?.subviews.first, !barAway else {
-                filterItem?.isHidden = true
-                return
-            }
+            // It leaves before any other use of its slot.
+            guard let button = filterButton, button.superview != nil else { return }
             Presence.set(button, shown: false, animated: window?.isVisible == true) { [weak self, weak button] in
                 guard let self, self.library == nil else { return }
-                filterItem?.isHidden = true
                 button?.removeFromSuperview()
             }
             return
         }
-        filterItem?.isHidden = barAway
         let button = library.filter.view
-        guard !barAway, let holder else {
-            Presence.set(button, shown: true, animated: false)
-            return library.placeFilter(in: self, trailing: safeAreaLayoutGuide.trailingAnchor)
-        }
-        if button.superview !== holder {
-            holder.subviews.forEach { $0.removeFromSuperview() }
+        filterButton = button
+        if let chrome, button.superview !== window?.contentView?.superview {
             button.removeFromSuperview()
-            holder.addSubview(button)
-            NSLayoutConstraint.activate([
-                button.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
-                button.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
-            ])
+            chrome.pinInMainSlot(button)
             Presence.set(button, shown: false, animated: false)
-            holder.layoutSubtreeIfNeeded()
+            button.superview?.layoutSubtreeIfNeeded()
         }
         Presence.set(button, shown: true, animated: window?.isVisible == true)
     }
+
+    /// The filter's button while it stands in the head's row.
+    private weak var filterButton: NSView?
 
     /// The archive's cards run up to the window's top under the board's own
     /// head, so the bar is clear over both. Only for comparison (`HeadTuning`)

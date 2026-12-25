@@ -3,6 +3,70 @@
 Living technical-spec folder. Everything the user says that becomes a decision
 or a constraint goes here, with the date and the source (user turn).
 
+## 2026-12-25 — Presence and the window's own chrome (Radian's way)
+
+Owner decision (user turn 2026-12-24, «да. также как там пж»; widened
+2026-12-25, «переведем у нас тогда тоже на такое … вообще всё»): the coming
+and going of buttons is mechanically the same as in Radian, and the main
+window's chrome is built Radian's way — own views in the window, no NSToolbar
+items.
+
+The spring (unchanged since 2026-12-24, verified on the live screen
+2026-12-25):
+
+- Each moving property is a `CASpringAnimation(perceptualDuration: 0.25,
+  bounce: 0)` with `duration = settlingDuration` — Radian's
+  `Spring(duration: 0.25, bounce: 0)`. Keys: `transform` (scale 0.9 about the
+  layer's centre), `opacity`, `filters.gaussianBlur.inputRadius` (7 ↔ 0).
+- The end values are laid into the layer at once inside a transaction with
+  actions off; the springs play over them and remove themselves at the end.
+- Retarget mid-flight reads the presentation layer, as Radian does.
+- Blur radius 7, scale 0.9, opacity — Radian's constants.
+
+What was learnt the hard way (frame-by-frame captures of the live screen,
+2026-12-25):
+
+- `NSGlassEffectView` inside a real `NSToolbarItem` is composited by the
+  system apart from the button's layer: neither a `CAFilter` blur nor even
+  the host layer's opacity touches the glass disc. No combination of flags
+  (`layerUsesCoreImageFilters` included) changes that — in a toolbar item the
+  presence flight never renders. The same glass in an ordinary view hierarchy
+  (window content, `NSTitlebarAccessoryViewController`, the window frame
+  view) blurs perfectly — edges soften to several px mid-flight, one to one
+  like Radian. Raster (non-glass) content in a toolbar blurs fine; the
+  problem is exactly glass-inside-toolbar-item.
+- Radian has no native toolbar at all: no `AXToolbar` in its windows, the
+  chrome is own views (`ShellGlassButton`, `GlassSurfaceView`,
+  `ToolbarGlassRoot`…), the key `usesNativeToolbarGlass` exists but is off by
+  default.
+
+The window's chrome as of 2026-12-25 (`FullScreenChrome.swift`,
+`MainWindowFactory.swift`):
+
+- The window keeps an empty `NSToolbar()` — it only draws the bar strip and
+  sets the lights in and down, as in the note windows. No items ever.
+- All controls (archive button, archive filter, the pane's check, stepper,
+  pop-out, close) live in the window's frame view permanently, laid out by
+  `FullScreenChrome.mount` with the same tokens (`Layout.titlebarHeight` 52,
+  `titlebarItemSize` 36, `toolbarSpacing` 8, `buttonGap` 6). The layout is
+  the owner-approved full-screen one, now the only one: archive ends the
+  main area (divider − 8), close at the window's trailing edge − 8, pop-out
+  and stepper chain leftwards, the check opens the pane's own row.
+- `NSTrackingSeparatorToolbarItem` is replaced by hand tracking: `followPane`
+  observes `NSSplitView.didResizeSubviews` and the inspector's `isCollapsed`,
+  moves the archive's and the check's constraints, and flies the pane's
+  section out with Presence when the pane closes.
+- The archive's filter takes the archive button's own slot while the library
+  page is up (`pinInMainSlot`); the two are never up together.
+- Full screen: nothing is re-parented any more. The toolbar's visibility is
+  never touched by hand — `.autoHideToolbar` slides the bar, lights and all,
+  with the system's own animation, so the lights ride the window's scale in
+  both directions instead of popping at the transition's cuts. System fact:
+  in full screen on modern macOS the lights are never shown at rest for this
+  window style; they slide in with the menu bar when the pointer is at the
+  top edge. An app cannot animate the traffic lights — their layer is the
+  system's.
+
 ## 2026-12-09 — Phase 1.5: native split view + system inspector
 
 Owner requirements for the window shell:

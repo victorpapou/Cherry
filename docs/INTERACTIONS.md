@@ -10,4 +10,8 @@
 
 **Свап иконки** (как reload → спиннер). Старая сжимается, размывается и гаснет, новая вырастает из блюра; без вращения. 0.25 с, без отскока; при Reduce Motion только прозрачность. Код: `SwapIcon.swift` (SwiftUI, островок таймера), `IconSwap.swift` (AppKit, Славик).
 
+**Появление и уход кнопки** — как в Radian (решение владельца 2026-12-24, подробно в `docs/technical-spec.md`): живой слой вью анимируется напрямую — `CASpringAnimation(perceptualDuration: 0.25, bounce: 0)` на `transform` (масштаб 0.9 вокруг центра), `opacity` и `filters.gaussianBlur.inputRadius` (7↔0), длительность `settlingDuration`; развёрнутая на ходу пружина продолжает с текущего значения слоя (`presentation()`). Стекло никогда не подменяется снимком — блюр и прозрачность действуют на него, пока вью стоит в обычной иерархии (в настоящем `NSToolbarItem` система композитит стекло отдельно, и там эффект не рисуется в принципе — поэтому весь хром главного окна с 2026-12-25 свои вью, без айтемов тулбара). Reduce Motion — мгновенно.
+
+**Код:** `Presence.swift`.
+
 **Чем это сделано в Radian** (по символам бинарника, цифры из него не достать): два слоя и Core Animation — пружины и keyframes по `transform.rotation.z`, прозрачности и `filters.gaussianBlur.inputRadius`, типы `ToolbarIconTransition` и `RefreshAnimationSettings`. Системные symbol effects не используются.

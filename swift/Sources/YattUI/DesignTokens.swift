@@ -11,30 +11,6 @@ public enum Palette {
     public static let divider = NSColor.separatorColor
     public static let dividerStrong = NSColor.separatorColor
     public static let textPrimary = NSColor.labelColor
-    /// The stand-in for a glass button while it comes and goes: the look of
-    /// the resting glass, since the system's own takes neither fade nor blur.
-    /// Light is matched to the owner's recording of the resting glass;
-    /// DESIGN-TODO: dark is an estimate.
-    /// The plate from the top edge down: at 0, 0.5 and 1 of its height.
-    public static let presenceFill = [grey(250, 43), grey(246, 40), grey(249, 42)]
-    /// The rim by the angle from the sides (0) to the ends (90 degrees):
-    /// dark at the sides, all but gone on the shoulders, then a little back.
-    public static let presenceRim: [(degrees: CGFloat, top: NSColor, bottom: NSColor)] = [
-        (0, grey(180, 88), grey(180, 88)),
-        (15, grey(210, 72), grey(210, 72)),
-        (30, grey(216, 68), grey(216, 68)),
-        (45, grey(244, 52), grey(226, 52)),
-        (90, grey(237, 62), grey(232, 56)),
-    ]
-    /// DESIGN-TODO: measured on the light theme only; no dark reference.
-    public static let presenceHalo = dynamic(light: NSColor(white: 0, alpha: 0.038), dark: .clear)
-    public static let presenceShadow = dynamic(light: NSColor(white: 0, alpha: 0.02), dark: NSColor(white: 0, alpha: 0.25))
-    private static func grey(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
-        dynamic(
-            light: NSColor(srgbRed: light / 255, green: light / 255, blue: light / 255, alpha: 1),
-            dark: NSColor(srgbRed: dark / 255, green: dark / 255, blue: dark / 255, alpha: 1)
-        )
-    }
     private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
     }
@@ -150,6 +126,10 @@ public enum Layout {
     public static let windowRadius: CGFloat = 16
 
     public static let titlebarHeight: CGFloat = 52
+    /// The bar's height in full screen — the system's own compact strip
+    /// (`unifiedCompact`, measured 40 pt), so the head reads native there
+    /// (owner 2026-12-25: «не просто меньше, а нативный»).
+    public static let titlebarCompactHeight: CGFloat = 40
     public static let headerHeight: CGFloat = 44
     public static let columnHeaderHeight: CGFloat = 44
     /// The strip under the columns that holds the timer (owner 2026-12-12).

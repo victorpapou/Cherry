@@ -41,10 +41,6 @@ final class MainWindowFactory {
 
         private var resizeObserver: NSObjectProtocol?
         private var collapsedObservation: NSKeyValueObservation?
-        /// Retains the toolbar's delegate (the window holds it weakly) and
-        /// the observation that hides the pane's section when it collapses.
-        fileprivate var toolbarDelegate: BoardToolbarDelegate?
-        fileprivate var toolbarObservation: NSKeyValueObservation?
         fileprivate var fullScreen: FullScreenChrome?
         /// The optional sidebar (`Sidebar.swift`), made when first asked for.
         var sidebar: (item: NSSplitViewItem, list: SidebarViewController)?
@@ -55,8 +51,6 @@ final class MainWindowFactory {
         var palette = CommandPalette()
         var archivePopup: ArchiveWindow? { didSet { dressArchiveButton() } }
         weak var archiveButton: NSView?
-        /// Its place in the bar, gone with it once it has faded.
-        var archiveItem: NSToolbarItem? { window.toolbar?.items.first { $0.itemIdentifier == BoardToolbarDelegate.archiveID } }
         var archiveShutAt: TimeInterval = 0
 
         /// The scene's own callback (the AppDelegate wires it to the
@@ -134,12 +128,6 @@ final class MainWindowFactory {
         /// from the split view's resize notification and the collapsed state
         /// from KVO.
         private func observeState() {
-            // The pane's section of the toolbar follows the pane from the
-            // first moment (the window is on screen by now, the toolbar
-            // exists, the section takes effect).
-            if let toolbar = window.toolbar {
-                toolbarDelegate?.setPaneSection(!inspectorItem.isCollapsed, in: toolbar)
-            }
             if collapsedObservation == nil {
                 collapsedObservation = inspectorItem.observe(
                     \.isCollapsed,
@@ -314,12 +302,12 @@ final class MainWindowFactory {
         // scroll edge stood over the page as a flat plate that cut the big
         // checkbox (owner 2026-12-14).
 
-        // ---- The native toolbar (owner decision 2026-12-12: «да, nstoolbar»)
-        // The system's unified bar carries «?» at the trailing edge of the
-        // main area and the pane's toggle/close in its own
-        // section after the system's inspector tracking separator. The bar,
-        // its height and the traffic-light insets are the system's — the
-        // lights sit in the bar, not pressed to the board's corner. The
+        // ---- The bar (owner 2026-12-25: Radian's way — the system's bar is
+        // empty and the controls are the window's own views, see
+        // FullScreenChrome). The empty bar still draws the strip and sets the
+        // lights in and down; its height and the lights' insets stay the
+        // system's — the lights sit in the bar, not pressed to the board's
+        // corner. The
         // header (title, play, 🍅) stays in the board, below the bar, as in
         // the mock («он в макете идет ПОСЛЕ тулбара»).
         // No glass of its own: a bare sign, as the «+» beside the spaces
@@ -380,24 +368,10 @@ final class MainWindowFactory {
             paneStep?.set(place)
         }
 
-        let delegate = BoardToolbarDelegate(
-            paneCheck: paneCheck,
-            paneStep: paneStep,
-            archive: archive,
-            paneToggle: paneToggle,
-            paneClose: paneClose
-        )
-        // Toolbars of one identifier mirror each other: a test or snapshot
-        // window gets its own.
-        let toolbar = NSToolbar(identifier: autosave ? "cherry.toolbar" : "cherry.toolbar.\(UUID().uuidString)")
-        toolbar.delegate = delegate
-        toolbar.displayMode = .iconOnly
-        // Right clicks in the bar belong to the space tabs.
-        toolbar.allowsUserCustomization = false
-        if #available(macOS 15.0, *) { toolbar.allowsDisplayModeCustomization = false }
-        window.toolbar = toolbar
-        // The bar never brings an item back from its «»» menu on its own, only
-        // when a width changes under its eyes.
+        // An empty bar sets the lights in and down, as in a note window; no
+        // item ever stands in it, so nothing swallows a presence animation
+        // or a click.
+        window.toolbar = NSToolbar()
         // The spaces stand beside the traffic lights (owner 2026-12-12), over
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
@@ -468,7 +442,7 @@ final class MainWindowFactory {
                 placed = [
                     centre, leading,
                     head.topAnchor.anchorWithOffset(to: board.tabScroller.centerYAnchor)
-                        .constraint(equalToConstant: Layout.titlebarHeight / 2),
+                        .constraint(equalToConstant: (full ? Layout.titlebarCompactHeight : Layout.titlebarHeight) / 2),
                     updateBadge.centerYAnchor.constraint(equalTo: board.tabScroller.centerYAnchor),
                     updateBadge.widthAnchor.constraint(equalToConstant: 30),
                     updateBadge.heightAnchor.constraint(equalToConstant: 30),
@@ -524,235 +498,22 @@ final class MainWindowFactory {
             pane: pane
         )
 
-        scene.toolbarDelegate = delegate
-        board.filterItem = delegate.filterItem
         scene.archiveButton = archive
         board.onLibraryShown = { [weak scene] _ in scene?.dressArchiveButton() }
-        if let ask = delegate.control(BoardToolbarDelegate.archiveID),
-           let toggle = delegate.control(BoardToolbarDelegate.paneToggleID),
-           let check = delegate.control(BoardToolbarDelegate.paneCheckID),
-           let step = delegate.control(BoardToolbarDelegate.paneStepID),
-           let close = delegate.control(BoardToolbarDelegate.paneCloseID) {
-            let chrome = FullScreenChrome(
-                window: window, split: split, help: ask,
-                toggle: toggle, close: close, check: check, step: step, tabs: mountTabs)
-            scene.fullScreen = chrome
-            window.delegate = chrome
-        }
+        let chrome = FullScreenChrome(
+            window: window, split: split, inspectorItem: inspectorItem,
+            archive: archive, toggle: paneToggle, close: paneClose,
+            check: paneCheck, step: paneStep, tabs: mountTabs)
+        scene.fullScreen = chrome
+        window.delegate = chrome
+        board.chrome = chrome
         updateBadge.action = { [weak scene] in scene?.onCheckUpdates?() }
-        // The pane's section exists only while the pane is open (v1 «Hidden
-        // while it is shut»); the tracking separator the system manages
-        // itself. `.initial` covers a launch with a shut pane.
-        scene.toolbarObservation = inspectorItem.observe(
-            \.isCollapsed,
-            options: [.initial, .new]
-        ) { [weak scene] _, change in
-            let collapsed = change.newValue ?? false
-            MainActor.assumeIsolated {
-                guard let scene, let toolbar = scene.window.toolbar else { return }
-                delegate.setPaneSection(!collapsed, in: toolbar)
-            }
-        }
 
         board.onArchive = { [weak scene] in scene?.pressArchive() }
         // Snapshot and test windows (no autosave) keep the plain window.
         scene.installSidebar(store: store, restore: autosave)
 
         return scene
-    }
-}
-
-/// The window's toolbar items: a plain view item hosting the board's search
-/// glass, and the pane's toggle/close — v1's `PlainToolbarItem` layout
-/// (owner decision 2026-12-12: «да, nstoolbar»; the header lives below the
-/// bar in the board, as in the mock: «он в макете идет ПОСЛЕ тулбара»).
-/// The system's inspector tracking separator between the search and the
-/// pane's section is supplied and shown/hidden by the split view controller
-/// (the window's content controller), as in Finder.
-@MainActor
-final class BoardToolbarDelegate: NSObject, NSToolbarDelegate {
-    static let paneToggleID = NSToolbarItem.Identifier("cherry.paneToggle")
-    static let paneCloseID = NSToolbarItem.Identifier("cherry.paneClose")
-    static let paneCheckID = NSToolbarItem.Identifier("cherry.paneCheck")
-    static let paneStepID = NSToolbarItem.Identifier("cherry.paneStep")
-    /// The system's inspector tracking separator (its identifier is a stable
-    /// string constant; the split view controller manages the item itself).
-    private static let inspectorSeparatorID = NSToolbarItem.Identifier(
-        rawValue: "NSToolbarInspectorTrackingSeparatorItemIdentifier"
-    )
-
-    /// The pane's own section: the separator, a flexible space across the
-    /// pane's width, then «в отдельном окне» right beside the close, 8 apart
-    /// like any two neighbours (owner 2026-12-14).
-    private static let sectionIDs: [NSToolbarItem.Identifier] = [
-        inspectorSeparatorID, paneCheckID, .flexibleSpace, paneStepID, paneToggleID, paneCloseID,
-    ]
-
-    private var items: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
-
-    static let archiveID = NSToolbarItem.Identifier("cherry.archive")
-    /// The archive's filter, there only over its page; the page brings the
-    /// button (`BoardView.filterItem`).
-    static let filterID = NSToolbarItem.Identifier("cherry.archiveFilter")
-    var filterItem: NSToolbarItem? { items[Self.filterID] }
-
-    init(paneCheck: FoldedTaskHeader, paneStep: PaneStepper, archive: GlassButton, paneToggle: BareButton, paneClose: BareButton) {
-        super.init()
-        items[Self.paneCheckID] = Self.plain(
-            Self.paneCheckID,
-            view: Self.hosted(
-                paneCheck,
-                capsuleWidth: FoldedTaskHeader.width,
-                capsuleHeight: Layout.titlebarItemSize
-            )
-        )
-
-        // Owner rule 2026-12-13 (`Layout.toolbarSpacing`): the same 8 pt
-        // between unlike neighbouring elements of the bar and from an end
-        // button to the window's or pane's edge, on all sides — one token,
-        // no per-button corrections. A group of buttons uses the tighter
-        // `Layout.buttonGap`. The system's bar itself insets plain
-        // items ~4 pt (measured on the @2x screenshot) and adds nothing
-        // between two plain items, so every host pads its capsule by half
-        // the token on each side: 4 (host) + 4 (system) = 8 to an edge and
-        // 4 + 4 = 8 across an item boundary. Vertically the 36 pt capsules
-        // ride 8 pt from the strip's top and bottom on their own.
-        items[Self.archiveID] = Self.plain(
-            Self.archiveID,
-            view: Self.hosted(
-                archive,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize
-            )
-        )
-        let slot = NSView()
-        slot.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            slot.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize + Layout.toolbarSpacing),
-            slot.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-        ])
-        let filter = Self.plain(Self.filterID, view: slot)
-        filter.isHidden = true
-        items[Self.filterID] = filter
-        let paneGapPad = Layout.buttonGap / 2
-        items[Self.paneStepID] = Self.plain(
-            Self.paneStepID,
-            view: Self.hosted(
-                paneStep,
-                capsuleWidth: PaneStepper.width,
-                capsuleHeight: Layout.titlebarItemSize,
-                leadingPad: 0, trailingPad: 0
-            )
-        )
-        items[Self.paneToggleID] = Self.plain(
-            Self.paneToggleID,
-            view: Self.hosted(
-                paneToggle,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize,
-                trailingPad: paneGapPad
-            )
-        )
-        items[Self.paneCloseID] = Self.plain(
-            Self.paneCloseID,
-            view: Self.hosted(
-                paneClose,
-                capsuleWidth: Layout.titlebarItemSize,
-                capsuleHeight: Layout.titlebarItemSize,
-                leadingPad: paneGapPad
-            )
-        )
-    }
-
-    /// The control inside an item, and its holder.
-    func control(_ id: NSToolbarItem.Identifier) -> FullScreenChrome.Control? {
-        guard let holder = items[id]?.view, let view = holder.subviews.first else { return nil }
-        return FullScreenChrome.Control(view: view, holder: holder)
-    }
-
-    func toolbar(
-        _ toolbar: NSToolbar,
-        itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar flag: Bool
-    ) -> NSToolbarItem? {
-        // The system's space and tracking separator come from the system.
-        items[identifier]
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // The design's strip: only the archive at the trailing edge of the
-        // main area; the search stands at the window's foot (owner 2026-12-21).
-        return [.flexibleSpace, Self.archiveID, Self.filterID]
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + Self.sectionIDs
-    }
-
-    /// The pane's section exists only while the pane is open (v1 «Hidden
-    /// while it is shut» — and its flexible space must go with it, so the
-    /// whole section is inserted and removed rather than hidden): inserted
-    /// after the base items when the pane opens, taken off when it shuts.
-    func setPaneSection(_ present: Bool, in toolbar: NSToolbar) {
-        let base = toolbarDefaultItemIdentifiers(toolbar).count
-        if present {
-            guard toolbar.items.count == base else { return }
-            for id in Self.sectionIDs {
-                toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count)
-            }
-        } else {
-            while toolbar.items.count > base {
-                toolbar.removeItem(at: toolbar.items.count - 1)
-            }
-        }
-    }
-
-    /// A bordered = false item: no bubble around the view, the bar measures
-    /// the view by its constraints (v1's plain items of a fixed size).
-    private static func plain(
-        _ id: NSToolbarItem.Identifier,
-        view: NSView
-    ) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.view = view
-        item.isBordered = false
-        item.visibilityPriority = .high
-        return item
-    }
-
-    /// Hosts one toolbar capsule: half the bar's gap on each side,
-    /// top and bottom pinned (the bar centres the 36 pt capsule in its
-    /// 52 pt strip — 8 pt above and below). The pane's pair may narrow only
-    /// the pads that face each other; the outer edges keep the bar's token.
-    private static func hosted(
-        _ view: NSView,
-        capsuleWidth: CGFloat,
-        capsuleHeight: CGFloat,
-        leadingPad: CGFloat? = nil,
-        trailingPad: CGFloat? = nil
-    ) -> NSView {
-        let pad = Layout.toolbarSpacing / 2
-        let leading = leadingPad ?? pad
-        let trailing = trailingPad ?? pad
-        let host = NSView(frame: .zero)
-        host.translatesAutoresizingMaskIntoConstraints = false
-        view.translatesAutoresizingMaskIntoConstraints = false
-        host.addSubview(view)
-        NSLayoutConstraint.activate([
-            host.widthAnchor.constraint(
-                equalToConstant: capsuleWidth + leading + trailing
-            ),
-            host.heightAnchor.constraint(equalToConstant: capsuleHeight),
-            view.topAnchor.constraint(equalTo: host.topAnchor),
-            view.bottomAnchor.constraint(equalTo: host.bottomAnchor),
-            view.leadingAnchor.constraint(
-                equalTo: host.leadingAnchor, constant: leading
-            ),
-            host.trailingAnchor.constraint(
-                equalTo: view.trailingAnchor, constant: trailing
-            ),
-        ])
-        return host
     }
 }
 

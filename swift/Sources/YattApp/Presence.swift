@@ -1,12 +1,23 @@
 import AppKit
-import YattUI
 import QuartzCore
 
-/// The one way a button comes and goes: it grows from a touch smaller, fades
-/// and sharpens, and leaves the same way. Only its drawing moves — the frame,
-/// and so the place it holds, stays. Turned round midway it goes on from what
-/// is seen. Gone, it is `isHidden`: no clicks, nothing for VoiceOver. Its
-/// own `alphaValue` (hover, disabled) is never touched.
+/// The one way a thing comes and goes — Radian's own mechanism, one to one
+/// (owner 2026-12-24, its `ShellGlassGroup` apply, `0x10065f95c`). The view's
+/// live layer is animated: scale 0.9 about the middle, opacity and a gaussian
+/// blur of 7. What the view holds keeps drawing the whole time — the glass is
+/// never swapped for a stand-in, the filter goes straight onto the layer
+/// Radian puts its glass under. The end values are laid into the layer at
+/// once, inside a transaction with actions off, and three springs play over
+/// them (`presence.transform`, `presence.opacity`,
+/// `presence.filters.gaussianBlur.inputRadius`): Radian's
+/// `Spring(duration: 0.25, bounce: 0)` as a
+/// `CASpringAnimation(perceptualDuration:bounce:)` with
+/// `duration = settlingDuration`, no fill mode — at the end the animation
+/// removes itself and the model holds. Asked again mid-flight, it starts from
+/// what is seen (`presentation()`), as Radian does while `presence.opacity`
+/// still runs. Gone, the view is `isHidden`: no clicks, nothing for
+/// VoiceOver. The layer's own opacity follows the view's `alphaValue`
+/// (hover, disabled) at rest.
 @MainActor
 enum Presence {
     private final class State {
@@ -14,20 +25,20 @@ enum Presence {
         /// Counts the changes: a motion's end acts only if none came after.
         var turn = 0
         var moving = false
-        /// The glass is back under its fading stand-in: what is seen is whole.
-        var handing = false
         init(shown: Bool) { self.shown = shown }
     }
 
     private static let table = NSMapTable<NSView, State>.weakToStrongObjects()
-    private static let small = 0.9
-    private static let soft = 7.0
-    private static let arrival = 0.7
-    private static let blurKey = "filters.presence.inputRadius"
+    /// Radian's constants: scale 0.9↔1, blur 7↔0, opacity 0↔1.
+    private static let small: CGFloat = 0.9
+    private static let soft: CGFloat = 7
+    /// Radian's spring: `SwiftUI.Spring(duration: 0.25, bounce: 0)`.
+    private static let perceptualDuration: CFTimeInterval = 0.25
+    private static let bounce: CGFloat = 0
+    private static let prefix = "presence."
 
-    /// The system's two asks, swappable so tests can stand in for them.
+    /// The system's ask, swappable so tests can stand in for it.
     static var reducesMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    static var reducesTransparency = { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
 
     /// `done` comes once it has settled so, and not at all if turned round first.
     static func set(_ view: NSView, shown: Bool, animated: Bool = true, done: (() -> Void)? = nil) {
@@ -35,19 +46,17 @@ enum Presence {
         table.setObject(state, forKey: view)
         let still = reducesMotion()
         // A bar item just unhidden has its view in no window until the next
-        // turn of the loop: coming then, not at once.
+        // turn of the loop: coming then, not at once. The view may take more
+        // than one turn to return — the owner's archive button lost its whole
+        // flight to a single ask (2026-12-24) — so it waits, asking each turn
+        // while the view is still homeless.
         if animated, shown, !still, view.window == nil, view.superview != nil, view.isHidden || !state.shown {
             state.shown = true
             state.turn += 1
             state.moving = false
             view.isHidden = true
             let turn = state.turn
-            DispatchQueue.main.async { [weak view] in
-                MainActor.assumeIsolated {
-                    guard let view, state.turn == turn else { return }
-                    set(view, shown: true, animated: view.window != nil, done: done)
-                }
-            }
+            awaitWindow(view, state, turn: turn, done: done)
             return
         }
         // Sent away before it ever came: it simply stays unseen.
@@ -59,10 +68,7 @@ enum Presence {
         }
         // Asked to stand as it is already going to: the motion runs on.
         if !animated, state.moving, state.shown == shown, view.window != nil, done == nil { return }
-        // Glass made solid by «Reduce transparency» looks unlike the stand-in:
-        // the swap would show, so it comes and goes at once.
-        let solid = view is GlassButton && reducesTransparency()
-        let calm = !animated || view.window == nil || still || solid
+        let calm = !animated || view.window == nil || still
         // Already so, or already on the way there.
         if !calm, state.shown == shown, state.moving || view.isHidden != shown {
             if !state.moving { done?() }
@@ -77,106 +83,12 @@ enum Presence {
         }
         view.wantsLayer = true
         view.isHidden = false
-        // Glass flies as its stand-in; anything else as itself.
-        view.layerUsesCoreImageFilters = true
-        let glass = view as? GlassButton
-        guard let layer = glass.map({ $0.liftPresencePlane(coming: shown) }) ?? view.layer else {
+        guard let layer = view.layer else {
             rest(view, state)
             done?()
             return
         }
-        // Glass is blurred and faded on its two pictures, anything else on
-        // its own layer.
-        let blurred = glass?.presenceSoft ?? layer
-        let sharp = glass?.presenceSharp
-        // A filter over system glass breaks its backdrop: glass goes sharp.
-        let blurs = glass != nil || !holdsGlass(view)
-        let ink = glass == nil ? Double(view.alphaValue) : 1
-        // From what is seen; turned round before the first frame there is
-        // nothing seen yet, so from where the way it was on began.
-        func now(_ target: CALayer, _ key: String) -> Double? {
-            guard state.moving else { return nil }
-            if let seen = target.presentation()?.value(forKeyPath: key) as? Double { return seen }
-            return (target.animation(forKey: "presence.\(key)") as? CAKeyframeAnimation)?.values?.first as? Double
-        }
-        let whole = Look(opacity: ink, scale: 1, blur: 0, sharp: 1)
-        let end = shown ? Look(opacity: 0, scale: small, blur: soft, sharp: 0) : whole
-        // Turned round in the handover the glass under the plane makes it whole
-        // on screen, whatever is left of the plane.
-        let from = state.handing ? whole : Look(
-            opacity: now(layer, "opacity") ?? end.opacity,
-            scale: now(layer, "transform.scale") ?? end.scale,
-            blur: now(blurred, blurKey) ?? end.blur,
-            sharp: sharp.flatMap { now($0, "opacity") } ?? end.sharp
-        )
-        state.handing = false
         state.moving = true
-        let turn = state.turn
-        let full = shown ? Motion.Time.presenceIn : Motion.Time.presenceOut
-        // Glass coming stops short, sharp and standing: the rest of the run is
-        // the handover.
-        let run = glass != nil && shown ? full * arrival : full
-        let frames = Int((run * 120).rounded(.up))
-        let looks = (0...frames).map { look(at: run * Double($0) / Double(frames), coming: shown, from: from, ink: ink) }
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak view] in
-            MainActor.assumeIsolated {
-                guard let view, state.turn == turn else { return }
-                if shown, let glass = view as? GlassButton, glass.presencePlane != nil {
-                    handOver(glass, state, lasting: full - run, done: done)
-                } else {
-                    rest(view, state)
-                    done?()
-                }
-            }
-        }
-        func play(_ target: CALayer, _ key: String, _ values: [Double]) {
-            let animation = CAKeyframeAnimation(keyPath: key)
-            animation.values = values
-            animation.duration = run
-            // Held at the end until `rest` takes over: no frame of the old look.
-            animation.fillMode = .both
-            animation.isRemovedOnCompletion = false
-            target.add(animation, forKey: "presence.\(key)")
-        }
-        // About the middle, whatever the layer's anchor.
-        let dx = (0.5 - layer.anchorPoint.x) * layer.bounds.width
-        let dy = (0.5 - layer.anchorPoint.y) * layer.bounds.height
-        play(layer, "transform.scale", looks.map(\.scale))
-        if dx != 0 { play(layer, "transform.translation.x", looks.map { Double(dx) * (1 - $0.scale) }) }
-        if dy != 0 { play(layer, "transform.translation.y", looks.map { Double(dy) * (1 - $0.scale) }) }
-        play(layer, "opacity", looks.map(\.opacity))
-        if let sharp {
-            play(sharp, "opacity", looks.map(\.sharp))
-            // Under the sharp copy the soft one leaves, late enough that the
-            // two together never thin out.
-            play(blurred, "opacity", looks.map { 1 - $0.sharp * $0.sharp })
-        }
-        if blurs {
-            let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 0])
-            filter?.name = "presence"
-            blurred.filters = filter.map { [$0] }
-            play(blurred, blurKey, looks.map(\.blur))
-            // A button without glass is sharp well before the end: its filter
-            // goes then, not at the last frame.
-            if shown, glass == nil {
-                DispatchQueue.main.asyncAfter(deadline: .now() + run * arrival + 0.02) { [weak blurred] in
-                    MainActor.assumeIsolated {
-                        guard state.turn == turn, state.moving else { return }
-                        blurred?.filters = nil
-                    }
-                }
-            }
-        }
-        CATransaction.commit()
-    }
-
-    /// The glass is put back under the plane, which is whole and covers it,
-    /// and the plane fades off. Chained to the flight's own end, so the two
-    /// cannot drift apart.
-    private static func handOver(_ view: GlassButton, _ state: State, lasting: Double, done: (() -> Void)?) {
-        guard let plane = view.presencePlane else { return }
-        state.handing = true
         let turn = state.turn
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -187,66 +99,113 @@ enum Presence {
                 done?()
             }
         }
-        view.presenceSoft?.filters = nil
-        view.revealUnderPresencePlane()
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [1, 0]
-        fade.duration = lasting
-        fade.fillMode = .both
-        fade.isRemovedOnCompletion = false
-        plane.add(fade, forKey: "presence.opacity")
+        // The blur filter carries the end radius at once (Radian's blur
+        // helper); the spring plays over it.
+        blur(layer, to: shown ? 0 : soft)
+        // Radian sets the model values, then reads what is seen: mid-flight
+        // the spring starts from the presentation, fresh from the ends it was
+        // resting at. The view's own ink (hover, disabled) is kept at rest.
+        let ink = Double(view.alphaValue)
+        layer.opacity = Float(shown ? ink : 0)
+        layer.transform = scaled(layer, shown ? 1 : small)
+        let running = layer.animation(forKey: prefix + "opacity") != nil
+        let seen = running ? (layer.presentation() ?? layer) : nil
+        func from(_ key: String, _ fallback: Any) -> Any {
+            seen?.value(forKeyPath: key) ?? fallback
+        }
+        play(layer, "transform",
+             from: from("transform", NSValue(caTransform3D: scaled(layer, shown ? small : 1))),
+             to: NSValue(caTransform3D: scaled(layer, shown ? 1 : small)))
+        play(layer, "opacity",
+             from: from("opacity", NSNumber(value: shown ? 0 : ink)),
+             to: NSNumber(value: shown ? ink : 0))
+        play(layer, "filters.gaussianBlur.inputRadius",
+             from: from("filters.gaussianBlur.inputRadius", NSNumber(value: shown ? soft : 0)),
+             to: NSNumber(value: shown ? 0 : soft))
         CATransaction.commit()
     }
 
-    /// One frame of a coming or a going: the whole's opacity and size, the
-    /// blur, and how much of the sharp picture lies over the blurred one.
-    struct Look: Equatable {
-        var opacity, scale, blur, sharp: Double
+    /// Turns of the loop to wait for a homeless view before coming plainly.
+    private static let hops: Int = 60
+
+    /// Asks each turn until the view is back in a window, then comes as it
+    /// should. A turn of the owner's away, it falls back to the instant path.
+    private static func awaitWindow(_ view: NSView, _ state: State, turn: Int, left: Int = hops, done: (() -> Void)?) {
+        DispatchQueue.main.async { [weak view] in
+            MainActor.assumeIsolated {
+                guard let view, state.turn == turn else { return }
+                if view.window != nil {
+                    set(view, shown: true, animated: true, done: done)
+                } else if left > 0 {
+                    awaitWindow(view, state, turn: turn, left: left - 1, done: done)
+                } else {
+                    set(view, shown: true, animated: false, done: done)
+                }
+            }
+        }
     }
 
-    /// Coming, everything arrives at `arrival` of the run and the button
-    /// stands sharp for what is left. Going, it starts
-    /// gently and then falls away. Either way from `from`, ending exactly.
-    static func look(at t: Double, coming: Bool, from: Look, ink: Double) -> Look {
-        let run = coming ? Motion.Time.presenceIn : Motion.Time.presenceOut
-        let law = coming ? Motion.slow.eased : Motion.normal.eased
-        func mix(_ a: Double, _ b: Double, _ part: Double) -> Double { a + (b - a) * part }
-        func ease(_ a: Double, _ b: Double) -> Double {
-            let x = min(max((t - a) / (b - a), 0), 1)
-            return x * x * (3 - 2 * x)
-        }
-        let part = law.part(t, of: run)
-        guard coming else {
-            return Look(
-                opacity: mix(from.opacity, 0, pow(part, 1.5)), scale: mix(from.scale, small, part),
-                blur: mix(from.blur, soft, part * part), sharp: mix(from.sharp, 0, ease(0, run * 0.2))
-            )
-        }
-        let early = law.part(t / arrival, of: run)
-        return Look(
-            opacity: mix(from.opacity, ink, early), scale: mix(from.scale, 1, early),
-            blur: mix(from.blur, 0, early), sharp: mix(from.sharp, 1, ease(run * 0.4, run * arrival))
-        )
+    /// One of the three springs, exactly as Radian builds it: perceptual
+    /// duration and bounce, `duration = settlingDuration`, from, to — nothing
+    /// else. At the end it removes itself and the model holds.
+    private static func play(_ layer: CALayer, _ key: String, from: Any, to: Any) {
+        let animation = CASpringAnimation(perceptualDuration: perceptualDuration, bounce: bounce)
+        animation.keyPath = key
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = animation.settlingDuration
+        layer.add(animation, forKey: prefix + key)
     }
 
-    /// The end of it: shown as it is, or hidden.
+    /// Radian's blur helper (`0x1006501e0`): the filter named `gaussianBlur`
+    /// carries the end radius at once — present, it is set through the layer;
+    /// absent, it is made and hung on.
+    private static func blur(_ layer: CALayer, to radius: CGFloat) {
+        let make = NSSelectorFromString("filterWithType:")
+        guard let kind = NSClassFromString("CAFilter") as? NSObject.Type, kind.responds(to: make)
+        else { return }
+        let present = (layer.filters ?? []).contains {
+            ($0 as? NSObject)?.value(forKey: "name") as? String == "gaussianBlur"
+        }
+        if present {
+            layer.setValue(radius, forKeyPath: "filters.gaussianBlur.inputRadius")
+            return
+        }
+        guard let filter = kind.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject
+        else { return }
+        filter.setValue("gaussianBlur", forKey: "name")
+        filter.setValue(radius, forKey: "inputRadius")
+        layer.filters = (layer.filters ?? []) + [filter]
+    }
+
+    /// A scale about the middle of the layer, whatever its anchor: Radian
+    /// builds the same translate-scale-translate around the bounds' midpoint.
+    private static func scaled(_ layer: CALayer, _ scale: CGFloat) -> CATransform3D {
+        let dx = (0.5 - layer.anchorPoint.x) * layer.bounds.width
+        let dy = (0.5 - layer.anchorPoint.y) * layer.bounds.height
+        var t = CATransform3DMakeTranslation(dx, dy, 0)
+        t = CATransform3DScale(t, scale, scale, 1)
+        return CATransform3DTranslate(t, -dx, -dy, 0)
+    }
+
+    /// The end of it: shown as it is, or hidden; the layer keeps nothing of
+    /// the motion — Radian's instant path, model values laid in, the filter
+    /// and the animations gone.
     private static func rest(_ view: NSView, _ state: State) {
         state.moving = false
-        state.handing = false
         view.isHidden = !state.shown
-        let glass = view as? GlassButton
-        guard let layer = glass?.presencePlane ?? view.layer else { return }
-        defer { glass?.dropPresencePlane() }
-        for key in layer.animationKeys() ?? [] where key.hasPrefix("presence.") {
+        guard let layer = view.layer else { return }
+        for key in layer.animationKeys() ?? [] where key.hasPrefix(prefix) {
             layer.removeAnimation(forKey: key)
         }
-        if layer.filters?.contains(where: { ($0 as? CIFilter)?.name == "presence" }) == true {
-            layer.filters = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.opacity = Float(state.shown ? view.alphaValue : 0)
+        layer.transform = scaled(layer, state.shown ? 1 : small)
+        let left = (layer.filters ?? []).filter {
+            ($0 as? NSObject)?.value(forKey: "name") as? String != "gaussianBlur"
         }
-    }
-
-    private static func holdsGlass(_ view: NSView) -> Bool {
-        if #available(macOS 26.0, *), view is NSGlassEffectView { return true }
-        return view is NSVisualEffectView || view.subviews.contains(where: holdsGlass)
+        layer.filters = left.isEmpty ? nil : left
+        CATransaction.commit()
     }
 }

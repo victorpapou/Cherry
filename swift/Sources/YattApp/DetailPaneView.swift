@@ -890,9 +890,9 @@ final class FoldedTaskHeader: NSView {
     static let width = Layout.paneMinWidth - 4 * Layout.toolbarSpacing - 2 * Layout.titlebarItemSize - 10
         - PaneStepper.width - Layout.toolbarSpacing
     static let checkSide = Layout.checkboxSize + 2 * PinnedCheck.margin
-    /// Where the system puts the bar's item, from the pane's edge (measured;
-    /// `ToolbarTests` holds it).
-    private static let itemX: CGFloat = 9
+    /// Where the window's own row puts the header, from the pane's edge
+    /// (owner 2026-12-25: the row is ours, the system's bar is empty).
+    private static let itemX: CGFloat = Layout.toolbarSpacing
     /// Puts the small box on the page's own axis of signs (owner 2026-12-23).
     private static let lead = Layout.paneContentX + Layout.checkboxSize / 2 - checkSide / 2 - itemX
     /// The column's sign stands on the same axis as the box.

@@ -347,9 +347,6 @@ enum Motion {
         static let normal = 0.25
         static let slow = 0.4
         static let slower = 0.55
-        /// A button coming and going, swap and all.
-        static let presenceIn = 0.3
-        static let presenceOut = 0.28
         /// One pass of the shimmer over a task an agent is at.
         static let sweep = 1.4
         /// One round of a spinning ring.

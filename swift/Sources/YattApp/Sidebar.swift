@@ -410,14 +410,9 @@ extension MainWindowFactory.Scene {
 
     func dressArchiveButton() {
         guard let button = archiveButton else { return }
-        let shown = archiveButtonShown
-        if shown { archiveItem?.isHidden = false }
-        // Only a button that is gone leaves the bar: the bar's own holder
-        // would keep its sign and take the clicks meant for the header under it.
-        Presence.set(button, shown: shown, animated: window.isVisible) { [weak self] in
-            guard let self else { return }
-            archiveItem?.isHidden = !archiveButtonShown
-        }
+        // Presence hides the view itself once it has flown out: nothing is
+        // left to take the clicks meant for the header under it.
+        Presence.set(button, shown: archiveButtonShown, animated: window.isVisible)
     }
 
     /// The bar's button. Its own press already shut an open window by taking

@@ -1,46 +1,111 @@
 import AppKit
 import YattUI
 
-/// Full screen (owner 2026-12-20, «нативный вид, табы не двигай»): the bar's
-/// controls move into the window and stand still at its head, so the system's
-/// own title bar, with its lights and the window's name, slides over them with
-/// the menu bar.
+/// The window's own row of controls at the head (owner 2026-12-25: «переведем
+/// у нас тоже на такое» — Radian's way, no NSToolbar): the archive's button
+/// and the pane's check, stepper, pop-out and close stand in the window's
+/// frame view the whole time, laid out by hand over the system's empty bar.
+/// They never move in or out of anything, so their glass composites as any
+/// ordinary view's — and Presence plays its full flight, blur included,
+/// which a real toolbar item never renders. In full screen nothing is
+/// re-parented either: the system's own title bar, with its lights and the
+/// window's name, simply slides over the same controls with the menu bar.
 @MainActor
 final class FullScreenChrome: NSObject, NSWindowDelegate {
-    /// One control of the toolbar and the holder it came out of.
-    struct Control {
-        let view: NSView
-        let holder: NSView
-    }
-
     private weak var window: NSWindow?
     private weak var split: NSSplitViewController?
-    private let help, toggle, close, check, step: Control
+    private weak var inspectorItem: NSSplitViewItem?
+    private let archive, toggle, close, check, step: NSView
+    private var trailingHelp: NSLayoutConstraint?
     private var checkLead: NSLayoutConstraint?
+    private var centerYs: [NSLayoutConstraint] = []
     /// Stands the tabs and the badge in the given head; the bool is full screen.
     private let tabs: (NSView, Bool) -> Void
-    private var placed: [NSLayoutConstraint] = []
-    private var trailing: (help: NSLayoutConstraint, window: NSView)?
+    private var collapseWatch: NSKeyValueObservation?
     private var observers: [NSObjectProtocol] = []
     private var full = false
 
     init(
-        window: NSWindow, split: NSSplitViewController,
-        help: Control, toggle: Control, close: Control, check: Control, step: Control,
+        window: NSWindow, split: NSSplitViewController, inspectorItem: NSSplitViewItem,
+        archive: NSView, toggle: NSView, close: NSView, check: NSView, step: NSView,
         tabs: @escaping (NSView, Bool) -> Void
     ) {
         self.window = window
         self.split = split
-        self.help = help
+        self.inspectorItem = inspectorItem
+        self.archive = archive
         self.toggle = toggle
         self.close = close
         self.check = check
         self.step = step
         self.tabs = tabs
         super.init()
+        mount()
         observers = [NotificationCenter.default.addObserver(
             forName: NSSplitView.didResizeSubviewsNotification, object: split.splitView, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.followPane() } }]
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.followPane(animated: true) } }]
+        collapseWatch = inspectorItem.observe(\.isCollapsed, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.followPane(animated: true) }
+        }
+    }
+
+    /// The bar's row, once for the window's life: centred in the strip the
+    /// empty system's bar still draws (52 pt, `Layout.titlebarHeight`), the
+    /// pane's own buttons at the window's trailing edge, the archive at the
+    /// main area's end — the same places the system's bar held them, by the
+    /// same tokens (`toolbarSpacing` to an edge, `buttonGap` in a group).
+    private func mount() {
+        guard let window, let head = window.contentView?.superview else { return }
+        var placed: [NSLayoutConstraint] = []
+        for control in [archive, toggle, close, check, step] {
+            control.removeFromSuperview()
+            control.translatesAutoresizingMaskIntoConstraints = false
+            head.addSubview(control, positioned: .above, relativeTo: nil)
+            let centerY = control.centerYAnchor.constraint(
+                equalTo: head.topAnchor, constant: Layout.titlebarHeight / 2)
+            centerYs.append(centerY)
+            placed.append(centerY)
+        }
+        for control in [archive, toggle, close] {
+            placed += [
+                control.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+                control.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+            ]
+        }
+        placed += [
+            check.widthAnchor.constraint(equalToConstant: FoldedTaskHeader.width),
+            check.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+            step.widthAnchor.constraint(equalToConstant: PaneStepper.width),
+            step.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+            step.trailingAnchor.constraint(
+                equalTo: toggle.leadingAnchor, constant: -Layout.buttonGap / 2),
+            close.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -Layout.toolbarSpacing),
+            toggle.trailingAnchor.constraint(
+                equalTo: close.leadingAnchor, constant: -Layout.buttonGap),
+        ]
+        // The archive and the check follow the pane's leading edge: the
+        // archive ends the main area, the check opens the pane's own row.
+        let help = archive.trailingAnchor.constraint(equalTo: head.trailingAnchor)
+        let lead = check.leadingAnchor.constraint(equalTo: head.trailingAnchor)
+        trailingHelp = help
+        checkLead = lead
+        placed += [help, lead]
+        NSLayoutConstraint.activate(placed)
+        followPane(animated: false)
+    }
+
+    /// The archive's filter takes the archive's own slot while its page is
+    /// up: the two are never up together. Mounted into the head, above the
+    /// pane that may lie over the board.
+    func pinInMainSlot(_ view: NSView) {
+        guard let window, let head = window.contentView?.superview else { return }
+        view.removeFromSuperview()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        head.addSubview(view, positioned: .above, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            view.trailingAnchor.constraint(equalTo: archive.trailingAnchor),
+            view.centerYAnchor.constraint(equalTo: archive.centerYAnchor),
+        ])
     }
 
     func window(
@@ -61,90 +126,29 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
 
     func windowDidEnterFullScreen(_ notification: Notification) { keepHead() }
 
-    // The controls go back to the bar only here: asked for while the window
-    // is still leaving, the bar stays hidden and they would vanish.
     func windowDidExitFullScreen(_ notification: Notification) { set(full: false) }
 
-    /// The bar comes back while the window is still whole: asked for on the
-    /// way out it stays hidden to the end, and the lights leave compact and
-    /// jump into place (owner 2026-12-20).
+    /// Nothing to restore by hand any more — the system slides the bar back
+    /// itself; the hook stays so the way out still goes through one place.
     func willLeave() {
-        guard full else { return }
-        window?.toolbar?.isVisible = true
-        window?.titleVisibility = .hidden
-        window?.titlebarAppearsTransparent = true
         keepHead()
     }
 
+    /// Full screen: the system's bar (empty, with the lights) hides and
+    /// slides over on hover as the system means it to; the window's own
+    /// controls stand still at the head either way. The tabs step away from
+    /// the lights' edge, the page keeps the bar's height under them.
     func set(full: Bool) {
         guard full != self.full, let window, let split, let head = window.contentView?.superview else { return }
         self.full = full
-        NSLayoutConstraint.deactivate(placed)
-        placed = []
-        trailing = nil
-        // The system's own bar: lights and name, opaque over the controls.
-        window.toolbar?.isVisible = !full
-        window.titleVisibility = full ? .visible : .hidden
-        window.titlebarAppearsTransparent = !full
-        if full {
-            for control in [help, toggle, close, check, step] {
-                control.view.removeFromSuperview()
-                head.addSubview(control.view)
-                placed.append(control.view.centerYAnchor.constraint(
-                    equalTo: head.topAnchor, constant: Layout.titlebarHeight / 2))
-            }
-            for control in [help, toggle, close] {
-                placed += [
-                    control.view.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-                    control.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-                ]
-            }
-            placed += [
-                check.view.widthAnchor.constraint(equalToConstant: FoldedTaskHeader.width),
-                check.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-                step.view.widthAnchor.constraint(equalToConstant: PaneStepper.width),
-                step.view.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
-                step.view.trailingAnchor.constraint(
-                    equalTo: toggle.view.leadingAnchor, constant: -Layout.buttonGap / 2),
-            ]
-            let gap = Layout.toolbarSpacing
-            let right = help.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap)
-            trailing = (right, head)
-            let lead = check.view.leadingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap)
-            checkLead = lead
-            placed.append(lead)
-            placed += [
-                close.view.trailingAnchor.constraint(equalTo: head.trailingAnchor, constant: -gap),
-                toggle.view.trailingAnchor.constraint(
-                    equalTo: close.view.leadingAnchor,
-                    constant: -Layout.buttonGap
-                ),
-                right,
-            ]
-            keepHead()
-        } else {
-                split.view.additionalSafeAreaInsets.top = 0
-            let pad = Layout.toolbarSpacing / 2
-            let panePad = Layout.buttonGap / 2
-            for control in [help, toggle, close, check, step] {
-                control.view.removeFromSuperview()
-                control.holder.addSubview(control.view)
-                // The toolbar hosts narrow only the pads that face inside
-                // the pane's toggle/close pair; returning from full screen
-                // must put exactly those pads back.
-                let leading = control.view === step.view ? 0 : control.view === close.view ? panePad : pad
-                let trailing = control.view === step.view ? 0 : control.view === toggle.view ? panePad : pad
-                placed += [
-                    control.view.topAnchor.constraint(equalTo: control.holder.topAnchor),
-                    control.view.bottomAnchor.constraint(equalTo: control.holder.bottomAnchor),
-                    control.view.leadingAnchor.constraint(equalTo: control.holder.leadingAnchor, constant: leading),
-                    control.holder.trailingAnchor.constraint(equalTo: control.view.trailingAnchor, constant: trailing),
-                ]
-            }
-        }
-        NSLayoutConstraint.activate(placed)
+        // The bar's visibility is never touched by hand: `.autoHideToolbar`
+        // slides it — lights and all — with the system's own animation, so
+        // they never pop in or out at the transition's cuts (owner 2026-12-25).
+        if !full { split.view.additionalSafeAreaInsets.top = 0 }
+        let row = full ? Layout.titlebarCompactHeight : Layout.titlebarHeight
+        for centerY in centerYs { centerY.constant = row / 2 }
+        keepHead()
         tabs(head, full)
-        followPane()
     }
 
     /// The page keeps the bar's height at its head, whatever the system's own
@@ -152,26 +156,21 @@ final class FullScreenChrome: NSObject, NSWindowDelegate {
     private func keepHead() {
         guard full, let window, let split, let content = window.contentView else { return }
         let taken = max(0, content.frame.height - window.contentLayoutRect.maxY)
-        split.view.additionalSafeAreaInsets.top = max(0, Layout.titlebarHeight - taken)
+        split.view.additionalSafeAreaInsets.top = max(0, Layout.titlebarCompactHeight - taken)
     }
 
     func windowDidResize(_ notification: Notification) { keepHead() }
 
-    /// «?» stands by the pane's edge, its own buttons only with it.
-    private func followPane() {
-        guard full, let split, let pane = split.splitViewItems.last else {
-            for control in [toggle, close, check] {
-                Presence.set(control.view, shown: true, animated: false)
-            }
-            (step.view as? PaneStepper)?.setAway(false, animated: false)
-            return
-        }
+    /// The archive stands by the pane's edge, the pane's own buttons only
+    /// while it is open — in and out of full screen alike.
+    private func followPane(animated: Bool) {
+        guard let pane = inspectorItem else { return }
         for control in [toggle, close, check] {
-            Presence.set(control.view, shown: !pane.isCollapsed)
+            Presence.set(control, shown: !pane.isCollapsed, animated: animated)
         }
-        (step.view as? PaneStepper)?.setAway(pane.isCollapsed, animated: true)
+        (step as? PaneStepper)?.setAway(pane.isCollapsed, animated: animated)
         let width = pane.isCollapsed ? 0 : pane.viewController.view.frame.width
-        trailing?.help.constant = -width - Layout.toolbarSpacing
+        trailingHelp?.constant = -width - Layout.toolbarSpacing
         checkLead?.constant = -width + Layout.toolbarSpacing
     }
 }
