@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 # layout and animation are checked by eye. Nothing here may reach the screen,
 # the keyboard or the clipboard (owner 2026-12-23).
 banned='orderFront|orderWindow|showWindow|toggleFullScreen|sendEvent|CGEvent|\.post\(tap|performClick|popUp\(|\.activate\(\)|activate\(ignoring|Pasteboard\.general'
-if grep -rnE "$banned" swift/Tests/YattUITests --exclude=QuietWindowsTests.swift >&2; then
+if grep -rnE "$banned" swift/Tests/CherryUITests --exclude=QuietWindowsTests.swift >&2; then
     echo "Тесты не запущены: эти строки трогают экран, клавиатуру или буфер обмена." >&2
     exit 1
 fi

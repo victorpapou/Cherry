@@ -6,15 +6,15 @@
 #   scripts/make_app.sh --production 0.2.7    # release app + dmg
 #
 # Two modes (owner 2026-12-17). Dev (the default, also `--dev`): the version
-# comes from the last git tag and the bundle is stamped `YATTDevBuild` — the
+# comes from the last git tag and the bundle is stamped `CHERRYDevBuild` — the
 # app shows its DEV mark instead of the update arrow. Production
 # (`--production`, needs an explicit version): no dev mark, and the dmg is
 # built after the app. Zip, appcast and the GitHub release stay in
 # `scripts/release.sh` / `scripts/ship.sh`, which call this with --production.
 #
 # Versioning:
-#   YATT_VERSION=0.2.2 YATT_BUILD=20202 scripts/make_app.sh
-# `YATT_BUILD` defaults to the semver as a monotonic integer: 0.2.2 -> 20202.
+#   CHERRY_VERSION=0.2.2 CHERRY_BUILD=20202 scripts/make_app.sh
+# `CHERRY_BUILD` defaults to the semver as a monotonic integer: 0.2.2 -> 20202.
 # Sparkle compares CFBundleVersion as a version, so every release must raise it.
 #
 # Result: dist/Cherry.app (arm64, release). The bundle is
@@ -24,7 +24,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 APP_NAME="Cherry"
-BIN_NAME="Yatt"   # SwiftPM product name (internal)
+BIN_NAME="Cherry"   # SwiftPM product name
 BUNDLE_ID="com.viktor.cherry"
 # Two modes: dev (the default) and production. `--production` needs an
 # explicit version — a release must never silently take the last git tag's
@@ -42,22 +42,22 @@ for arg in "$@"; do
 done
 
 if [ "$MODE" = "production" ]; then
-  VERSION="${YATT_VERSION:-${VERSION_ARG:-}}"
+  VERSION="${CHERRY_VERSION:-${YATT_VERSION:-${VERSION_ARG:-}}}"
   if [ -z "$VERSION" ]; then
     echo "error: --production needs a version: scripts/make_app.sh --production 0.2.7" >&2
     exit 1
   fi
-  DEV_PLIST="<key>YATTDevBuild</key>
+  DEV_PLIST="<key>CHERRYDevBuild</key>
 	<false/>"
 else
   VERSION="${VERSION_ARG:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}"
-  DEV_PLIST="<key>YATTDevBuild</key>
+  DEV_PLIST="<key>CHERRYDevBuild</key>
 	<true/>"
 fi
 VERSION="${VERSION:-0.2.1}"
 # The dev mark rides with the mode (owner 2026-12-17): the app swaps the
 # update arrow for a small «DEV» only over a dev build.
-BUILD="${YATT_BUILD:-$(echo "$VERSION" | awk -F. '{ printf "%d", ($1 + 0) * 10000 + ($2 + 0) * 100 + ($3 + 0) }')}"
+BUILD="${CHERRY_BUILD:-${YATT_BUILD:-$(echo "$VERSION" | awk -F. '{ printf "%d", ($1 + 0) * 10000 + ($2 + 0) * 100 + ($3 + 0) }')}}"
 APP="dist/${APP_NAME}.app"
 
 # Sparkle (https://sparkle-project.org). The EdDSA public key is safe to
@@ -130,8 +130,8 @@ PLIST
 
 cp assets/Cherry.icns assets/Assets.car assets/AppIconLight.png assets/AppIconDark.png assets/AppIconYellow.png assets/AppIconBasket.png "$APP/Contents/Resources/"
 
-# Our own SF Symbols (the drag handle) live in YattUI's resource bundle.
-cp -R swift/.build/release/Yatt_YattUI.bundle "$APP/Contents/Resources/"
+# Our own SF Symbols (the drag handle) live in CherryUI's resource bundle.
+cp -R swift/.build/release/Cherry_CherryUI.bundle "$APP/Contents/Resources/"
 
 # Preserve the framework's symlinks: a followed symlink breaks its signature.
 ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"
@@ -145,8 +145,14 @@ strip -x "$APP/Contents/MacOS/${APP_NAME}"
 # them. The free «Apple Development» certificate keeps it constant (not
 # notarized; Sparkle still authenticates updates by EdDSA). Production
 # refuses to fall back to ad-hoc.
-IDENTITY="${YATT_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null |
-  sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
+if [ -n "${CHERRY_SIGN_IDENTITY:-}" ]; then
+  IDENTITY="$CHERRY_SIGN_IDENTITY"
+elif [ -n "${YATT_SIGN_IDENTITY:-}" ]; then
+  IDENTITY="$YATT_SIGN_IDENTITY"
+else
+  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null |
+    sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)"
+fi
 IDENTITY="${IDENTITY:--}"
 if [ "$IDENTITY" = "-" ] && [ "$MODE" = "production" ]; then
   echo "error: no Apple Development certificate; a release must not be ad-hoc signed" >&2

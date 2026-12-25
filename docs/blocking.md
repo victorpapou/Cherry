@@ -1,7 +1,7 @@
 # Блокировка сайтов и приложений
 
 Сделано (первый вариант, без хелпера): правила в `crates/yatt-core/src/blocking.rs` (`blocking.json`),
-исполнение на macOS в `swift/Sources/YattApp/Blocker.swift` за протоколом `BlockEnforcer`,
+исполнение на macOS в `swift/Sources/CherryApp/Blocker.swift` за протоколом `BlockEnforcer`,
 настройки в «Настройки» → «Помидор». Ниже исходный план.
 
 По желанию, выключено по умолчанию. Настройки: «Настройки» → «Помидор».

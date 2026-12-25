@@ -2,7 +2,7 @@
 
 Дизайн живёт в файле Sketch (владелец держит его открытым в Sketch и сам
 меняет). После «дизайн обновлён» повторяем процедуру ниже и обновляем
-`swift/Sources/YattUI/DesignTokens.swift`. `design/` в репозитории не
+`swift/Sources/CherryUI/DesignTokens.swift`. `design/` в репозитории не
 трогаем — источник правды файл Sketch.
 
 - Документ: **Experiments**, documentID `2A7F7A94-9DE6-4E58-A04D-4E491A0F507F`.
@@ -452,7 +452,7 @@ CoreText (текст задач в `NSTextView`), не затронуты.
 2. Прогнать скрипты 1–4 (по одной строке каждый), сохранить вывод рядом
    (`docs/sketch/sketch-dump-<дата>.json` при необходимости).
 3. Сравнить каждое значение с колонкой «Токен → значение» таблицы выше.
-4. Обновить `swift/Sources/YattUI/DesignTokens.swift`: значения + ссылка на
+4. Обновить `swift/Sources/CherryUI/DesignTokens.swift`: значения + ссылка на
    слой Sketch (id + имя) в комментарии. Hex-литералы вне токенов запрещены.
 5. Обновить эту таблицу («Токен → значение» и дату снятия).
 6. Снапшот: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift

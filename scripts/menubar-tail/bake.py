@@ -1,6 +1,6 @@
 """The tail's outlines for the menu bar icon, one set per degree of its turn, as a Swift source.
    Needs numpy, scipy, Pillow. In this folder:
-     cc -O3 -shared r.c -o r.dylib && python3 bake.py ../../swift/Sources/YattApp/TomatoTailData.swift && rm r.dylib"""
+     cc -O3 -shared r.c -o r.dylib && python3 bake.py ../../swift/Sources/CherryApp/TomatoTailData.swift && rm r.dylib"""
 import cherry,numpy as np,math,base64,sys,struct
 from cherry import *
 from multiprocessing import Pool

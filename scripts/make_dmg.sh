@@ -8,7 +8,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-VERSION="${1:-${YATT_VERSION:-0.2.1}}"
+VERSION="${1:-${CHERRY_VERSION:-${YATT_VERSION:-0.2.1}}}"
 APP="dist/Cherry.app"
 DMG="dist/Cherry-${VERSION}.dmg"
 STAGE="dist/dmg-stage"

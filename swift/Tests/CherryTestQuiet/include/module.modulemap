@@ -1,0 +1,4 @@
+module CherryTestQuiet {
+    header "CherryTestQuiet.h"
+    export *
+}

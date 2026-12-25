@@ -212,7 +212,7 @@ User decisions after the phase-0 report:
 - Icons: only `design/icons/` SVGs. **No emoji anywhere.** SF Symbols only
   where the mock uses that exact symbol. Mock glyphs are private-use code
   points from `tokens.md` §2 rendered as text with the system font — that is
-  what the app does (`Glyph` enum + `glyphLabel` in `YattApp`).
+  what the app does (`Glyph` enum + `glyphLabel` in `CherryApp`).
 - Glyph inventory (all PUA-as-text, sizes/colors per tokens §2):
   - «Бэклог» `U+100223` 15 `text_secondary`; «В работе» `U+100644`;
     «На ревью» `U+1009A7`; «Готово» — empty 16×16 slot, `DESIGN-TODO`.

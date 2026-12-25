@@ -40,7 +40,7 @@
 
 ## Сделано, 2026-12-13
 Вместо отдельного бинаря `Yatt --mcp`: тот же исполняемый файл передаёт строки в сокет `mcp.sock`.
-Протокол и инструменты в `swift/Sources/YattApp/Agent*.swift`. Инструменты: `list_spaces`, `list_tasks`,
+Протокол и инструменты в `swift/Sources/CherryApp/Agent*.swift`. Инструменты: `list_spaces`, `list_tasks`,
 `search`, `get_task`, `add_task`, `set_done`, `rename_task`, `move_task`, `append_note`, `edit_note`, `add_column`.
 Удаления нет. Дальше: правка блоков заметки, таймер.
 

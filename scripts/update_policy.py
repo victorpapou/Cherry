@@ -29,8 +29,10 @@ if __name__ == "__main__":
     with open(path) as file:
         lines = (line.strip() for line in file)
         policy = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
-    for key, env in (("critical_below", "YATT_CRITICAL_BELOW"), ("minimum", "YATT_MIN_VERSION")):
-        policy[key] = os.environ.get(env, policy.get(key, "")).strip()
+    for key, env in (("critical_below", "CRITICAL_BELOW"), ("minimum", "MIN_VERSION")):
+        override = os.environ.get("CHERRY_" + env) or os.environ.get("YATT_" + env)
+        if override is not None:
+            policy[key] = override.strip()
     with open(appcast) as file:
         xml = file.read()
     with open(appcast, "w") as file:

@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "Yatt",
+    name: "Cherry",
     platforms: [
         // Liquid Glass (`NSGlassEffectView`) and the current AppKit appearance.
         .macOS("26.0"),
     ],
     products: [
-        .executable(name: "Yatt", targets: ["YattApp"]),
+        .executable(name: "Cherry", targets: ["CherryApp"]),
     ],
     dependencies: [
         // Auto-updates: the appcast lives on GitHub Releases. Sparkle's
@@ -29,7 +29,7 @@ let package = Package(
             path: "Sources/YattFFIBindings"
         ),
         .target(
-            name: "YattUI",
+            name: "CherryUI",
             dependencies: ["YattFFIBindings"],
             resources: [
                 .process("Resources"),
@@ -37,13 +37,13 @@ let package = Package(
         ),
         // Tests only: keeps test windows invisible and unfocused.
         .target(
-            name: "YattTestQuiet",
-            path: "Tests/YattTestQuiet",
+            name: "CherryTestQuiet",
+            path: "Tests/CherryTestQuiet",
             linkerSettings: [.linkedFramework("AppKit")]
         ),
         .testTarget(
-            name: "YattUITests",
-            dependencies: ["YattUI", "YattApp", "YattFFIBindings", "YattTestQuiet"],
+            name: "CherryUITests",
+            dependencies: ["CherryUI", "CherryApp", "YattFFIBindings", "CherryTestQuiet"],
             // The Rust static library needs the same frameworks as the app.
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -55,9 +55,9 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "YattApp",
+            name: "CherryApp",
             dependencies: [
-                "YattUI",
+                "CherryUI",
                 "YattFFIBindings",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],

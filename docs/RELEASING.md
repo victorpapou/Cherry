@@ -23,7 +23,7 @@ EdDSA-подписи архива, а не на сертификате Apple.
 ## Что уже встроено
 
 - `swift/Package.swift` — зависимость `sparkle-project/Sparkle` (от 2.6,
-  зафиксирована в `swift/Package.resolved`), продукт `Sparkle` у `YattApp`,
+  зафиксирована в `swift/Package.resolved`), продукт `Sparkle` у `CherryApp`,
   rpath `@executable_path/../Frameworks`.
 - `scripts/make_app.sh` — кладёт `Sparkle.framework` в
   `Yatt.app/Contents/Frameworks`, пишет в Info.plist:
