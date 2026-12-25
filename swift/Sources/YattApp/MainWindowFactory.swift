@@ -51,6 +51,10 @@ final class MainWindowFactory {
         var palette = CommandPalette()
         var archivePopup: ArchiveWindow? { didSet { dressArchiveButton() } }
         weak var archiveButton: NSView?
+        weak var sidebarToggle: NSView?
+        /// Lays the lights-side controls out again after the sidebar or the
+        /// update badge changes what room they have.
+        var relayoutHead: () -> Void = {}
         var archiveShutAt: TimeInterval = 0
 
         /// The scene's own callback (the AppDelegate wires it to the
@@ -333,6 +337,28 @@ final class MainWindowFactory {
         archive.setAccessibilityLabel(L10n.Sidebar.archive)
         archive.toolTip = L10n.Sidebar.archive
         archive.setAction { [weak board] in board?.onArchive?() }
+        // Notes' sidebar button: the same glass circle, visually inside the
+        // left sidebar. It exists only while that sidebar is open — closed,
+        // Cherry's own row of spaces needs this road.
+        let sidebarToggle = GlassButton(
+            frame: .zero,
+            glyphs: [
+                .init(
+                    content: .symbol(SymbolName.sidebar),
+                    size: Typography.toolbarPaneIconSize,
+                    color: Palette.headerGlyph,
+                    frame: CGRect(x: 10, y: 10, width: 16, height: 16)
+                ),
+            ],
+            style: .glass
+        )
+        sidebarToggle.setAccessibilityElement(true)
+        sidebarToggle.setAccessibilityRole(.button)
+        sidebarToggle.setAccessibilityLabel(L10n.Sidebar.title)
+        sidebarToggle.toolTip = L10n.Sidebar.title
+        sidebarToggle.isHidden = true
+        var pressSidebarToggle: (() -> Void)?
+        sidebarToggle.setAction { pressSidebarToggle?() }
         // Кнопка Славика (owner 2026-12-18): отдельная кнопка со своей
         // логикой и анимацией, только с личной настройкой.
         // The update badge: the traffic lights' own material — a painted
@@ -376,6 +402,7 @@ final class MainWindowFactory {
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
         var mountTabs: (NSView, Bool, Bool) -> Void = { _, _, _ in }
+        var relayoutHead: () -> Void = {}
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
             // The badge's centre 36 pt right of the green light's: the
             // owner asked for wider margins both sides (2026-12-15; was
@@ -398,6 +425,10 @@ final class MainWindowFactory {
             var tabs: NSLayoutConstraint?
             var centre: NSLayoutConstraint?
             var centreTarget: CGFloat = 108
+            var sidebarCentre: NSLayoutConstraint?
+            var sidebarTarget: CGFloat = 114
+            var currentFull = false
+            var currentLightsVisible = true
             var placed: [NSLayoutConstraint] = []
             var mounted = false
             let place: (Bool) -> Void = { [weak updateBadge, weak board] animated in
@@ -426,6 +457,15 @@ final class MainWindowFactory {
                     bar?.layoutSubtreeIfNeeded()
                 }
             }
+            let placeSidebarToggle: (Bool) -> Void = { [weak sidebarToggle] animated in
+                guard let sidebarCentre, let bar = sidebarToggle?.superview else { return }
+                guard animated else { return sidebarCentre.constant = sidebarTarget }
+                Glide.value(sidebarCentre, "sidebarCentre", from: sidebarCentre.constant, to: sidebarTarget,
+                            law: PointSpring(spring: Motion.slow.bouncy1)) { [weak bar] in
+                    sidebarCentre.constant = $0
+                    bar?.layoutSubtreeIfNeeded()
+                }
+            }
             // Always on the window itself, a fixed way under its top: held by
             // the lights they jumped as the bar changed (owner 2026-12-20).
             titlebar.layoutSubtreeIfNeeded()
@@ -438,13 +478,27 @@ final class MainWindowFactory {
                 board.headRoom = windowedEdge - edge
                 board.barAway = full
                 updateBadge.translatesAutoresizingMaskIntoConstraints = false
+                sidebarToggle.translatesAutoresizingMaskIntoConstraints = false
                 if board.tabScroller.superview !== head {
                     head.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
                     head.addSubview(updateBadge, positioned: .above, relativeTo: nil)
+                    head.addSubview(sidebarToggle, positioned: .above, relativeTo: nil)
                 }
-                // Alone in full screen, the badge's disc stands on the margin;
-                // with the lights visible it returns to their own gap.
-                centreTarget = full && !lightsVisible ? edge + 7 : light + 36
+                currentFull = full
+                currentLightsVisible = lightsVisible
+                // Notes, measured live: with the lights away the sidebar
+                // button's middle is x 28; with them shown it yields the road
+                // and stands at x 114 on the same lights line.
+                sidebarTarget = full && !lightsVisible ? 28 : 114
+                // The update badge keeps its old place by the lights while
+                // the bar's tabs are there. With the sidebar open that place
+                // is already the sidebar button's, so the badge yields one
+                // ordinary button gap to its right.
+                if board.tabScroller.isHidden && badged {
+                    centreTarget = sidebarTarget + Layout.titlebarItemSize / 2 + Layout.buttonGap + 15
+                } else {
+                    centreTarget = full && !lightsVisible ? edge + 7 : light + 36
+                }
                 let animated = mounted && window?.isVisible == true
                 if !mounted {
                     NSLayoutConstraint.deactivate(placed)
@@ -452,27 +506,38 @@ final class MainWindowFactory {
                         equalTo: head.leadingAnchor, constant: centreTarget)
                     let leading = board.tabScroller.leadingAnchor.constraint(
                         equalTo: head.leadingAnchor, constant: edge - TabScroller.spill)
+                    let toggleCentre = sidebarToggle.centerXAnchor.constraint(
+                        equalTo: head.leadingAnchor, constant: sidebarTarget)
                     centre = badgeCentre
+                    sidebarCentre = toggleCentre
                     tabs = leading
                     placed = [
-                        badgeCentre, leading,
+                        badgeCentre, leading, toggleCentre,
                         head.topAnchor.anchorWithOffset(to: board.tabScroller.centerYAnchor)
                             .constraint(equalToConstant: Layout.titlebarHeight / 2),
                         updateBadge.centerYAnchor.constraint(equalTo: board.tabScroller.centerYAnchor),
                         updateBadge.widthAnchor.constraint(equalToConstant: 30),
                         updateBadge.heightAnchor.constraint(equalToConstant: 30),
+                        sidebarToggle.centerYAnchor.constraint(equalTo: board.tabScroller.centerYAnchor),
+                        sidebarToggle.widthAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
+                        sidebarToggle.heightAnchor.constraint(equalToConstant: Layout.titlebarItemSize),
                     ]
                     NSLayoutConstraint.activate(placed)
                     mounted = true
                     place(false)
                 } else {
                     placeBadge(animated)
+                    placeSidebarToggle(animated)
                     place(animated)
                 }
             }
-            updateBadge.onShown = { shown, animated in
+            relayoutHead = { [weak window] in
+                guard let head = window?.contentView?.superview else { return }
+                mountTabs(head, currentFull, currentLightsVisible)
+            }
+            updateBadge.onShown = { shown, _ in
                 badged = shown
-                place(animated)
+                relayoutHead()
             }
             mountTabs(titlebar, false, true)
             updateBadge.follow()
@@ -519,6 +584,9 @@ final class MainWindowFactory {
         )
 
         scene.archiveButton = archive
+        scene.sidebarToggle = sidebarToggle
+        scene.relayoutHead = relayoutHead
+        pressSidebarToggle = { [weak scene] in scene?.setSidebar(false) }
         board.onLibraryShown = { [weak scene] _ in scene?.dressArchiveButton() }
         let chrome = FullScreenChrome(
             window: window, split: split, inspectorItem: inspectorItem,

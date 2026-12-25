@@ -415,6 +415,13 @@ extension MainWindowFactory.Scene {
         Presence.set(button, shown: archiveButtonShown, animated: window.isVisible)
     }
 
+    /// The sidebar's own collapse button is present only while there is a
+    /// sidebar to collapse; hidden, it leaves the bar's row of spaces intact.
+    func dressSidebarToggle() {
+        guard let button = sidebarToggle else { return }
+        Presence.set(button, shown: sidebarShown, animated: window.isVisible)
+    }
+
     /// The bar's button. Its own press already shut an open window by taking
     /// the keys: that press must not open it again.
     func pressArchive() {
@@ -480,6 +487,8 @@ extension MainWindowFactory.Scene {
                 self.board.raised = !shut
                 if shut { self.board.showLibrary(false) }
                 self.dressArchiveButton()
+                self.dressSidebarToggle()
+                self.relayoutHead()
                 if !FocusMode.isOn { SidebarPreference.isOn = !shut }
             }
         })
