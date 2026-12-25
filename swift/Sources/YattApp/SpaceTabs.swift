@@ -1732,6 +1732,7 @@ private enum Dust {
 
 private final class BadgeSign: ObservableObject {
     @Published var symbol = SpaceIcons.standard
+    @Published var animatesIcon = true
     /// Bumped when an icon pick lands; the bump drives the system bounce.
     @Published var bounce = 0
     /// The tab's place while ⌘ is down: the sign reads it instead of the
@@ -1774,7 +1775,7 @@ private struct BadgeSignView: View {
         // blink, as `SwapIcon` says.
         .compositingGroup()
         .contentTransition(.opacity)
-        .animation(.easeInOut(duration: Motion.Time.fast), value: sign.symbol)
+        .animation(sign.animatesIcon ? .easeInOut(duration: Motion.Time.fast) : nil, value: sign.symbol)
         .animation(.easeInOut(duration: Motion.Time.fast), value: sign.number)
     }
 }
@@ -1931,6 +1932,10 @@ final class BadgeView: NSView {
             showGlyph()
             needsDisplay = true
         }
+    }
+
+    var animatesIcon = true {
+        didSet { sign.animatesIcon = animatesIcon }
     }
 
     /// The sign stands in a view of its own, the same swap as everywhere

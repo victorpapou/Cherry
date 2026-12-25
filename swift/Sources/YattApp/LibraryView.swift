@@ -472,6 +472,16 @@ final class CardView: NSView {
 
     init() {
         super.init(frame: .zero)
+        chip.animatesIcon = false
+        for layer in [fade, nameFade, placeFade] {
+            layer.actions = [
+                "position": NSNull(),
+                "bounds": NSNull(),
+                "startPoint": NSNull(),
+                "endPoint": NSNull(),
+                "locations": NSNull(),
+            ]
+        }
         plate.radius = Card.radius
         plate.line = .separatorColor
         cover.wantsLayer = true
