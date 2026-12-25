@@ -3,6 +3,10 @@
 
 
 
+**2026-12-25 (ночь): внутренняя Swift-архитектура переименована в Cherry.** SwiftPM-пакет, продукт и таргеты теперь `Cherry`, `CherryApp`, `CherryUI`, `CherryUITests`, `CherryTestQuiet`; папки `swift/Sources/Cherry*`, `swift/Tests/Cherry*`, импорты и вход `CherryMain.swift`/`CherryAppMain` обновлены. Ресурсный бандл — `Cherry_CherryUI.bundle`, метка dev-сборки в Info.plist — `CHERRYDevBuild`; каноничные dev/QA-переменные — `CHERRY_*`, старые `YATT_*` остаются алиасами в `DevEnvironment` и сборочных скриптах. Временные служебные имена переведены на `CherrySnapshot`/`CherryStress`/`CherryPractice`, внутренние атрибуты вью — `cherryTaskId`/`cherryDepth`, swizzle курсора — `cherrySet`. Не тронуты сознательно: persisted-атрибуты документов `yatt.*`, compatibility-строки `com.viktor.yatt`/`Yatt.app`/`Yatt/yatt.json`/`yattMinimumBuild`, чтение старых крашей `Yatt-*`; Rust/FFI (`yatt-core`, `yatt-ffi`, `YattFFIBindings`, `YattFFI.xcframework`) остаются отдельным следующим решением. Проверка: `swift build`, `scripts/test.sh` — 160/160, dev-сборка `scripts/make_app.sh` собрала `dist/Cherry.app` с executable `Cherry` и нужным ресурсным бандлом; приложение запущено напрямую из ворктри, MCP `list_spaces` отвечает, `--snapshot` пишет PNG. `cargo build`, `cargo test` — 636/636, `cargo clippy` — проходит с прежними warnings.
+
+
+
 **2026-12-25 (поздний вечер): карточки архива в поиске не переносят анимации от прошлого содержимого.** При поиске `NSCollectionView` переиспользует карточки: на место старой задачи встаёт другая, поэтому переходы, уместные для настоящего действия владельца, читались как смена состояния самой карточки — домик кроссфейдился в геймпад, а маски-растворения текстов догоняли новые размеры своей implicit-анимацией. Теперь у карточного `BadgeView` кроссфейд иконки выключен только для архива (у табов и сайдбара он остаётся), а у трёх градиентных масок карточки (`fade`, `nameFade`, `placeFade`) отключены actions для position/bounds/startPoint/endPoint/locations. Живая проверка свежего ворктри-бинаря в тёмной и светлой теме: при смене запроса «таймер» → «проверить» первая карточка в первом же кадре новых результатов уже несёт домик «Личного», без промежуточного геймпада; края растворения между кадрами не движутся отдельно от текстов. Полный `scripts/test.sh` — 160/160.
 
 
@@ -115,7 +119,7 @@
 
 **2026-12-20: выпущен релиз 0.4.2 (первый под именем Cherry).** Архив обновления несёт `Yatt.app` — так обязано остаться (`scripts/release.sh`, `OldBundle`).
 
-**2026-12-20: приложение переименовано в Cherry** (репозиторий `victorpapou/Cherry`, `/Applications/Cherry.app`, данные `Application Support/Cherry`, настройки `iCloud/Cherry/Cherry.json`; следы Yatt — ссылка, кэши, старые настройки — приложение удаляет само). Bundle id `com.viktor.cherry`, ключи `cherry.*` (старые настройки копирует `OldPreferences`). Атрибуты в документах `yatt.*` и имена таргетов не менять: первое — это данные.
+**2026-12-20: приложение переименовано в Cherry** (репозиторий `victorpapou/Cherry`, `/Applications/Cherry.app`, данные `Application Support/Cherry`, настройки `iCloud/Cherry/Cherry.json`; следы Yatt — ссылка, кэши, старые настройки — приложение удаляет само). Bundle id `com.viktor.cherry`, ключи `cherry.*` (старые настройки копирует `OldPreferences`). Атрибуты в документах `yatt.*` не менять: это данные.
 
 **2026-12-22: новая иконка и её выбор.** `assets/Cherry.icon` — светлая, «Классик» (голубоватый фон, она же иконка бандла), `assets/CherryDark.icon` — тёмная, `assets/CherryYellow.icon` — жёлтая продолговатая помидорка на голубом, `assets/CherryBasket.icon` — корзина с помидорами на бирюзовом («Много»); у всех пятно рисунка ≈ 35% плитки; Настройки → Общие → «Иконка приложения» (`AppIcon.swift`, синхронизируется). В приложении все берутся из `assets/AppIcon{Light,Dark,Yellow,Basket}.png` (готовый рендер macOS 27: `NSImage(named:)` из каталога даёт вид macOS 26 с диагональными бликами). Разделы настроек: Общие (оформление, иконка, приложение), Доска (задачи, вложенные, спейсы), Помидор (+ фокус), Связи (агенты). Finder, уведомления и Dock при закрытом приложении всегда показывают светлую. После правки `.icon` пересобрать каталог: `xcrun actool "$PWD/assets/Cherry.icon" --compile <папка> --app-icon Cherry --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist <папка>/p.plist`, затем `Cherry.icns` и `Assets.car` в `assets/`. Групп слоёв в `.icon` не больше четырёх.
 
@@ -397,7 +401,7 @@ Reduce Motion — эффекты не вешаются.
 Обновлено: 2026-12-17 — dev-метка сборки и версии: путаница «обновление
 0.2.6 при локальной сборке» была от бандла без версии (make_app.sh по
 умолчанию ставил 0.2.1). Теперь `make_app.sh` без флага — dev-сборка:
-версия из последнего git-тега, в Info.plist метка `YATTDevBuild`; режим
+версия из последнего git-тега, в Info.plist метка `CHERRYDevBuild`; режим
 `--production <версия>` (нужна явная версия) ставит dev=false и собирает dmg
 после приложения; `release.sh` зовёт его с `--production`. В бейдже у
 светофоров и в круге окна обновления стрелка заменяется на белое «DEV»
@@ -594,36 +598,36 @@ Rust:
 Swift (`swift/`, SwiftPM):
 - `Sources/YattFFIBindings/` — сгенерированные биндинги (не править руками,
   перегенерация — см. README) + `YattFFI.xcframework` (статическая библиотека).
-- `Sources/YattUI/DesignTokens.swift` — все цвета/размеры/шрифты (токены);
+- `Sources/CherryUI/DesignTokens.swift` — все цвета/размеры/шрифты (токены);
   hex-литералы вне него запрещены.
-- `Sources/YattUI/EditTranslator.swift` — чистая функция: правки текста
+- `Sources/CherryUI/EditTranslator.swift` — чистая функция: правки текста
   колонки → `Command`-ы (Enter/Backspace/Tab/⌘⏎/вставка/выделение).
-  Покрыта тестами `swift/Tests/YattUITests/EditTranslatorTests.swift`.
-- `Sources/YattUI/ColumnId+UI.swift` — заголовки/иконки колонок.
-- `Sources/YattUI/GlassButton.swift`, `GlassCapsule.swift` — нативные
+  Покрыта тестами `swift/Tests/CherryUITests/EditTranslatorTests.swift`.
+- `Sources/CherryUI/ColumnId+UI.swift` — заголовки/иконки колонок.
+- `Sources/CherryUI/GlassButton.swift`, `GlassCapsule.swift` — нативные
   Liquid Glass капсулы (`NSGlassEffectView`, fallback `NSVisualEffectView`),
   глифы PUA-текстом / SF Symbols.
-- `Sources/YattUI/DesignText.swift` — лейбл с точным lineHeight из токенов.
-- `Sources/YattApp/main.swift` — вход; режим `--snapshot [path.png]`
+- `Sources/CherryUI/DesignText.swift` — лейбл с точным lineHeight из токенов.
+- `Sources/CherryApp/CherryMain.swift` — вход; режим `--snapshot [path.png]`
   (оффскрин-рендер доски, по умолчанию `snapshots/board.png`).
-- `Sources/YattApp/AppDelegate.swift` — открывает `Core`, флаш-дебаунс, меню.
-- `Sources/YattApp/MainWindowFactory.swift` — окно как
+- `Sources/CherryApp/AppDelegate.swift` — открывает `Core`, флаш-дебаунс, меню.
+- `Sources/CherryApp/MainWindowFactory.swift` — окно как
   `NSSplitViewController`: main item + `NSSplitViewItem(inspector:)`;
   ширина панели через `NSSplitView Subview Frames yatt.main.split` seed.
-- `Sources/YattApp/BoardView.swift` — содержимое main item: титлбар-полоса
+- `Sources/CherryApp/BoardView.swift` — содержимое main item: титлбар-полоса
   (поиск, аватар), заголовок «Мои задачи», четыре колонки в одном
   горизонтальном скролле; фон рисует сам (`content_bg`).
-- `Sources/YattApp/ColumnView.swift` — колонка: шапка 52 pt + вертикальный
+- `Sources/CherryApp/ColumnView.swift` — колонка: шапка 52 pt + вертикальный
   скролл с одним `NSTextView` (TextKit 2), один абзац = одна задача;
   `textContainerInset` (16 по x, 16 по y), чекбоксы/линии дерева
   (decoration), плейсхолдер, дебаунс `Rename` 300 мс, `hasMarkedText`;
   `CenteredTextLayoutFragment` — глифы центрируются в строке 24 pt (Sketch),
   TextKit 2 иначе прижимает их к низу.
-- `Sources/YattApp/BoardStore.swift` — кэш снапшотов между `Core` и UI.
-- `Sources/YattApp/CoreListenerBridge.swift` — мост `CoreListener` → reload.
-- `Sources/YattApp/InspectorPane.swift`, `DetailPaneView.swift` — правая
+- `Sources/CherryApp/BoardStore.swift` — кэш снапшотов между `Core` и UI.
+- `Sources/CherryApp/CoreListenerBridge.swift` — мост `CoreListener` → reload.
+- `Sources/CherryApp/InspectorPane.swift`, `DetailPaneView.swift` — правая
   панель (системный инспектор): титлбар, заголовок задачи, «Подзадачи».
-- `Sources/YattApp/CheckboxView.swift`, `DesignLabel.swift` — чекбокс по
+- `Sources/CherryApp/CheckboxView.swift`, `DesignLabel.swift` — чекбокс по
   токенам §4, лейбл. Аватар — `GlassButton` (`BoardView.loadAvatarImage`),
   отдельного `AvatarDiscView` больше нет.
 
@@ -876,7 +880,7 @@ Swift (`swift/`, SwiftPM):
   (геометрия Sketch → токены, baseline, чекбокс/линия дерева, сверка
   позиций) — выполнен в части 2.5 (см. «Принятые решения»).
 - **Спайк 2d — производительность (`--stress`):** харнесс
-  `swift/Sources/YattApp/StressBenchmark.swift` (`2a78285`). Сидинг: 500
+  `swift/Sources/CherryApp/StressBenchmark.swift` (`2a78285`). Сидинг: 500
   строк на колонку (50 групп по 5 задач, у каждой 5-й поддерево до 3
   уровней), треть заголовков длинные (2–3 строки переноса); данные во
   временной папке (`--stress --seed` один раз, дальше запуск на
@@ -997,9 +1001,9 @@ Swift (`swift/`, SwiftPM):
   ключи `taskId:depth`; атрибут параграфа `yattSectionId` → `yattTaskId`;
   `performUndo`: приоритет — строка, которую undo вернул (по TaskId), затем
   курсор в выжившей задаче с сохранением смещения, затем позиционная
-  эвристика. `Decision.allowLocal` отдаёт taskId (публичное API YattUI
+  эвристика. `Decision.allowLocal` отдаёт taskId (публичное API CherryUI
   изменено). `main.swift` → `@main YattMain.swift` (не для порядка — чтобы
-  тест-таргет мог `@testable import YattApp`, XCTest обязателен по AGENTS §8).
+  тест-таргет мог `@testable import CherryApp`, XCTest обязателен по AGENTS §8).
   Тесты: `MoveUndoFocusTests` (2: перенос+⌘Z возвращает фокус/курсор в ту же
   задачу по TaskId и свежий SectionId; undo rename/indent сохраняет курсор
   с тем же смещением), `EditTranslatorTests` +5: Shift+↓/↑ выделения
