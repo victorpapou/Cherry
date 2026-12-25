@@ -126,10 +126,6 @@ public enum Layout {
     public static let windowRadius: CGFloat = 16
 
     public static let titlebarHeight: CGFloat = 52
-    /// The bar's height in full screen — the system's own compact strip
-    /// (`unifiedCompact`, measured 40 pt), so the head reads native there
-    /// (owner 2026-12-25: «не просто меньше, а нативный»).
-    public static let titlebarCompactHeight: CGFloat = 40
     public static let headerHeight: CGFloat = 44
     public static let columnHeaderHeight: CGFloat = 44
     /// The strip under the columns that holds the timer (owner 2026-12-12).

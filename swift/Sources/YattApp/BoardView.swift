@@ -150,8 +150,7 @@ final class BoardView: NSView {
     /// In the bar's row the headers are as tall as the bar: their middle on
     /// the lights' line.
     private var headHeight: CGFloat {
-        let bar = barAway ? Layout.titlebarCompactHeight : Layout.titlebarHeight
-        return Layout.columnHeaderHeight + (bar - Layout.columnHeaderHeight) * lift
+        Layout.columnHeaderHeight + (Layout.titlebarHeight - Layout.columnHeaderHeight) * lift
     }
 
     /// The headers glide up into the bar's row and back, never jump.
@@ -372,7 +371,7 @@ final class BoardView: NSView {
         }
         libraryTop?.isActive = true
         library?.runsUnderBar = !below
-        window?.titlebarAppearsTransparent = !barAway && !native
+        window?.titlebarAppearsTransparent = !native
     }
 
     // MARK: - Cross-column focus (фаза 3b)

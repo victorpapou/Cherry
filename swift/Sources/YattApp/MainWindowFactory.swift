@@ -375,7 +375,7 @@ final class MainWindowFactory {
         // The spaces stand beside the traffic lights (owner 2026-12-12), over
         // the bar rather than in it: the bar threw search and help into its
         // «»» menu whenever it misjudged the row of tabs.
-        var mountTabs: (NSView, Bool) -> Void = { _, _ in }
+        var mountTabs: (NSView, Bool, Bool) -> Void = { _, _, _ in }
         if let lights = window.standardWindowButton(.closeButton), let titlebar = lights.superview {
             // The badge's centre 36 pt right of the green light's: the
             // owner asked for wider margins both sides (2026-12-15; was
@@ -384,26 +384,27 @@ final class MainWindowFactory {
             titlebar.layoutSubtreeIfNeeded()
             titlebar.addSubview(updateBadge, positioned: .above, relativeTo: nil)
             updateBadge.translatesAutoresizingMaskIntoConstraints = false
-            let centre = updateBadge.centerXAnchor.constraint(
-                equalTo: zoom?.centerXAnchor ?? titlebar.leadingAnchor, constant: zoom == nil ? 108 : 36)
             // The row of tabs stands by the lights, and gives way to the badge
             // when there is one: its disc, then the lights' own gap. The road
             // bleeds 8 pt past its visible edges (owner 2026-12-16: «-mx-8
             // px-8»), so the visible edge stays at 96 (a little
             // farther from the lights and the badge, owner 2026-12-17).
-            // In full screen the lights are away and the row stands at the
-            // bar's own margin (owner 2026-12-20).
-            // In full screen the row stands at the bar's own margin.
+            // In full screen the row uses the margin only while the lights
+            // are hidden; when they cascade in, it glides back by the same
+            // law as for the update badge.
             let windowedEdge: CGFloat = 96
             var edge = windowedEdge
             var badged = false
             var tabs: NSLayoutConstraint?
+            var centre: NSLayoutConstraint?
+            var centreTarget: CGFloat = 108
             var placed: [NSLayoutConstraint] = []
+            var mounted = false
             let place: (Bool) -> Void = { [weak updateBadge, weak board] animated in
                 guard let updateBadge, let tabs, let bar = updateBadge.superview else { return }
                 bar.layoutSubtreeIfNeeded()
                 let alone = edge - TabScroller.spill
-                let beside = updateBadge.frame.midX + 29.5 - TabScroller.spill
+                let beside = centreTarget + 29.5 - TabScroller.spill
                 // The row's room shrinks by the step the row moved right, or
                 // the pinned «+» at its tail ends over the search (owner
                 // 2026-12-15).
@@ -416,16 +417,24 @@ final class MainWindowFactory {
                     bar?.layoutSubtreeIfNeeded()
                 }
             }
+            let placeBadge: (Bool) -> Void = { [weak updateBadge] animated in
+                guard let centre, let bar = updateBadge?.superview else { return }
+                guard animated else { return centre.constant = centreTarget }
+                Glide.value(centre, "centre", from: centre.constant, to: centreTarget,
+                            law: PointSpring(spring: Motion.slow.bouncy1)) { [weak bar] in
+                    centre.constant = $0
+                    bar?.layoutSubtreeIfNeeded()
+                }
+            }
             // Always on the window itself, a fixed way under its top: held by
             // the lights they jumped as the bar changed (owner 2026-12-20).
             titlebar.layoutSubtreeIfNeeded()
-            let light = zoom?.frame.midX ?? 0
-            mountTabs = { [weak board, weak updateBadge, weak window] _, full in
+            let light = zoom?.frame.midX ?? 72
+            mountTabs = { [weak board, weak updateBadge, weak window] _, full, lightsVisible in
                 guard let board, let updateBadge, let head = window?.contentView?.superview else { return }
-                NSLayoutConstraint.deactivate(placed)
                 // Sketch: the sign in the open tab's plate stands on the line
                 // of the column icons (owner 2026-12-20).
-                edge = full ? Layout.columnHeaderPadX - 9 : windowedEdge
+                edge = full && !lightsVisible ? Layout.columnHeaderPadX - 9 : windowedEdge
                 board.headRoom = windowedEdge - edge
                 board.barAway = full
                 updateBadge.translatesAutoresizingMaskIntoConstraints = false
@@ -433,28 +442,39 @@ final class MainWindowFactory {
                     head.addSubview(board.tabScroller, positioned: .above, relativeTo: nil)
                     head.addSubview(updateBadge, positioned: .above, relativeTo: nil)
                 }
-                // Alone in full screen, the badge's disc stands on the margin.
-                let centre = updateBadge.centerXAnchor.constraint(
-                    equalTo: head.leadingAnchor, constant: full ? edge + 7 : light + 36)
-                let leading = board.tabScroller.leadingAnchor.constraint(
-                    equalTo: head.leadingAnchor, constant: edge - TabScroller.spill)
-                tabs = leading
-                placed = [
-                    centre, leading,
-                    head.topAnchor.anchorWithOffset(to: board.tabScroller.centerYAnchor)
-                        .constraint(equalToConstant: (full ? Layout.titlebarCompactHeight : Layout.titlebarHeight) / 2),
-                    updateBadge.centerYAnchor.constraint(equalTo: board.tabScroller.centerYAnchor),
-                    updateBadge.widthAnchor.constraint(equalToConstant: 30),
-                    updateBadge.heightAnchor.constraint(equalToConstant: 30),
-                ]
-                NSLayoutConstraint.activate(placed)
-                place(false)
+                // Alone in full screen, the badge's disc stands on the margin;
+                // with the lights visible it returns to their own gap.
+                centreTarget = full && !lightsVisible ? edge + 7 : light + 36
+                let animated = mounted && window?.isVisible == true
+                if !mounted {
+                    NSLayoutConstraint.deactivate(placed)
+                    let badgeCentre = updateBadge.centerXAnchor.constraint(
+                        equalTo: head.leadingAnchor, constant: centreTarget)
+                    let leading = board.tabScroller.leadingAnchor.constraint(
+                        equalTo: head.leadingAnchor, constant: edge - TabScroller.spill)
+                    centre = badgeCentre
+                    tabs = leading
+                    placed = [
+                        badgeCentre, leading,
+                        head.topAnchor.anchorWithOffset(to: board.tabScroller.centerYAnchor)
+                            .constraint(equalToConstant: Layout.titlebarHeight / 2),
+                        updateBadge.centerYAnchor.constraint(equalTo: board.tabScroller.centerYAnchor),
+                        updateBadge.widthAnchor.constraint(equalToConstant: 30),
+                        updateBadge.heightAnchor.constraint(equalToConstant: 30),
+                    ]
+                    NSLayoutConstraint.activate(placed)
+                    mounted = true
+                    place(false)
+                } else {
+                    placeBadge(animated)
+                    place(animated)
+                }
             }
             updateBadge.onShown = { shown, animated in
                 badged = shown
                 place(animated)
             }
-            mountTabs(titlebar, false)
+            mountTabs(titlebar, false, true)
             updateBadge.follow()
         }
         window.toolbarStyle = .unified
